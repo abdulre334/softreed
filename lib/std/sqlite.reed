@@ -1,16 +1,19 @@
 // An SQLite database in one file. Needs --allow-read and --allow-write for that file.
 // Experimental: may still change in a 1.x release.
+import std.bytes
 
 pub enum Cell {
     Null
     Int(Int)
     Real(Float)
     Text(Str)
+    Bytes(bytes.Bytes)
 }
 
 pub fn int(n: Int) -> Cell { Cell.Int(n) }
 pub fn real(f: Float) -> Cell { Cell.Real(f) }
 pub fn text(s: Str) -> Cell { Cell.Text(s) }
+pub fn blob(b: bytes.Bytes) -> Cell { Cell.Bytes(b) }
 
 native fn connect(path: Str) -> Result[Str]
 native fn run(path: Str, sql: Str, values: List[Cell], empty: Cell, rows: Bool) -> Result[List[List[Cell]]]
@@ -27,7 +30,7 @@ pub struct Row {
             none => panic("this row has no column \"{column}\"; it has {", ".join(self.names)}")
         }
     }
-    /// `none` for NULL and for values of another kind; the same for the next two.
+    /// `none` for NULL and for values of another kind; the same for the next three.
     pub fn int(self, column: Str) -> Int? {
         match self.cell(column) { Cell.Int(n) => some(n), _ => none }
     }
@@ -36,6 +39,9 @@ pub struct Row {
     }
     pub fn text(self, column: Str) -> Str? {
         match self.cell(column) { Cell.Text(s) => some(s), _ => none }
+    }
+    pub fn blob(self, column: Str) -> bytes.Bytes? {
+        match self.cell(column) { Cell.Bytes(b) => some(b), _ => none }
     }
 }
 

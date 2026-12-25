@@ -4,6 +4,7 @@ use crate::codegen::Code;
 use crate::debug::Debugger;
 use crate::diag::{Sources, Span};
 use crate::hir::TypeInfo;
+use crate::task::{self, Cancel, Until};
 use crate::value::Value;
 use crate::vm::Stop;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -72,6 +73,8 @@ pub struct Settings {
     start: Option<std::time::Instant>,
     fuel: u64,
     program: Option<Arc<Program>>,
+    nesting: usize,
+    cancel: Arc<Cancel>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -108,19 +111,23 @@ pub struct Host {
     pub fuel: u64,
     /// Lets tasks and the server run functions on other threads.
     pub program: Option<Arc<Program>>,
-    /// This host already belongs to a task; tasks inside run one after the other.
-    pub in_task: bool,
+    /// How many tasks this one is inside of.
+    pub nesting: usize,
+    /// Set for tasks: somebody may want them to stop.
+    pub cancel: Option<Arc<Cancel>>,
     /// The calls inside a task that panicked, innermost first.
     pub deeper: Vec<(String, Span)>,
     pub debugger: Option<Debugger>,
     /// State of the random numbers; 0 means: not started.
     pub random: u64,
+    /// Patterns that were read already.
+    patterns: BTreeMap<String, regex_lite::Regex>,
     #[cfg(feature = "native")]
     pub dbs: Vec<(String, rusqlite::Connection)>,
 }
 
 impl Host {
-    pub fn child(&self) -> Settings {
+    pub fn child(&self, cancel: Arc<Cancel>) -> Settings {
         Settings {
             perms: self.perms.clone(),
             args: self.args.clone(),
@@ -128,11 +135,14 @@ impl Host {
             start: self.start,
             fuel: self.fuel,
             program: self.program.clone(),
+            nesting: self.nesting + 1,
+            cancel,
         }
     }
     pub fn from_settings(s: Settings) -> Host {
         let mut h = Host::new(s.perms, s.args, s.sink);
-        (h.start, h.fuel, h.program, h.in_task) = (s.start, s.fuel, s.program, true);
+        (h.start, h.fuel, h.program) = (s.start, s.fuel, s.program);
+        (h.nesting, h.cancel) = (s.nesting, Some(s.cancel));
         h.lines = Some(VecDeque::new());
         h
     }
@@ -155,10 +165,12 @@ impl Host {
             saved: BTreeSet::new(),
             fuel: u64::MAX,
             program: None,
-            in_task: false,
+            nesting: 0,
+            cancel: None,
             deeper: vec![],
             debugger: None,
             random: 0,
+            patterns: BTreeMap::new(),
             #[cfg(feature = "native")]
             dbs: vec![],
         }
@@ -206,6 +218,16 @@ impl Host {
                 }
             }
         }
+    }
+    fn regex(&mut self, pattern: &str) -> Result<&regex_lite::Regex, String> {
+        if !self.patterns.contains_key(pattern) {
+            if self.patterns.len() >= 100 {
+                self.patterns.clear();
+            }
+            let re = regex_lite::Regex::new(pattern).map_err(|e| format!("this pattern is not understood: {e}"))?;
+            self.patterns.insert(pattern.into(), re);
+        }
+        self.patterns.get(pattern).ok_or_else(|| "internal error: a pattern is missing".into())
     }
     pub fn read_path(&self, p: &str) -> Result<PathBuf, Stop> {
         self.allow(&self.perms.read, "read", p)
@@ -303,6 +325,80 @@ fn slice_bounds(from: i64, to: i64, len: usize) -> Result<(usize, usize), Stop> 
         (Ok(f), Ok(t)) if f <= t && t <= len => Ok((f, t)),
         _ => Err(format!("slice {from}..{to} is out of range for length {len}").into()),
     }
+}
+
+fn bytes(v: Vec<u8>) -> Value {
+    Value::Bytes(Arc::new(v))
+}
+fn get_bytes(v: &Value) -> &[u8] {
+    if let Value::Bytes(b) = v {
+        b
+    } else {
+        &[]
+    }
+}
+
+/// Looks for the first byte with the fast search of the library, then compares.
+fn find_bytes(all: &[u8], part: &[u8]) -> Option<usize> {
+    let Some(first) = part.first() else { return Some(0) };
+    let mut at = 0;
+    while let Some(i) = all.get(at..)?.iter().position(|b| b == first) {
+        if all[at + i..].starts_with(part) {
+            return Some(at + i);
+        }
+        at += i + 1;
+    }
+    None
+}
+
+fn to_base64(b: &[u8], url: bool) -> String {
+    let digits = if url {
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    } else {
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    };
+    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = u32::from(c[0]) << 16 | u32::from(*c.get(1).unwrap_or(&0)) << 8 | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(digits[(n >> (18 - 6 * i)) as usize & 63] as char);
+            } else if !url {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn from_base64(s: &str) -> Option<Vec<u8>> {
+    let body = s.trim_end_matches('=');
+    let pad = s.len() - body.len();
+    // `=` may be missing, but not wrong.
+    if body.len() % 4 == 1 || pad > 0 && (pad > 2 || s.len() % 4 != 0) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(body.len() / 4 * 3 + 3);
+    let (mut n, mut bits) = (0u32, 0);
+    for b in body.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        n = n << 6 | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((n >> bits) as u8);
+            n &= (1 << bits) - 1;
+        }
+    }
+    // Left-over bits must be zero, or two texts would mean the same bytes.
+    (n == 0).then_some(out)
 }
 
 /// (name, function, number of parameters)
@@ -637,6 +733,22 @@ pub static TABLE: &[Native] = &[
         },
         2,
     ),
+    (
+        "std.fs.read_bytes",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            io(std::fs::read(h.read_path(p)?).map(bytes), "read", p)
+        },
+        1,
+    ),
+    (
+        "std.fs.write_bytes",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            io(std::fs::write(h.write_path(p)?, get_bytes(&a[1])).map(|()| Value::Unit), "write", p)
+        },
+        2,
+    ),
     ("std.fs.exists", |h, _, a| Ok(Value::Bool(h.read_path(get!(a, 0, Str))?.exists())), 1),
     (
         "std.fs.list_dir",
@@ -748,14 +860,153 @@ pub static TABLE: &[Native] = &[
                 return Err("a browser app cannot sleep; use `web.after`".into());
             }
             h.flush().map_err(|_| Stop::Exit(1))?;
-            std::thread::sleep(std::time::Duration::from_millis((*get!(a, 0, Int)).max(0) as u64));
+            task::sleep(h, (*get!(a, 0, Int)).max(0) as u64)?;
             Ok(Value::Unit)
         },
         1,
     ),
     ("std.time.elapsed_ms", |h, _, _| Ok(Value::Float(h.start.map_or(h.clock_ms - h.begin_ms, |s| s.elapsed().as_secs_f64() * 1000.0))), 0),
-    ("std.task.parallel", |h, _, _| Ok(Value::Bool(h.program.is_some() && !h.in_task && !h.browser)), 0),
-    ("std.task.run_all", |h, _, a| crate::task::all(h, &a[0]), 1),
+    ("std.task.parallel", |h, _, _| Ok(Value::Bool(h.program.is_some() && h.nesting < task::MAX_NESTING && !h.browser)), 0),
+    (
+        "std.json.read",
+        |_, _, a| {
+            let Value::Tag(ty, _) = a[1] else { return Err(wrong()) };
+            Ok(match crate::json::read(get!(a, 0, Str), ty) {
+                Ok(v) => Value::ok(v),
+                Err(e) => Value::fail(e),
+            })
+        },
+        2,
+    ),
+    (
+        "std.json.convert",
+        |_, t, a| {
+            let Value::Tag(ty, _) = a[1] else { return Err(wrong()) };
+            crate::json::convert(&a[0], ty, t).map_err(Stop::Panic)
+        },
+        2,
+    ),
+    ("std.json.write", |_, _, a| crate::json::write(&a[0]).map(Value::str).ok_or_else(wrong), 1),
+    // ---- Bytes ----
+    ("Bytes.len", |_, _, a| Ok(int(get!(a, 0, Bytes).len())), 1),
+    (
+        "Bytes.get",
+        |_, _, a| {
+            let i = usize::try_from(*get!(a, 1, Int)).ok();
+            Ok(Value::option(i.and_then(|i| get_bytes(&a[0]).get(i)).map(|b| Value::Int(i64::from(*b)))))
+        },
+        2,
+    ),
+    (
+        "Bytes.slice",
+        |_, _, a| {
+            let b = get!(a, 0, Bytes);
+            let (f, t) = slice_bounds(*get!(a, 1, Int), *get!(a, 2, Int), b.len())?;
+            Ok(bytes(b[f..t].to_vec()))
+        },
+        3,
+    ),
+    (
+        "Bytes.concat",
+        |_, _, a| {
+            let (x, y) = (get!(a, 0, Bytes), get!(a, 1, Bytes));
+            sized((x.len() + y.len()) as i64, 1)?;
+            Ok(bytes([x.as_slice(), y.as_slice()].concat()))
+        },
+        2,
+    ),
+    (
+        "Bytes.find",
+        |_, _, a| {
+            let (b, part) = (get!(a, 0, Bytes), get!(a, 1, Bytes));
+            let from = usize::try_from(*get!(a, 2, Int)).unwrap_or(0);
+            let at = b.get(from..).and_then(|rest| find_bytes(rest, part));
+            Ok(Value::option(at.map(|i| int(i + from))))
+        },
+        3,
+    ),
+    ("Bytes.to_list", |_, _, a| Ok(Value::list(get!(a, 0, Bytes).iter().map(|b| Value::Int(i64::from(*b))).collect())), 1),
+    ("Bytes.text", |_, _, a| Ok(Value::option(std::str::from_utf8(get!(a, 0, Bytes)).ok().map(Value::str))), 1),
+    ("Bytes.hex", |_, _, a| Ok(Value::str(get!(a, 0, Bytes).iter().map(|b| format!("{b:02x}")).collect::<String>())), 1),
+    ("Bytes.base64", |_, _, a| Ok(Value::str(to_base64(get!(a, 0, Bytes), false))), 1),
+    ("Bytes.base64_url", |_, _, a| Ok(Value::str(to_base64(get!(a, 0, Bytes), true))), 1),
+    ("std.bytes.from_text", |_, _, a| Ok(bytes(get!(a, 0, Str).as_bytes().to_vec())), 1),
+    (
+        "std.bytes.from_list",
+        |_, _, a| {
+            let mut out = vec![];
+            for v in get!(a, 0, List).iter() {
+                let Value::Int(n) = v else { return Err(wrong()) };
+                out.push(u8::try_from(*n).map_err(|_| Stop::Panic(format!("a byte is 0 to 255, found {n}")))?);
+            }
+            Ok(bytes(out))
+        },
+        1,
+    ),
+    (
+        "std.bytes.from_hex",
+        |_, _, a| {
+            let s = get!(a, 0, Str).as_bytes();
+            let digit = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+            let all = s.chunks(2).map(|c| Some(digit(c[0])? * 16 + digit(*c.get(1)?)?)).collect::<Option<Vec<u8>>>();
+            Ok(Value::option(all.map(bytes)))
+        },
+        1,
+    ),
+    ("std.bytes.from_base64", |_, _, a| Ok(Value::option(from_base64(get!(a, 0, Str)).map(bytes))), 1),
+    // ---- regular expressions ----
+    ("std.regex.problem", |h, _, a| Ok(Value::option(h.regex(get!(a, 0, Str)).err().map(Value::str))), 1),
+    (
+        "std.regex.places",
+        |h, _, a| {
+            let (text, count) = (get!(a, 1, Str), if *get!(a, 2, Bool) { usize::MAX } else { 1 });
+            // The language counts characters, the engine bytes. Matches come in order, so
+            // walking along the text once is enough.
+            let (mut byte, mut chars) = (0, 0);
+            let mut place = |to: usize| {
+                chars += text[byte..to].chars().count();
+                byte = to;
+                int(chars)
+            };
+            let re = h.regex(get!(a, 0, Str)).map_err(Stop::Panic)?;
+            Ok(Value::list(re.find_iter(text).take(count).map(|m| Value::list(vec![place(m.start()), place(m.end())])).collect()))
+        },
+        3,
+    ),
+    (
+        "std.regex.pieces",
+        |h, _, a| {
+            let (text, count) = (get!(a, 1, Str), if *get!(a, 2, Bool) { usize::MAX } else { 1 });
+            let re = h.regex(get!(a, 0, Str)).map_err(Stop::Panic)?;
+            let (mut at, mut out) = (0, vec![]);
+            for c in re.captures_iter(text).take(count) {
+                let Some(whole) = c.get(0) else { continue };
+                let mut row = vec![Value::some(Value::str(&text[at..whole.start()]))];
+                row.extend(c.iter().map(|g| Value::option(g.map(|g| Value::str(g.as_str())))));
+                out.push(Value::list(row));
+                at = whole.end();
+            }
+            out.push(Value::list(vec![Value::some(Value::str(&text[at..]))]));
+            Ok(Value::list(out))
+        },
+        3,
+    ),
+    (
+        "std.task.run",
+        |h, _, a| {
+            let until = [Until::All, Until::FirstDone, Until::FirstError][(*get!(a, 1, Int)).clamp(0, 2) as usize];
+            task::run(h, &a[0], until, *get!(a, 2, Int))
+        },
+        3,
+    ),
+    ("Channel.send", |h, _, a| task::send(h, &a[0], &a[1]), 2),
+    ("Channel.receive", |h, _, a| task::receive(h, &a[0]), 1),
+    ("Channel.close", |_, _, a| task::close(&a[0]), 1),
+    ("std.task.channel", |_, _, a| task::channel(*get!(a, 0, Int)), 1),
+    ("std.task.shared", |_, _, a| task::shared(&a[0]), 1),
+    ("Shared.get", |_, _, a| task::look(&a[0]).map(|r| r.1), 1),
+    ("Shared.changes", |_, _, a| task::look(&a[0]).map(|r| Value::Int(r.0)), 1),
+    ("Shared.swap", |_, _, a| task::swap(&a[0], *get!(a, 1, Int), &a[2]).map(Value::Bool), 3),
     (
         "std.random.bits",
         |h, _, _| {

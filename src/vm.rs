@@ -6,7 +6,6 @@ use crate::debug::Stopped;
 use crate::diag::Span;
 use crate::hir::{Each, Lit};
 use crate::natives::{self, Host};
-use crate::types::ids;
 use crate::value::{Obj, Value};
 use std::cmp::Ordering;
 use std::mem::ManuallyDrop;
@@ -272,8 +271,20 @@ impl<'a> Vm<'a> {
 
     fn burn(&mut self) -> Result<(), Stop> {
         self.host.fuel -= 1;
+        // Rarely, because the clock and other threads are slow to ask.
+        if self.host.fuel & 0xFFF == 0 {
+            return self.look_up();
+        }
+        Ok(())
+    }
+
+    #[cold]
+    fn look_up(&self) -> Result<(), Stop> {
         if self.host.fuel == 0 {
             return Err("the program ran out of its allowed steps".into());
+        }
+        if self.host.cancel.as_ref().is_some_and(|c| c.wanted()) {
+            return Err(crate::task::STOPPED.into());
         }
         Ok(())
     }
@@ -443,19 +454,15 @@ impl<'a> Vm<'a> {
                 }
                 Op::CallTrait(row, argc) => {
                     save!();
-                    let ty = match &self.stack[self.stack.len() - argc as usize] {
-                        Value::Int(_) => ids::INT,
-                        Value::Float(_) => ids::FLOAT,
-                        Value::Bool(_) => ids::BOOL,
-                        Value::Str(_) => ids::STR,
-                        Value::List(_) => ids::LIST,
-                        Value::Map(_) => ids::MAP,
-                        Value::Set(_) => ids::SET,
-                        Value::Obj(o) => o.ty,
-                        Value::Tag(t, _) => *t,
-                        Value::Unit | Value::Fn(_) => return Err(internal()),
+                    let v = &self.stack[self.stack.len() - argc as usize];
+                    let row = &code.dispatch[row as usize];
+                    let f = match v {
+                        Value::Bytes(_) | Value::Handle(_) => {
+                            row.iter().find(|d| code.types[d.0 as usize].native && code.types[d.0 as usize].name == v.native_name())
+                        }
+                        v => row.iter().find(|d| Some(d.0) == v.type_number()),
                     };
-                    let Some((_, f)) = code.dispatch[row as usize].iter().find(|d| d.0 == ty) else { return Err(internal()) };
+                    let Some((_, f)) = f else { return Err(internal()) };
                     self.enter(*f, false)?;
                     load_frame!();
                 }

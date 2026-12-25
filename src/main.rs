@@ -11,7 +11,7 @@ use softreed::driver::{
 };
 use softreed::natives::{Host, Perms, Program};
 use softreed::vm::{Trap, Vm};
-use softreed::{fmt, repl, EXT, LANG};
+use softreed::{fmt, package, repl, EXT, LANG};
 use std::path::{Path, PathBuf};
 
 const HELP: &str = "\
@@ -23,6 +23,9 @@ Usage: reed <command> [options]
   fmt [file or folder]   format code (--check: only report)
   new <name>             create a project folder (--web: a browser app,
                          --api: a web service with a database)
+  add <address>          use a package from Git or a folder (--as=NAME,
+                         --at=TAG or a commit); `remove <name>` undoes it
+  fetch                  download the packages that reed.toml names
   doc [file]             write the documentation of a file or project as Markdown
   repl                   try code line by line
   build [file]           make a web page (.html) from a program (--out=FILE,
@@ -70,6 +73,12 @@ fn real_main(args: Vec<String>) -> i32 {
             [kind, name] | [name, kind] if ["--web", "--api"].contains(&kind.as_str()) => new_project(name, kind),
             _ => usage("`new` needs exactly one project name, and maybe --web or --api"),
         },
+        "add" => add_package(rest),
+        "remove" => remove_package(rest),
+        "fetch" => match rest {
+            [] => fetch_packages(),
+            _ => usage("`fetch` takes nothing else; to use a new package write `reed add ADDRESS`"),
+        },
         "doc" => write_docs(rest),
         "lsp" => lsp::run(&mut std::io::stdin().lock(), &mut std::io::stdout().lock()),
         "repl" => repl::run(),
@@ -85,7 +94,23 @@ fn real_main(args: Vec<String>) -> i32 {
         }
         f if f.ends_with(&format!(".{EXT}")) => usage(&format!("to run a file write `reed run {f}`")),
         c => {
-            let all = ["run", "check", "test", "fmt", "new", "doc", "repl", "build", "playground", "lsp", "version", "help"];
+            let all = [
+                "run",
+                "check",
+                "test",
+                "fmt",
+                "new",
+                "add",
+                "remove",
+                "fetch",
+                "doc",
+                "repl",
+                "build",
+                "playground",
+                "lsp",
+                "version",
+                "help",
+            ];
             let near = softreed::check::suggest(c, all.into_iter()).map_or(String::new(), |s| format!("; {s}"));
             usage(&format!("unknown command `{c}`{near}"))
         }
@@ -271,7 +296,8 @@ fn write_page(path: &Path, text: &str) -> i32 {
             path.display()
         ));
     }
-    match std::fs::write(path, text) {
+    let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+    match folder.map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(path, text)) {
         Ok(()) => {
             println!("made {}\nopen it in Chrome with a double click", path.display());
             0
@@ -515,6 +541,81 @@ fn write_docs(args: &[String]) -> i32 {
     0
 }
 
+fn need_project() -> Result<Project, String> {
+    project()?.ok_or_else(|| "this needs a folder with a reed.toml; create one with `reed new`".into())
+}
+
+fn fetch_packages() -> i32 {
+    match need_project().and_then(|p| package::fetch(&p.dir)) {
+        Ok(news) if news.is_empty() => {
+            println!("all packages are here");
+            0
+        }
+        Ok(news) => {
+            news.iter().for_each(|n| println!("downloaded {n}"));
+            0
+        }
+        Err(e) => fail(&e),
+    }
+}
+
+fn add_package(args: &[String]) -> i32 {
+    let option = |name: &str| args.iter().find_map(|a| a.strip_prefix(name)).map(String::from);
+    let plain: Vec<&String> = args.iter().filter(|a| !a.starts_with("--as=") && !a.starts_with("--at=")).collect();
+    let [address] = plain[..] else { return usage("`add` needs one address, like `reed add https://github.com/someone/shapes`") };
+    let work = || -> Result<(), String> {
+        let p = need_project()?;
+        let name = option("--as=").unwrap_or_else(|| package::name_from(address));
+        let to = if std::path::Path::new(address).join("reed.toml").is_file() {
+            // Written as seen from the project, with `/` so that it works everywhere.
+            let here = std::env::current_dir().map_err(|e| e.to_string())?;
+            let inside = here.strip_prefix(&p.dir).map(|d| d.components().count()).unwrap_or(0);
+            if inside > 0 && !Path::new(address).is_absolute() {
+                return Err("run this in the folder of reed.toml".into());
+            }
+            format!("\"{}\"", address.replace('\\', "/"))
+        } else {
+            if let Some(why) = package::bad_address(address) {
+                return Err(format!("`{address}` is neither a folder with a reed.toml nor an address: {why}"));
+            }
+            let rev = package::resolve(address, option("--at=").as_deref())?;
+            format!("{{ git = \"{address}\", rev = \"{rev}\" }}")
+        };
+        let file = p.dir.join("reed.toml");
+        let old = read_source(&file)?;
+        let new = package::edit(&old, &name, Some(&to));
+        parse_manifest(&new).map_err(|e| format!("{e}\n  choose a name with --as=NAME"))?;
+        std::fs::write(&file, &new).map_err(|e| format!("cannot write reed.toml: {e}"))?;
+        if let Err(e) = package::fetch(&p.dir) {
+            // Nothing half done.
+            std::fs::write(&file, old).ok();
+            return Err(e);
+        }
+        println!(
+            "added {name}\n\n  import {name}\n\nIt may do whatever your program may do. Its code: {}",
+            if to.starts_with('"') { address.to_string() } else { ".reed/packages".into() }
+        );
+        Ok(())
+    };
+    work().map_or_else(|e| fail(&e), |()| 0)
+}
+
+fn remove_package(args: &[String]) -> i32 {
+    let [name] = args else { return usage("`remove` needs the name of one package") };
+    let work = || -> Result<(), String> {
+        let p = need_project()?;
+        if !package::has(&p.manifest, name) {
+            return Err(format!("reed.toml has no package `{name}`"));
+        }
+        let file = p.dir.join("reed.toml");
+        std::fs::write(&file, package::edit(&read_source(&file)?, name, None)).map_err(|e| format!("cannot write reed.toml: {e}"))?;
+        package::fetch(&p.dir)?;
+        println!("removed {name}");
+        Ok(())
+    };
+    work().map_or_else(|e| fail(&e), |()| 0)
+}
+
 type Files = &'static [(&'static str, &'static str)];
 
 /// The files of `reed new`; `NAME` becomes the name of the project.
@@ -561,7 +662,7 @@ fn new_project(name: &str, kind: &str) -> i32 {
         "--api" => API,
         _ => PLAIN,
     };
-    let made = files.iter().chain([(".gitignore", "*.log\ndist/\n")].iter()).try_for_each(|(p, t)| {
+    let made = files.iter().chain([(".gitignore", "*.log\ndist/\n.reed/\n.env\n")].iter()).try_for_each(|(p, t)| {
         let to = dir.join(p);
         std::fs::create_dir_all(to.parent().unwrap_or(dir))?;
         std::fs::write(to, t.replace("\r\n", "\n").replace("NAME", name))

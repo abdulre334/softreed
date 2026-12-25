@@ -1,8 +1,9 @@
 // Answers HTTP requests. Needs permission: --allow-serve. Experimental: may still change in a 1.x release.
 // Speaks plain HTTP: put a reverse proxy with HTTPS in front before others use it.
+import std.bytes
 import std.json
 
-native fn listen(address: Str, port: Int, max_body: Int, answer: fn(List[Str]) -> List[Str]) -> Result[()]
+native fn listen(address: Str, port: Int, max_body: Int, answer: fn(List[Str], bytes.Bytes) -> List[bytes.Bytes]) -> Result[()]
 /// Turns `%20` and the like back into text; `none` if it is damaged.
 native fn percent_decode(text: Str) -> Str?
 
@@ -14,7 +15,9 @@ pub struct Request {
     pub query: Map[Str, Str]
     /// Names are in lower case.
     pub headers: Map[Str, Str]
+    /// Empty if the body is not text; then use `bytes()` or `parts()`.
     pub body: Str
+    raw: bytes.Bytes
     /// The other side. Behind a proxy this is the proxy.
     pub address: Str
     /// The parts of the path that the route names with `:`.
@@ -27,6 +30,10 @@ pub struct Request {
         if kind != "application/json" { return fail("the content type must be application/json") }
         json.parse(self.body)
     }
+    /// The body as it came, for example a picture.
+    pub fn bytes(self) -> bytes.Bytes { self.raw }
+    /// The fields and files of a form with `enctype="multipart/form-data"`.
+    pub fn parts(self) -> Result[List[Part]] { read_parts(self.headers.get("content-type") ?? "", self.raw) }
     /// The fields of an HTML form.
     pub fn form(self) -> Map[Str, Str] { read_form(self.body) }
     pub fn cookie(self, name: Str) -> Str? {
@@ -43,11 +50,21 @@ pub struct Request {
     }
 }
 
+/// One field or file of a form.
+pub struct Part {
+    pub name: Str
+    /// What the visitor's computer calls the file. Never use it as a path: make your own name.
+    pub filename: Str?
+    /// What the browser thinks it is; the visitor can make it say anything.
+    pub kind: Str
+    pub data: bytes.Bytes
+}
+
 pub struct Response {
     pub status: Int
     headers: List[Str]
     kind: Str
-    content: Str
+    content: bytes.Bytes
 
     pub fn with_status(self, status: Int) -> Response {
         var r = self
@@ -69,7 +86,7 @@ pub struct Response {
         self.with_header("set-cookie", "{name}={value}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Lax" + (if secure { "; Secure" } else { "" }))
     }
     /// The text of the answer, for tests.
-    pub fn body(self) -> Str { self.content }
+    pub fn body(self) -> Str { self.content.text() ?? "" }
     /// The first header with this name, for tests.
     pub fn header(self, name: Str) -> Str? {
         var i = 0
@@ -81,8 +98,11 @@ pub struct Response {
     }
 }
 
-fn respond(kind: Str, content: Str) -> Response {
-    Response { status: 200, headers: ["content-type", kind], kind: "text", content: content }
+fn respond(kind: Str, content: Str) -> Response { data(kind, bytes.from_text(content)) }
+
+/// Any data, for example `server.data("image/png", picture)`.
+pub fn data(kind: Str, content: bytes.Bytes) -> Response {
+    Response { status: 200, headers: ["content-type", kind], kind: "body", content: content }
 }
 
 pub fn text(content: Str) -> Response { respond("text/plain; charset=utf-8", content) }
@@ -94,7 +114,7 @@ pub fn reply(value: json.Json) -> Response { respond("application/json", value.e
 pub fn problem(status: Int, message: Str) -> Response {
     reply(json.Json.Object(["error": json.Json.Text(message)])).with_status(status)
 }
-pub fn empty(status: Int) -> Response { Response { status: status, headers: [], kind: "text", content: "" } }
+pub fn empty(status: Int) -> Response { Response { status: status, headers: [], kind: "body", content: bytes.from_text("") } }
 pub fn redirect(to: Str) -> Response { empty(303).with_header("location", to) }
 
 const kinds = [
@@ -112,7 +132,10 @@ pub fn file(folder: Str, path: Str) -> Response {
     let name = parts[parts.len() - 1]
     let kind = if name.contains(".") { kinds.get(name.split(".").last() ?? "") } else { none }
     Response {
-        status: 200, headers: ["content-type", kind ?? "application/octet-stream"], kind: "file", content: "{folder}/" + "/".join(parts)
+        status: 200,
+        headers: ["content-type", kind ?? "application/octet-stream"],
+        kind: "file",
+        content: bytes.from_text("{folder}/" + "/".join(parts))
     }
 }
 
@@ -138,6 +161,53 @@ fn read_form(text: Str) -> Map[Str, Str] {
         if let some(n) = name { out[n] = value ?? "" }
     }
     out
+}
+
+/// Reads `multipart/form-data` (RFC 7578), at most 1000 parts.
+fn read_parts(kind: Str, body: bytes.Bytes) -> Result[List[Part]] {
+    let words = kind.split(";").map(fn(w) { w.trim() })
+    let mark = words.find(fn(w) { w.lower().starts_with("boundary=") }).map(fn(w) { unquote(w.slice(9, w.len())) }) ?? ""
+    if words[0].lower() != "multipart/form-data" or mark == "" or mark.len() > 70 { return fail("this is not a form with files") }
+    let line = bytes.from_text("\r\n")
+    let gap = bytes.from_text("\r\n\r\n")
+    let border = bytes.from_text("\r\n--{mark}")
+    // The first border has no line break before it; adding one makes all alike.
+    let all = line.concat(body)
+    var out: List[Part] = []
+    var at = (all.find(border, 0).or_fail("the form is damaged"))? + border.len()
+    while true {
+        if at + 2 <= all.len() and all.slice(at, at + 2) == bytes.from_text("--") { return ok(out) }
+        if all.find(line, at) != some(at) { return fail("the form is damaged") }
+        let head_end = all.find(gap, at).or_fail("the form is damaged")?
+        let end = all.find(border, head_end + 2).or_fail("the form is cut off")?
+        if out.len() >= 1000 { return fail("the form has too many parts") }
+        var part = Part { name: "", filename: none, kind: "text/plain", data: all.slice((head_end + 4).min(end), end) }
+        for text in (all.slice(at, head_end).text().or_fail("the form is damaged"))?.split("\r\n") {
+            let colon = text.find(":") ?? continue
+            let value = text.slice(colon + 1, text.len()).trim()
+            match text.slice(0, colon).trim().lower() {
+                "content-type" => part.kind = value
+                "content-disposition" => {
+                    part.name = quoted_word(value, "name") ?? ""
+                    part.filename = quoted_word(value, "filename")
+                }
+                _ => ()
+            }
+        }
+        out.push(part)
+        at = end + border.len()
+    }
+}
+
+/// `x` from `; name="x"`. Browsers write quotes inside as `%22`.
+fn quoted_word(text: Str, name: Str) -> Str? {
+    let start = text.find("; {name}=\"")? + name.len() + 4
+    let rest = text.slice(start, text.len())
+    some(rest.slice(0, rest.find("\"")?).replace("%22", "\"").replace("%0D%0A", "\n"))
+}
+
+fn unquote(text: Str) -> Str {
+    if text.len() > 1 and text.starts_with("\"") and text.ends_with("\"") { text.slice(1, text.len() - 1) } else { text }
 }
 
 pub struct Route {
@@ -198,7 +268,14 @@ pub fn dispatch(routes: List[Route], request: Request) -> Response {
 pub fn request(method: Str, target: Str, body: Str) -> Request {
     let at = target.find("?") ?? target.len()
     let query = read_form(target.slice((at + 1).min(target.len()), target.len()))
-    Request { method: method, path: target.slice(0, at), query: query, headers: [:], body: body, address: "127.0.0.1", params: [:] }
+    Request { method: method, path: target.slice(0, at), query: query, headers: [:], body: body, raw: bytes.from_text(body), address: "127.0.0.1", params: [:] }
+}
+
+/// Like `request`, with a body that is not text.
+pub fn request_bytes(method: Str, target: Str, body: bytes.Bytes) -> Request {
+    var r = request(method, target, body.text() ?? "")
+    r.raw = body
+    r
 }
 
 pub struct Options {
@@ -217,7 +294,7 @@ pub fn serve(port: Int, routes: List[Route]) -> Result[()] {
 /// `answer` runs on several threads, each with its own copy of all values: keep what
 /// requests share in a database. A panic answers 500 and is written to the error output.
 pub fn serve_with(options: Options, answer: fn(Request) -> Response) -> Result[()] {
-    listen(options.address, options.port, options.max_body, fn(p: List[Str]) {
+    listen(options.address, options.port, options.max_body, fn(p: List[Str], raw: bytes.Bytes) {
         var headers: Map[Str, Str] = [:]
         var i = 5
         while i < p.len() {
@@ -225,8 +302,8 @@ pub fn serve_with(options: Options, answer: fn(Request) -> Response) -> Result[(
             i += 2
         }
         let r = answer(Request {
-            method: p[0], path: p[1], query: read_form(p[2]), headers: headers, body: p[3], address: p[4], params: [:]
+            method: p[0], path: p[1], query: read_form(p[2]), headers: headers, body: raw.text() ?? "", raw: raw, address: p[4], params: [:]
         })
-        ["{r.status}", r.kind, r.content].concat(r.headers)
+        [bytes.from_text("{r.status}"), bytes.from_text(r.kind), r.content].concat(r.headers.map(bytes.from_text))
     })
 }

@@ -8,8 +8,11 @@ pub mod driver;
 pub mod exhaustive;
 pub mod fmt;
 pub mod hir;
+pub mod json;
 pub mod lexer;
 pub mod natives;
+#[cfg(feature = "native")]
+pub mod package;
 pub mod parser;
 pub mod repl;
 #[cfg(feature = "native")]

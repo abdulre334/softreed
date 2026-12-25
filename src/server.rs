@@ -24,6 +24,7 @@ const MAX_FILE: u64 = 256 << 20;
 
 struct Job {
     parts: Vec<String>,
+    body: Vec<u8>,
     reply: Sender<Answer>,
 }
 
@@ -34,7 +35,7 @@ struct Answer {
 }
 
 enum Body {
-    Text(String),
+    Bytes(Arc<Vec<u8>>),
     File(PathBuf),
 }
 
@@ -42,7 +43,7 @@ fn plain(status: u16) -> Answer {
     Answer {
         status,
         headers: vec![("content-type".into(), "text/plain; charset=utf-8".into())],
-        body: Body::Text(format!("{status} {}\n", reason(status))),
+        body: Body::Bytes(format!("{status} {}\n", reason(status)).into_bytes().into()),
     }
 }
 
@@ -94,9 +95,9 @@ pub fn percent(s: &str) -> Option<String> {
     String::from_utf8(out).ok().filter(|s| !s.contains('\0'))
 }
 
-/// Reads one request: [method, path, query, body, address, name, value, ...].
+/// Reads one request: [method, path, query, "text" or "bytes", address, name, value, ...] and the body.
 /// `None`: nothing was sent.
-fn read(s: &mut impl Read, address: &str, limit: usize, late: &dyn Fn() -> bool) -> Result<Option<Vec<String>>, u16> {
+fn read(s: &mut impl Read, address: &str, limit: usize, late: &dyn Fn() -> bool) -> Result<Option<(Vec<String>, Vec<u8>)>, u16> {
     let mut buf = vec![];
     let mut chunk = [0; 4096];
     let mut more = |buf: &mut Vec<u8>| -> Result<usize, u16> {
@@ -180,8 +181,8 @@ fn read(s: &mut impl Read, address: &str, limit: usize, late: &dyn Fn() -> bool)
         }
     }
     body.truncate(length);
-    out[3] = String::from_utf8(body).map_err(|_| 400u16)?;
-    Ok(Some(out))
+    out[3] = if std::str::from_utf8(&body).is_ok() { "text" } else { "bytes" }.into();
+    Ok(Some((out, body)))
 }
 
 fn write(s: &mut impl Write, a: Answer, head_only: bool) -> std::io::Result<()> {
@@ -192,7 +193,7 @@ fn write(s: &mut impl Write, a: Answer, head_only: bool) -> std::io::Result<()> 
             _ => a = plain(404),
         }
     }
-    let text = if let Body::Text(t) = &a.body { t.as_str() } else { "" };
+    let text: &[u8] = if let Body::Bytes(b) = &a.body { b } else { &[] };
     let length = file.as_ref().map_or(text.len() as u64, |f| f.1);
     let mut head = format!("HTTP/1.1 {} {}\r\n", a.status, reason(a.status));
     for (k, v) in &a.headers {
@@ -206,30 +207,39 @@ fn write(s: &mut impl Write, a: Answer, head_only: bool) -> std::io::Result<()> 
     if !head_only && a.status != 204 && a.status != 304 {
         match file {
             Some((f, n)) => _ = std::io::copy(&mut f.take(n), s)?,
-            None => s.write_all(text.as_bytes())?,
+            None => s.write_all(text)?,
         }
     }
     s.flush()
 }
 
-/// [status, "text" or "file", content, name, value, ...] from the program.
+/// [status, "body" or "file", content, name, value, ...] from the program, all as bytes.
 fn answer(host: &Host, v: &Value) -> Result<Answer, String> {
     let Value::List(l) = v else { return Err("not a response".into()) };
-    let p: Vec<&str> = l.iter().map(|v| if let Value::Str(s) = v { s.as_str() } else { "" }).collect();
+    let part = |i: usize| if let Some(Value::Bytes(b)) = l.get(i) { b.clone() } else { Default::default() };
+    // The content may be anything; the rest was text.
+    let p: Vec<String> =
+        (0..l.len()).map(|i| if i == 2 { String::new() } else { String::from_utf8_lossy(&part(i)).into_owned() }).collect();
     let status = p[0].parse().ok().filter(|s| (200..600).contains(s)).ok_or(format!("{} is not a response status", p[0]))?;
     let mut headers = vec![];
     for c in p[3..].chunks(2) {
         // A line break would let text from outside add headers.
-        if !token(c[0]) || c[1].bytes().any(|b| !(32..=126).contains(&b)) {
+        if !token(&c[0]) || c[1].bytes().any(|b| !(32..=126).contains(&b)) {
             return Err(format!("the header `{}` has a name or value that is not allowed", c[0].escape_debug()));
         }
         if !["content-length", "connection", "transfer-encoding"].contains(&c[0].to_ascii_lowercase().as_str()) {
-            headers.push((c[0].into(), c[1].into()));
+            headers.push((c[0].clone(), c[1].clone()));
         }
     }
-    let body = match p[1] {
-        "file" => Body::File(host.read_path(p[2]).map_err(|e| if let Stop::Panic(m) = e { m } else { String::new() })?),
-        _ => Body::Text(p[2].into()),
+    let body = match p[1].as_str() {
+        "file" => Body::File(host.read_path(&String::from_utf8_lossy(&part(2))).map_err(|e| {
+            if let Stop::Panic(m) = e {
+                m
+            } else {
+                String::new()
+            }
+        })?),
+        _ => Body::Bytes(part(2)),
     };
     Ok(Answer { status, headers, body })
 }
@@ -242,10 +252,10 @@ fn serve_one(mut s: TcpStream, jobs: &Sender<Job>, limit: usize) {
     let (a, head) = match read(&mut s, &address, limit, &|| start.elapsed() > READ_TIME) {
         Ok(None) => return,
         Err(status) => (plain(status), false),
-        Ok(Some(parts)) => {
+        Ok(Some((parts, body))) => {
             let head = parts[0] == "HEAD";
             let (reply, get) = channel();
-            let sent = jobs.send(Job { parts, reply }).is_ok();
+            let sent = jobs.send(Job { parts, body, reply }).is_ok();
             (if sent { get.recv().unwrap_or_else(|_| plain(500)) } else { plain(503) }, head)
         }
     };
@@ -264,7 +274,7 @@ fn serve_one(mut s: TcpStream, jobs: &Sender<Job>, limit: usize) {
 /// Runs until the process ends.
 pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: &Value) -> R {
     let Some(program) = host.program.clone() else { return Err("a server cannot run here".into()) };
-    if host.in_task {
+    if host.nesting > 0 {
         return Err("a server cannot start inside a task or another server".into());
     }
     let Ok(port) = u16::try_from(port) else { return Ok(Value::fail(format!("{port} is not a port; use 0 to 65535"))) };
@@ -279,8 +289,10 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
     let queue = Arc::new(Mutex::new(queue));
     let count = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 64);
     let (ready, started) = sync_channel::<Result<(), String>>(count);
+    crate::task::active(count as isize);
     for _ in 0..count {
-        let (settings, handler, queue, program, ready) = (host.child(), pack(handler, 0)?, queue.clone(), program.clone(), ready.clone());
+        let (settings, handler, queue, program, ready) =
+            (host.child(Default::default()), pack(handler, 0)?, queue.clone(), program.clone(), ready.clone());
         let work = move || {
             let mut host = Host::from_settings(settings);
             let handler = unpack(handler);
@@ -295,7 +307,7 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
                 host.fuel = FUEL;
                 let parts = Value::list(job.parts.into_iter().map(Value::str).collect());
                 let mut vm = Vm::with(&program.code, &mut host, state);
-                let r = vm.call_value(&handler, vec![parts]);
+                let r = vm.call_value(&handler, vec![parts, Value::Bytes(job.body.into())]);
                 state = vm.ready();
                 let a = match r {
                     Ok(v) => answer(&host, &v),
@@ -357,16 +369,17 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
 mod tests {
     use super::*;
 
-    fn try_read(text: &str) -> Result<Option<Vec<String>>, u16> {
+    fn try_read(text: &str) -> Result<Option<(Vec<String>, Vec<u8>)>, u16> {
         read(&mut text.as_bytes(), "ip", 10, &|| false)
     }
 
     #[test]
     fn requests_are_read_strictly() {
-        let r = try_read("POST /a%20b?x=1 HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\nCookie: a=1\r\ncookie: b=2\r\n\r\nhiEXTRA")
+        let (r, body) = try_read("POST /a%20b?x=1 HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\nCookie: a=1\r\ncookie: b=2\r\n\r\nhiEXTRA")
             .unwrap()
             .unwrap();
-        assert_eq!(r[..5], ["POST", "/a b", "x=1", "hi", "ip"]);
+        assert_eq!(r[..5], ["POST", "/a b", "x=1", "text", "ip"]);
+        assert_eq!(body, b"hi");
         assert_eq!(r[9..], ["cookie", "a=1; b=2"]);
         assert_eq!(try_read(""), Ok(None));
         let bad = |head: &str, want: u16| assert_eq!(try_read(&format!("{head}\r\n\r\n")), Err(want), "{head}");
@@ -394,11 +407,11 @@ mod tests {
     #[test]
     fn headers_cannot_be_smuggled_out() {
         let host = Host::new(Default::default(), vec![], false);
-        let v = |p: &[&str]| Value::list(p.iter().map(|s| Value::str(*s)).collect());
-        assert!(answer(&host, &v(&["200", "text", "", "x", "a\r\nset-cookie: b=1"])).is_err());
-        assert!(answer(&host, &v(&["200", "text", "", "x y", "a"])).is_err());
-        assert!(answer(&host, &v(&["99", "text", ""])).is_err());
+        let v = |p: &[&str]| Value::list(p.iter().map(|s| Value::Bytes(s.as_bytes().to_vec().into())).collect());
+        assert!(answer(&host, &v(&["200", "body", "", "x", "a\r\nset-cookie: b=1"])).is_err());
+        assert!(answer(&host, &v(&["200", "body", "", "x y", "a"])).is_err());
+        assert!(answer(&host, &v(&["99", "body", ""])).is_err());
         assert!(answer(&host, &v(&["200", "file", "/etc/passwd"])).is_err(), "needs permission");
-        assert!(answer(&host, &v(&["200", "text", "", "x", "a"])).is_ok());
+        assert!(answer(&host, &v(&["200", "body", "", "x", "a"])).is_ok());
     }
 }

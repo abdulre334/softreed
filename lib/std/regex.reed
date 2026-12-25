@@ -1,0 +1,61 @@
+// Patterns for text (regular expressions). The time for a search grows only with the length
+// of pattern and text, so a pattern cannot be tricked into running forever.
+// `\d`, `\w`, `\s` and `(?i)` know ASCII only; write other letters as ranges, like `[؀-ۿ]`.
+// Write patterns as raw text: r"\d+".
+
+native fn problem(pattern: Str) -> Str?
+/// For each match: where it starts and ends.
+native fn places(pattern: Str, text: Str, all: Bool) -> List[List[Int]]
+/// For each match: the text since the last one, then its groups. Last: the rest of the text.
+native fn pieces(pattern: Str, text: Str, all: Bool) -> List[List[Str?]]
+
+pub struct Regex {
+    pattern: Str
+
+    pub fn is_match(self, text: Str) -> Bool { places(self.pattern, text, false).len() > 0 }
+    /// The first match.
+    pub fn find(self, text: Str) -> Match? { self.matches(text, false).first() }
+    /// All matches from left to right; they do not overlap.
+    pub fn find_all(self, text: Str) -> List[Match] { self.matches(text, true) }
+    /// Replaces every match by what `change` returns.
+    pub fn replace(self, text: Str, change: fn(Match) -> Str) -> Str {
+        let all = self.find_all(text)
+        var out: List[Str] = []
+        for i, piece in pieces(self.pattern, text, true) {
+            out.push(piece[0] ?? "")
+            if let some(m) = all.get(i) { out.push(change(m)) }
+        }
+        "".join(out)
+    }
+    /// The parts of the text between the matches.
+    pub fn split(self, text: Str) -> List[Str] { pieces(self.pattern, text, true).map(fn(p) { p[0] ?? "" }) }
+    fn matches(self, text: Str, all: Bool) -> List[Match] {
+        let parts = pieces(self.pattern, text, all)
+        var out: List[Match] = []
+        for i, place in places(self.pattern, text, all) {
+            let groups = parts[i].skip(1)
+            out.push(Match { text: groups[0] ?? "", start: place[0], end: place[1], groups: groups })
+        }
+        out
+    }
+}
+
+pub struct Match {
+    pub text: Str
+    /// Where it begins and ends, counted like `Str.slice`.
+    pub start: Int
+    pub end: Int
+    /// What each `(...)` of the pattern matched; number 0 is the whole match.
+    pub groups: List[Str?]
+
+    /// The text of a group, or empty text if that part did not take part.
+    pub fn group(self, number: Int) -> Str { (self.groups.get(number) ?? none) ?? "" }
+}
+
+/// Fails if the pattern is not understood.
+pub fn compile(pattern: Str) -> Result[Regex] {
+    match problem(pattern) {
+        some(why) => fail(why)
+        none => ok(Regex { pattern: pattern })
+    }
+}

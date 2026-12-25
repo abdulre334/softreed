@@ -1,0 +1,149 @@
+// Tasks, channels, shared values and stopping.
+import std.task
+import std.time
+
+test "all keeps the order and runs at the same time" {
+    let start = time.elapsed_ms()
+    let out = task.map([1, 2, 3, 4, 5, 6, 7, 8], fn(n) {
+        time.sleep(100)
+        n * n
+    })
+    assert_eq(out, [1, 4, 9, 16, 25, 36, 49, 64])
+    assert(time.elapsed_ms() - start < 600.0)
+}
+
+test "a channel hands every value to one receiver" {
+    let jobs: task.Channel[Int] = task.channel(3)
+    let results: task.Channel[Int] = task.channel(1000)
+    let workers = [1, 2, 3, 4].map(fn(_) {
+        fn() { jobs.each(fn(n) { _ = results.send(n * 2) }) }
+    })
+    _ = task.all(workers.concat([fn() {
+        for n in 0..500 { _ = jobs.send(n) }
+        jobs.close()
+    }]))
+    results.close()
+    var sum = 0
+    var count = 0
+    while true {
+        match results.receive() {
+            some(n) => {
+                sum += n
+                count += 1
+            }
+            none => break
+        }
+    }
+    assert_eq(count, 500)
+    assert_eq(sum, 249500)
+}
+
+test "a closed channel takes nothing more but gives what it has" {
+    let c: task.Channel[Str] = task.channel(2)
+    assert(c.send("a"))
+    c.close()
+    assert(not c.send("b"))
+    assert_eq(c.receive(), some("a"))
+    assert_eq(c.receive(), none)
+}
+
+test "ping and pong many times" {
+    // One value at a time: every step needs the other task to wake up.
+    let there: task.Channel[Int] = task.channel(1)
+    let back: task.Channel[Int] = task.channel(1)
+    let sums = task.all([
+        fn() {
+            var sum = 0
+            for n in 0..3000 {
+                _ = there.send(n)
+                sum += back.receive() ?? 0
+            }
+            there.close()
+            sum
+        },
+        fn() {
+            there.each(fn(n) { _ = back.send(n + 1) })
+            0
+        }
+    ])
+    assert_eq(sums[0], 4501500)
+}
+
+test "a shared value loses no change" {
+    let total = task.shared(0)
+    _ = task.all([1, 2, 3, 4, 5, 6, 7, 8].map(fn(_) {
+        fn() {
+            for _ in 0..500 { _ = total.update(fn(n) { n + 1 }) }
+        }
+    }))
+    assert_eq(total.get(), 4000)
+    total.set(7)
+    assert_eq(total.get(), 7)
+}
+
+test "try_all stops at an error" {
+    let start = time.elapsed_ms()
+    let out = task.try_all([
+        fn() -> Result[Int] {
+            time.sleep(5000)
+            ok(1)
+        },
+        fn() -> Result[Int] { fail("no") }
+    ])
+    assert(match out { err(e) => e.message == "no", ok(_) => false })
+    assert(time.elapsed_ms() - start < 2000.0)
+    assert_eq(task.try_all([fn() -> Result[Int] { ok(1) }, fn() -> Result[Int] { ok(2) }])?, [1, 2])
+}
+
+test "race gives the first result and stops the rest" {
+    let start = time.elapsed_ms()
+    let out = task.race([
+        fn() {
+            time.sleep(5000)
+            "slow"
+        },
+        fn() {
+            time.sleep(20)
+            "quick"
+        },
+        fn() {
+            // Also a job that only computes can be stopped.
+            var n = 0
+            while n >= 0 { n = (n + 1) % 1000 }
+            "never"
+        }
+    ])
+    assert_eq(out, some("quick"))
+    assert(time.elapsed_ms() - start < 2000.0)
+    let nothing: List[fn() -> Int] = []
+    assert_eq(task.race(nothing), none)
+}
+
+test "a time limit" {
+    let start = time.elapsed_ms()
+    let late = task.within(50, fn() {
+        time.sleep(5000)
+        1
+    })
+    assert_eq(late, none)
+    assert(time.elapsed_ms() - start < 2000.0)
+    assert_eq(task.within(5000, fn() { 1 + 1 }), some(2))
+    // A limit also ends the tasks inside.
+    let inner = task.within(50, fn() {
+        task.map([1, 2], fn(n) {
+            time.sleep(5000)
+            n
+        })
+    })
+    assert_eq(inner, none)
+    // And a wait for a channel that nobody serves in time.
+    let c: task.Channel[Int] = task.channel(1)
+    let waited = task.all([
+        fn() { task.within(30, fn() { c.receive() }) == none },
+        fn() {
+            time.sleep(200)
+            true
+        }
+    ])
+    assert_eq(waited, [true, true])
+}

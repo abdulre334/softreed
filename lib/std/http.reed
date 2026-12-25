@@ -1,8 +1,10 @@
 // Asks other servers over HTTP and HTTPS. Needs permission: --allow-net or --allow-net=HOST.
 // Certificates are checked against those of the system.
+import std.bytes
 import std.json
 
 native fn exchange(method: Str, url: Str, headers: List[Str], body: Str, timeout_ms: Int, redirects: Int) -> Result[List[Str]]
+native fn exchange_bytes(method: Str, url: Str, headers: List[Str], body: bytes.Bytes, timeout_ms: Int, redirects: Int) -> Result[List[bytes.Bytes]]
 
 pub struct Response {
     pub status: Int
@@ -27,20 +29,44 @@ pub struct Request {
 
     /// An error means that no answer came. An answer like 404 is a `Response`.
     pub fn send(self) -> Result[Response] {
-        var pairs: List[Str] = []
-        for name, value in self.headers {
-            pairs.push(name)
-            pairs.push(value)
-        }
-        let parts = exchange(self.method, self.url, pairs, self.body, self.timeout_ms, self.redirects)?
-        var headers: Map[Str, Str] = [:]
-        var i = 2
-        while i < parts.len() {
-            headers[parts[i]] = match headers.get(parts[i]) { some(old) => "{old}, {parts[i + 1]}", none => parts[i + 1] }
-            i += 2
-        }
-        ok(Response { status: parts[0].to_int() ?? 0, headers: headers, body: parts[1] })
+        let parts = exchange(self.method, self.url, pairs(self.headers), self.body, self.timeout_ms, self.redirects)?
+        ok(Response { status: parts[0].to_int() ?? 0, headers: read_headers(parts), body: parts[1] })
     }
+    /// Like `send`, for pictures and other data: sends `body` instead of the text, and the
+    /// answer may hold anything.
+    pub fn send_bytes(self, body: bytes.Bytes) -> Result[BytesResponse] {
+        let parts = exchange_bytes(self.method, self.url, pairs(self.headers), body, self.timeout_ms, self.redirects)?
+        let texts = parts.map(fn(p) { p.text() ?? "" })
+        ok(BytesResponse { status: texts[0].to_int() ?? 0, headers: read_headers(texts), body: parts[1] })
+    }
+}
+
+pub struct BytesResponse {
+    pub status: Int
+    /// Names are in lower case.
+    pub headers: Map[Str, Str]
+    pub body: bytes.Bytes
+
+    pub fn is_ok(self) -> Bool { self.status >= 200 and self.status < 300 }
+}
+
+fn pairs(headers: Map[Str, Str]) -> List[Str] {
+    var out: List[Str] = []
+    for name, value in headers {
+        out.push(name)
+        out.push(value)
+    }
+    out
+}
+
+fn read_headers(parts: List[Str]) -> Map[Str, Str] {
+    var headers: Map[Str, Str] = [:]
+    var i = 2
+    while i < parts.len() {
+        headers[parts[i]] = match headers.get(parts[i]) { some(old) => "{old}, {parts[i + 1]}", none => parts[i + 1] }
+        i += 2
+    }
+    headers
 }
 
 /// A request to change before sending: `var r = http.request("PUT", url)`.
@@ -49,6 +75,9 @@ pub fn request(method: Str, url: Str) -> Request {
 }
 
 pub fn get(url: Str) -> Result[Response] { request("GET", url).send() }
+
+/// Loads a picture, an archive or anything else.
+pub fn get_bytes(url: Str) -> Result[BytesResponse] { request("GET", url).send_bytes(bytes.from_text("")) }
 
 pub fn post_json(url: Str, value: json.Json) -> Result[Response] {
     var r = request("POST", url)

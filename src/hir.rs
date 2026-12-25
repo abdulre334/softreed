@@ -129,6 +129,8 @@ pub struct TypeInfo {
     pub is_enum: bool,
     pub fields: Vec<String>,
     pub variants: Vec<String>,
+    /// Its values are made in Rust and do not carry a type number (`Bytes`, `Channel`, `Shared`).
+    pub native: bool,
 }
 
 pub enum HFnKind {

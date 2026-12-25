@@ -426,6 +426,7 @@ impl Checker<'_> {
                 is_enum: t.variants.is_some(),
                 fields: t.fields.iter().map(|f| f.name.clone()).collect(),
                 variants: t.variants.iter().flatten().map(|v| v.0.clone()).collect(),
+                native: self.mods[t.module as usize].trusted && ["Bytes", "Channel", "Shared"].contains(&t.name.as_str()),
             })
             .collect();
         let dispatch = std::mem::take(&mut self.dispatch)

@@ -331,7 +331,7 @@ fn packages_from_folders() {
     bad(good, "import shapes.nope", "the package `shapes` has no module `shapes.nope`");
     bad(good, "import theirs", "cannot find");
     bad("name = \"app\"\n[dependencies]\nshapes = \"../none\"\n", "import shapes", "there is no reed.toml");
-    bad("name = \"app\"\n[dependencies]\nshapes = \"https://x.example/a\"\n", "import shapes", "not supported yet");
+    bad("name = \"app\"\n[dependencies]\nshapes = \"https://x.example/a\"\n", "import shapes", "run `reed add https://x.example/a`");
     bad("name = \"app\"\n[dependencies]\nstd = \"../a\"\n", "import shapes", "not a package name");
 }
 
@@ -404,4 +404,103 @@ fn a_typing_mistake_gets_a_short_answer() {
         (code, err.as_str()),
         (2, "error: unknown command `buld`; did you mean `build`?\n  `reed help` lists every command and option\n")
     );
+}
+
+/// A Git repository with these files; returns its address and commit.
+fn repository(d: &Dir, name: &str, files: &[(&str, &str)]) -> (String, String) {
+    for (f, text) in files {
+        d.write(&format!("{name}/{f}"), text);
+    }
+    let dir = d.0.join(name);
+    let git = |args: &[&str]| {
+        let mut c = Command::new("git");
+        c.arg("-C").arg(&dir).args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "core.autocrlf=false"]).args(args);
+        let o = c.output().expect("these tests need git");
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap().trim().to_string()
+    };
+    git(&["init", "--quiet"]);
+    git(&["add", "-A"]);
+    git(&["commit", "--quiet", "-m", "x"]);
+    let path = dir.canonicalize().unwrap().display().to_string().replace('\\', "/").replace("//?/", "");
+    (format!("file://{}{path}", if path.starts_with('/') { "" } else { "/" }), git(&["rev-parse", "HEAD"]))
+}
+
+#[test]
+fn packages_from_git() {
+    let d = Dir::new("git-packages");
+    let (base, _) = repository(&d, "base", &[("reed.toml", "name = \"base\"\n"), ("src/lib.reed", "pub fn two() -> Int { 2 }\n")]);
+    assert_eq!(reed(&d.0, &["new", "shapes"], "").0, 0);
+    let (code, _, err) = reed(&d.0.join("shapes"), &["add", &base], "");
+    assert_eq!((code, err.as_str()), (0, ""));
+    d.write("shapes/src/lib.reed", "import base\n/// Doubles.\npub fn double(n: Int) -> Int { n * base.two() }\n");
+    d.write("shapes/install.sh", "touch /tmp/reed-must-not-run\n");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/etc/passwd", d.0.join("shapes/src/secret.reed")).unwrap();
+    let (shapes, first) = repository(&d, "shapes", &[]);
+    let tag = Command::new("git").arg("-C").arg(d.0.join("shapes")).args(["tag", "v1"]).status().unwrap();
+    assert!(tag.success());
+
+    assert_eq!(reed(&d.0, &["new", "app"], "").0, 0);
+    let app = d.0.join("app");
+    let (code, out, err) = reed(&app, &["add", &shapes, "--at=v1", "--as=shapes"], "");
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(out.contains("import shapes"), "{out}");
+    d.write("app/src/main.reed", "import shapes\nprint(shapes.double(21))\n");
+    assert_eq!(reed(&app, &["run"], ""), (0, "42\n".into(), String::new()));
+    let lock = d.read("app/reed.lock");
+    // The package of the package is locked too.
+    assert!(lock.contains(&first) && lock.contains(&base), "{lock}");
+    let store = app.join(".reed/packages").join(&first);
+    assert!(store.join("src/lib.reed").is_file());
+    assert!(!store.join("install.sh").exists() && !store.join("src/secret.reed").exists());
+
+    // A new commit upstream changes nothing here, also not after a fresh download.
+    d.write("shapes/src/lib.reed", "pub fn double(n: Int) -> Int { 0 }\n");
+    repository(&d, "shapes", &[]);
+    std::fs::remove_dir_all(app.join(".reed")).unwrap();
+    let (code, _, err) = reed(&app, &["run"], "");
+    assert!(code == 1 && err.contains("run `reed fetch`"), "{err}");
+    let (code, out, err) = reed(&app, &["fetch"], "");
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(out.contains("downloaded shapes"), "{out}");
+    assert_eq!(d.read("app/reed.lock"), lock);
+    assert_eq!(reed(&app, &["run"], "").1, "42\n");
+    assert_eq!(reed(&app, &["fetch"], "").1, "all packages are here\n");
+
+    // Changed files are noticed: in the copy here, and against the lock file.
+    d.write(&format!("app/.reed/packages/{first}/src/lib.reed"), "pub fn double(n: Int) -> Int { 666 }\n");
+    let (code, _, err) = reed(&app, &["run"], "");
+    assert!(code == 1 && err.contains("are not the ones in reed.lock"), "{err}");
+    let hash = lock.lines().find(|l| l.starts_with(&first)).unwrap().split(' ').nth(1).unwrap().to_string();
+    d.write("app/reed.lock", &lock.replace(&hash, &"0".repeat(64)));
+    let (code, _, err) = reed(&app, &["fetch"], "");
+    assert!(code == 1 && err.contains("Somebody changed them"), "{err}");
+    d.write("app/reed.lock", &lock);
+    assert_eq!(reed(&app, &["fetch"], "").0, 0);
+    assert_eq!(reed(&app, &["run"], "").1, "42\n");
+
+    // Mistakes leave the project as it was.
+    let toml = d.read("app/reed.toml");
+    for (args, want) in [
+        (vec!["add", "ext::sh -c id"], "neither a folder"),
+        (vec!["add", &shapes, "--at=v9"], "no tag or branch `v9`"),
+        (vec!["add", "file:///no/such/place"], "cannot reach"),
+        (vec!["remove", "nothing"], "no package `nothing`"),
+        (vec!["add", &shapes, "--as=Bad Name"], "is not a package name"),
+    ] {
+        let (code, _, err) = reed(&app, &args, "");
+        assert!(code == 1 && err.contains(want), "{args:?}: {err}");
+        assert_eq!(d.read("app/reed.toml"), toml);
+    }
+    assert_eq!(reed(&app, &["add", "../base", "--as=near"], "").0, 0);
+    assert!(d.read("app/reed.toml").contains("near = \"../base\""));
+    assert_eq!(reed(&app, &["remove", "shapes"], "").0, 0);
+    assert!(!d.read("app/reed.toml").contains("shapes"));
+    assert!(!d.read("app/reed.lock").contains(&first));
+    // A manifest that somebody else wrote cannot reach other kinds of addresses.
+    d.write("app/reed.toml", &format!("name = \"a\"\n[dependencies]\nx = {{ git = \"ext::sh\", rev = \"{first}\" }}\n"));
+    assert!(reed(&app, &["fetch"], "").2.contains("an address starts with"));
+    d.write("app/reed.toml", "name = \"a\"\n[dependencies]\nx = { git = \"https://example.com/x\", rev = \"main\" }\n");
+    assert!(reed(&app, &["run"], "").2.contains("full commit"));
 }

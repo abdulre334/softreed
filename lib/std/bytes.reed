@@ -1,0 +1,32 @@
+// Data that is not text: pictures, archives, keys. `Bytes` never change; copying is free.
+
+pub struct Bytes {
+    pub native fn len(self) -> Int
+    /// The byte at a place, 0 to 255.
+    pub native fn get(self, index: Int) -> Int?
+    /// From `from` up to, but not including, `to`.
+    pub native fn slice(self, from: Int, to: Int) -> Bytes
+    pub native fn concat(self, other: Bytes) -> Bytes
+    /// The first place of `part`, at `from` or later.
+    pub native fn find(self, part: Bytes, from: Int) -> Int?
+    pub native fn to_list(self) -> List[Int]
+    /// `none` if this is not UTF-8 text.
+    pub native fn text(self) -> Str?
+    /// Two digits for each byte, in lower case.
+    pub native fn hex(self) -> Str
+    pub native fn base64(self) -> Str
+    /// Base64 for addresses and tokens: `-` and `_`, without `=` at the end.
+    pub native fn base64_url(self) -> Str
+    pub fn is_empty(self) -> Bool { self.len() == 0 }
+    pub fn starts_with(self, part: Bytes) -> Bool {
+        self.len() >= part.len() and self.slice(0, part.len()) == part
+    }
+}
+
+/// The UTF-8 bytes of a text.
+pub native fn from_text(text: Str) -> Bytes
+/// Stops the program if a number is not 0 to 255.
+pub native fn from_list(items: List[Int]) -> Bytes
+pub native fn from_hex(text: Str) -> Bytes?
+/// Reads both kinds of Base64, with or without `=` at the end.
+pub native fn from_base64(text: Str) -> Bytes?

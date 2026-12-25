@@ -191,6 +191,34 @@ The usual error: a message for a person.
 message: Str
 ```
 
+## std.bytes
+
+Data that is not text: pictures, archives, keys. `Bytes` never change; copying is free.
+
+```text
+fn from_text(text: Str) -> Bytes   // The UTF-8 bytes of a text.
+fn from_list(items: List[Int]) -> Bytes   // Stops the program if a number is not 0 to 255.
+fn from_hex(text: Str) -> Bytes?
+fn from_base64(text: Str) -> Bytes?   // Reads both kinds of Base64, with or without `=` at the end.
+```
+
+### Bytes
+
+```text
+fn len(self) -> Int
+fn get(self, index: Int) -> Int?   // The byte at a place, 0 to 255.
+fn slice(self, from: Int, to: Int) -> Bytes   // From `from` up to, but not including, `to`.
+fn concat(self, other: Bytes) -> Bytes
+fn find(self, part: Bytes, from: Int) -> Int?   // The first place of `part`, at `from` or later.
+fn to_list(self) -> List[Int]
+fn text(self) -> Str?   // `none` if this is not UTF-8 text.
+fn hex(self) -> Str   // Two digits for each byte, in lower case.
+fn base64(self) -> Str
+fn base64_url(self) -> Str   // Base64 for addresses and tokens: `-` and `_`, without `=` at the end.
+fn is_empty(self) -> Bool
+fn starts_with(self, part: Bytes) -> Bool
+```
+
 ## std.crypto
 
 Secrets. Not available in a browser app: what a page checks, its visitor can change.
@@ -201,6 +229,9 @@ fn verify_password(password: Str, stored: Str) -> Bool   // Is this the password
 fn random_token() -> Str   // 64 characters that nobody can guess, for sessions and links.
 fn sha256(text: Str) -> Str   // SHA-256 as 64 hex digits. For comparing data and for storing tokens; never for passwords.
 fn same(a: Str, b: Str) -> Bool   // Compares two secrets without showing through its time where they differ.
+fn sha256_bytes(data: bytes.Bytes) -> bytes.Bytes   // SHA-256 of any data, as 32 bytes.
+fn hmac_sha256(key: bytes.Bytes, data: bytes.Bytes) -> bytes.Bytes   // Signs data with a secret key (HMAC-SHA-256), for example to check that a webhook is real. Compare signatures with `same`, never with `==`.
+fn random_bytes(count: Int) -> bytes.Bytes   // Bytes that nobody can guess, 1 to 1024.
 ```
 
 ## std.env
@@ -215,12 +246,14 @@ fn load(path: Str) -> Result[Map[Str, Str]]   // Reads settings from a file with
 ## std.fs
 
 Every function needs permission: --allow-read, --allow-write, or `allow` in reed.toml.
-Text is always UTF-8.
+Text is always UTF-8; use the functions with `bytes` for everything else.
 
 ```text
 fn read_text(path: Str) -> Result[Str]
 fn write_text(path: Str, text: Str) -> Result[()]   // Creates the file, or replaces its contents.
 fn append_text(path: Str, text: Str) -> Result[()]
+fn read_bytes(path: Str) -> Result[bytes.Bytes]
+fn write_bytes(path: Str, data: bytes.Bytes) -> Result[()]   // Creates the file, or replaces its contents.
 fn exists(path: Str) -> Bool
 fn list_dir(path: Str) -> Result[List[Str]]   // Names in the folder, sorted.
 fn create_dir(path: Str) -> Result[()]   // Also creates missing parent folders.
@@ -241,6 +274,7 @@ Certificates are checked against those of the system.
 ```text
 fn request(method: Str, url: Str) -> Request   // A request to change before sending: `var r = http.request("PUT", url)`.
 fn get(url: Str) -> Result[Response]
+fn get_bytes(url: Str) -> Result[BytesResponse]   // Loads a picture, an archive or anything else.
 fn post_json(url: Str, value: json.Json) -> Result[Response]
 fn encode(text: Str) -> Str   // Makes text safe inside an address: `"a b&c"` becomes `a%20b%26c`.
 ```
@@ -265,14 +299,25 @@ body: Str
 timeout_ms: Int   // The whole exchange must be done in this time.
 redirects: Int   // Follow at most this many redirects.
 fn send(self) -> Result[Response]   // An error means that no answer came. An answer like 404 is a `Response`.
+fn send_bytes(self, body: bytes.Bytes) -> Result[BytesResponse]   // Like `send`, for pictures and other data: sends `body` instead of the text, and the answer may hold anything.
+```
+
+### BytesResponse
+
+```text
+status: Int
+headers: Map[Str, Str]   // Names are in lower case.
+body: bytes.Bytes
+fn is_ok(self) -> Bool
 ```
 
 ## std.json
 
-JSON (RFC 8259), written in SoftReed itself.
+JSON (RFC 8259).
 
 ```text
-fn parse(text: Str) -> Result[Json]
+fn of[T](value: T) -> Json   // Makes JSON from any value: `json.of(["name": "Sana"])`, `json.of(notes)`. A struct becomes an object with **all** its fields, also private ones, so give out a struct without secrets. `none` becomes `null`, a variant without contents its name, and one with contents `\{"Name": contents\}`. Json inside stays as it is, for objects with values of several kinds: `json.of(["name": json.of("Sana"), "age": json.of(30)])`. Stops the program for functions, bytes and channels, and for a map whose keys are not Str or Int.
+fn parse(text: Str) -> Result[Json]   // Reads JSON text. A name that appears twice is an error, and so is nesting deeper than 200.
 ```
 
 ### Json
@@ -290,6 +335,9 @@ fn text(self) -> Str?
 fn int(self) -> Int?
 fn number(self) -> Float?
 fn items(self) -> List[Json]?
+fn bool(self) -> Bool?
+fn at(self, name: Str) -> Json   // Like `get`, but a missing name gives `Null`. So a deep value needs no steps in between: `answer.at("user").at("name").text() ?? "nobody"`.
+fn item(self, index: Int) -> Json   // The item at a place, or `Null` if this is not an array or is shorter.
 fn encode(self) -> Str   // Compact JSON text. Names come out sorted.
 ```
 
@@ -360,12 +408,44 @@ fn choice[T](items: List[T]) -> T?   // `none` for an empty list.
 fn shuffled[T](items: List[T]) -> List[T]
 ```
 
+## std.regex
+
+Patterns for text (regular expressions). The time for a search grows only with the length
+of pattern and text, so a pattern cannot be tricked into running forever.
+`\d`, `\w`, `\s` and `(?i)` know ASCII only; write other letters as ranges, like `[؀-ۿ]`.
+Write patterns as raw text: r"\d+".
+
+```text
+fn compile(pattern: Str) -> Result[Regex]   // Fails if the pattern is not understood.
+```
+
+### Regex
+
+```text
+fn is_match(self, text: Str) -> Bool
+fn find(self, text: Str) -> Match?   // The first match.
+fn find_all(self, text: Str) -> List[Match]   // All matches from left to right; they do not overlap.
+fn replace(self, text: Str, change: fn(Match) -> Str) -> Str   // Replaces every match by what `change` returns.
+fn split(self, text: Str) -> List[Str]   // The parts of the text between the matches.
+```
+
+### Match
+
+```text
+text: Str
+start: Int   // Where it begins and ends, counted like `Str.slice`.
+end: Int
+groups: List[Str?]   // What each `(...)` of the pattern matched; number 0 is the whole match.
+fn group(self, number: Int) -> Str   // The text of a group, or empty text if that part did not take part.
+```
+
 ## std.server
 
 Answers HTTP requests. Needs permission: --allow-serve. Experimental: may still change in a 1.x release.
 Speaks plain HTTP: put a reverse proxy with HTTPS in front before others use it.
 
 ```text
+fn data(kind: Str, content: bytes.Bytes) -> Response   // Any data, for example `server.data("image/png", picture)`.
 fn text(content: Str) -> Response
 fn html(content: Str) -> Response   // Put text from outside through `escape` first.
 fn reply(value: json.Json) -> Response   // A JSON answer.
@@ -381,6 +461,7 @@ fn put(path: Str, handler: fn(Request) -> Response) -> Route
 fn delete(path: Str, handler: fn(Request) -> Response) -> Route
 fn dispatch(routes: List[Route], request: Request) -> Response   // Finds the first route that fits and calls it: 404 without one, 405 if only the method differs. `HEAD` uses the route for `GET`. Call this from tests; no network is involved.
 fn request(method: Str, target: Str, body: Str) -> Request   // A request for tests: `server.request("GET", "/notes?page=2", "")`.
+fn request_bytes(method: Str, target: Str, body: bytes.Bytes) -> Request   // Like `request`, with a body that is not text.
 fn serve(port: Int, routes: List[Route]) -> Result[()]   // Serves the routes on this computer until the program is stopped.
 fn serve_with(options: Options, answer: fn(Request) -> Response) -> Result[()]   // `answer` runs on several threads, each with its own copy of all values: keep what requests share in a database. A panic answers 500 and is written to the error output.
 ```
@@ -392,13 +473,26 @@ method: Str
 path: Str   // Already decoded, for example `/notes/7`.
 query: Map[Str, Str]   // What the address holds after `?`.
 headers: Map[Str, Str]   // Names are in lower case.
-body: Str
+body: Str   // Empty if the body is not text; then use `bytes()` or `parts()`.
 address: Str   // The other side. Behind a proxy this is the proxy.
 params: Map[Str, Str]   // The parts of the path that the route names with `:`.
 fn json(self) -> Result[json.Json]   // The body as JSON. Refuses other content types, so that a form on a foreign page cannot pretend to be your app.
+fn bytes(self) -> bytes.Bytes   // The body as it came, for example a picture.
+fn parts(self) -> Result[List[Part]]   // The fields and files of a form with `enctype="multipart/form-data"`.
 fn form(self) -> Map[Str, Str]   // The fields of an HTML form.
 fn cookie(self, name: Str) -> Str?
 fn bearer(self) -> Str?   // The token of an `authorization: Bearer ...` header.
+```
+
+### Part
+
+One field or file of a form.
+
+```text
+name: Str
+filename: Str?   // What the visitor's computer calls the file. Never use it as a path: make your own name.
+kind: Str   // What the browser thinks it is; the visitor can make it say anything.
+data: bytes.Bytes
 ```
 
 ### Response
@@ -431,6 +525,7 @@ Experimental: may still change in a 1.x release.
 fn int(n: Int) -> Cell
 fn real(f: Float) -> Cell
 fn text(s: Str) -> Cell
+fn blob(b: bytes.Bytes) -> Cell
 fn open(path: Str) -> Result[Db]   // Opens or creates a database. `:memory:` is a new, empty one that is gone at the end; it cannot be shared with tasks or a server.
 ```
 
@@ -441,15 +536,17 @@ Null
 Int(Int)
 Real(Float)
 Text(Str)
+Bytes(bytes.Bytes)
 ```
 
 ### Row
 
 ```text
 fn cell(self, column: Str) -> Cell   // Stops the program if there is no such column.
-fn int(self, column: Str) -> Int?   // `none` for NULL and for values of another kind; the same for the next two.
+fn int(self, column: Str) -> Int?   // `none` for NULL and for values of another kind; the same for the next three.
 fn real(self, column: Str) -> Float?
 fn text(self, column: Str) -> Str?
+fn blob(self, column: Str) -> bytes.Bytes?
 ```
 
 ### Changed
@@ -473,10 +570,37 @@ fn transaction[T](self, work: fn() -> Result[T]) -> Result[T]   // Everything th
 
 Several things at the same time. A task gets a copy of everything it uses and gives back
 its result; two tasks can never change the same value, so there are no locks to forget.
+To talk while they run, tasks use a `Channel`; to keep something together, a `Shared` value.
 
 ```text
-fn all[T](jobs: List[fn() -> T]) -> List[T]   // Calls every function, several at the same time, and waits for all of them. The results are in the order of `jobs`. If one stops with a panic, so does the caller. In a browser app, and inside another task, they run one after the other.
+fn all[T](jobs: List[fn() -> T]) -> List[T]   // Calls every function, several at the same time, and waits for all of them. The results are in the order of `jobs`. If one stops with a panic, the others are stopped and so is the caller. In a browser app the jobs run one after the other.
 fn map[T, U](items: List[T], change: fn(T) -> U) -> List[U]   // Like `items.map(change)`, but several at the same time.
+fn try_all[T, E](jobs: List[fn() -> Result[T, E]]) -> Result[List[T], E]   // Like `all` for jobs that can fail: all results, or the first error in the order of `jobs` that was seen. After an error the other jobs are stopped.
+fn race[T](jobs: List[fn() -> T]) -> T?   // The result of the job that is done first; the others are stopped. `none` without jobs.
+fn within[T](ms: Int, job: fn() -> T) -> T?   // The result of `job`, or `none` if it needs longer. A job that waits for the network or another program is stopped when that step ends. Not in a browser app.
+fn channel[T](room: Int) -> Channel[T]   // A channel with room for `room` values that nobody has received yet.
+fn shared[T](value: T) -> Shared[T]
+```
+
+### Channel[T]
+
+A queue between tasks. Every value reaches exactly one receiver, as a copy.
+
+```text
+fn send(self, value: T) -> Bool   // Waits while the channel is full. `false` if it is closed.
+fn receive(self) -> T?   // The oldest value; waits for one. `none` when the channel is closed and empty. If every task waits, the program stops with a message instead of hanging.
+fn close(self)   // Nothing more will be sent. What is inside can still be received.
+fn each(self, work: fn(T))   // Calls `work` for every value until the channel is closed and empty.
+```
+
+### Shared[T]
+
+One value that several tasks, or all requests of a server, read and replace. It lives in memory only: what must survive belongs into a file or database.
+
+```text
+fn get(self) -> T   // A copy of the value now.
+fn set(self, value: T)
+fn update(self, change: fn(T) -> T) -> T   // Replaces the value by `change(value)` and returns the new one. Nothing that others do in between is lost: then `change` is called again, so it should only compute.
 ```
 
 ## std.time

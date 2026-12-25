@@ -1,3 +1,4 @@
+import std.bytes
 import std.crypto
 import std.env
 import std.fs
@@ -110,10 +111,15 @@ test "a database keeps every kind of cell" {
     assert(not db.execute("SELECT 1", []).is_ok())
     assert(not db.query("SELEKT", []).is_ok())
     assert(not db.query("SELECT ?", []).is_ok())
-    // Bytes are refused, not changed in silence.
-    match db.query("SELECT x'ff00' AS photo", []) {
+    // Bytes come back as they are; text that is no text is refused, not changed in silence.
+    let photo = bytes.from_list([255, 0, 1])
+    let same = db.first("SELECT ? AS a, x'ff00' AS b", [sqlite.blob(photo)])?.expect("a row")
+    assert_eq(same.blob("a"), some(photo))
+    assert_eq(same.blob("b").map(fn(x) { x.hex() }), some("ff00"))
+    assert_eq(same.text("a"), none)
+    match db.query("SELECT CAST(x'ff00' AS TEXT) AS photo", []) {
         ok(_) => assert(false)
-        err(e) => assert_eq(e.message, "database: column `photo` holds bytes, not text")
+        err(e) => assert_eq(e.message, "database: column `photo` holds text that is not UTF-8")
     }
     // Nothing of a failed transaction stays.
     let failed: Result[Int] = db.transaction(fn() {
@@ -161,3 +167,55 @@ test "routes" {
 }
 
 test "addresses" { assert_eq(http.encode("a b&ü€😀"), "a%20b%26%C3%BC%E2%82%AC%F0%9F%98%80") }
+
+test "signatures and digests (RFC 4231, FIPS 180)" {
+    let key = bytes.from_text("Jefe")
+    let data = bytes.from_text("what do ya want for nothing?")
+    assert_eq(crypto.hmac_sha256(key, data).hex(), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843")
+    // A key longer than one block.
+    let long = bytes.from_text("Test Using Larger Than Block-Size Key - Hash Key First")
+    assert_eq(crypto.hmac_sha256(bytes.from_hex("aa".repeat(131)).expect("hex"), long).hex(), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54")
+    assert_eq(crypto.sha256_bytes(bytes.from_text("abc")).hex(), crypto.sha256("abc"))
+    assert_eq(crypto.sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    assert_eq(crypto.random_bytes(1024).len(), 1024)
+    assert_ne_bytes(crypto.random_bytes(16), crypto.random_bytes(16))
+}
+
+fn assert_ne_bytes(a: bytes.Bytes, b: bytes.Bytes) { assert(a != b) }
+
+fn upload(kind: Str, body: bytes.Bytes) -> server.Request {
+    var r = server.request_bytes("POST", "/", body)
+    r.headers["content-type"] = kind
+    r
+}
+
+test "a form with files" {
+    let picture = bytes.from_list([137, 80, 78, 71, 13, 10, 13, 10, 0, 255])
+    let start = "--XyZ\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nمیری تصویر\r\n--XyZ\r\ncontent-disposition: form-data; name=\"file\"; filename=\"a %22b.png\"\r\nContent-Type: image/png\r\n\r\n"
+    let body = bytes.from_text(start).concat(picture).concat(bytes.from_text("\r\n--XyZ--\r\n"))
+    let r = upload("multipart/form-data; boundary=\"XyZ\"", body)
+    assert_eq(r.body, "")
+    assert_eq(r.bytes(), body)
+    let parts = r.parts()?
+    assert_eq(parts.map(fn(p) { p.name }), ["title", "file"])
+    assert_eq(parts[0].data.text(), some("میری تصویر"))
+    assert_eq(parts[0].filename, none)
+    assert_eq(parts[1].filename, some("a \"b.png"))
+    assert_eq(parts[1].kind, "image/png")
+    assert_eq(parts[1].data, picture)
+    // An empty form, and damaged ones.
+    let kind = "multipart/form-data; boundary=XyZ"
+    assert_eq(upload(kind, bytes.from_text("--XyZ--\r\n")).parts()?.len(), 0)
+    for bad in ["", "--XyZ", "--XyZ\r\n", "--XyZ\r\n\r\nabc", "--XyZ\r\nname: x\r\n\r\nabc\r\n--Xy", "--XyZabc\r\n--XyZ--"] {
+        assert(not upload(kind, bytes.from_text(bad)).parts().is_ok())
+    }
+    for other in ["multipart/form-data", "text/plain; boundary=XyZ", "multipart/form-data; boundary="] {
+        assert(not upload(other, body).parts().is_ok())
+    }
+}
+
+test "answers that are not text" {
+    let r = server.data("image/png", bytes.from_list([1, 255]))
+    assert_eq(r.header("content-type"), some("image/png"))
+    assert_eq(r.body(), "")
+}

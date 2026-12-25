@@ -1,4 +1,5 @@
 // Secrets. Not available in a browser app: what a page checks, its visitor can change.
+import std.bytes
 
 /// A text to store instead of the password. It cannot be turned back (Argon2id, own salt).
 pub native fn hash_password(password: Str) -> Result[Str]
@@ -10,3 +11,10 @@ pub native fn random_token() -> Str
 pub native fn sha256(text: Str) -> Str
 /// Compares two secrets without showing through its time where they differ.
 pub native fn same(a: Str, b: Str) -> Bool
+/// SHA-256 of any data, as 32 bytes.
+pub native fn sha256_bytes(data: bytes.Bytes) -> bytes.Bytes
+/// Signs data with a secret key (HMAC-SHA-256), for example to check that a webhook is real.
+/// Compare signatures with `same`, never with `==`.
+pub native fn hmac_sha256(key: bytes.Bytes, data: bytes.Bytes) -> bytes.Bytes
+/// Bytes that nobody can guess, 1 to 1024.
+pub native fn random_bytes(count: Int) -> bytes.Bytes

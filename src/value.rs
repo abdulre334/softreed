@@ -3,11 +3,13 @@
 //! and because no value can contain a reference to itself, plain reference counting frees
 //! everything; there are no cycles to leak.
 use crate::hir::TypeInfo;
+use crate::task::Handle;
 use crate::types::ids;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub enum Value {
@@ -24,6 +26,10 @@ pub enum Value {
     /// An enum variant (or struct) without contents: (type, tag).
     Tag(u32, u32),
     Fn(Rc<Obj>),
+    /// A channel or shared value (`std.task`).
+    Handle(Arc<Handle>),
+    /// `std.bytes`; never changes, so threads can share it.
+    Bytes(Arc<Vec<u8>>),
 }
 
 /// For functions `ty` is the function number and `fields` the captured values.
@@ -112,6 +118,28 @@ impl Value {
     pub fn fail(msg: impl Into<String>) -> Value {
         Value::make(ids::RESULT, 1, vec![Value::make(ids::ERROR, 0, vec![Value::str(msg)])])
     }
+    /// The type behind a value, where the value knows it.
+    pub fn type_number(&self) -> Option<u32> {
+        Some(match self {
+            Value::Int(_) => ids::INT,
+            Value::Float(_) => ids::FLOAT,
+            Value::Bool(_) => ids::BOOL,
+            Value::Str(_) => ids::STR,
+            Value::List(_) => ids::LIST,
+            Value::Map(_) => ids::MAP,
+            Value::Set(_) => ids::SET,
+            Value::Obj(o) => o.ty,
+            Value::Tag(t, _) => *t,
+            _ => return None,
+        })
+    }
+    pub fn native_name(&self) -> &'static str {
+        match self {
+            Value::Bytes(_) => "Bytes",
+            Value::Handle(h) => h.name(),
+            _ => "",
+        }
+    }
     pub fn tag(&self) -> u32 {
         match self {
             Value::Obj(o) => o.tag,
@@ -135,6 +163,8 @@ impl Value {
                 (Value::Int(a), Value::Int(b)) => a == b,
                 (Value::Float(a), Value::Float(b)) => a == b,
                 (Value::Str(a), Value::Str(b)) => a == b,
+                (Value::Bytes(a), Value::Bytes(b)) => a == b,
+                (Value::Handle(a), Value::Handle(b)) => a.id == b.id,
                 (Value::Tag(_, a), Value::Tag(_, b)) => a == b,
                 (Value::List(a), Value::List(b)) => {
                     todo.extend(a.iter().zip(b.iter()));
@@ -221,6 +251,8 @@ impl Value {
                 Value::Map(m) if m.is_empty() => out += "[:]",
                 Value::Map(m) => seq(&mut todo, "[", m.iter().map(|(k, v)| vec![Part::V(k), Part::S(": "), Part::V(v)]), "]"),
                 Value::Fn(_) => out += "fn(...)",
+                Value::Handle(_) => out += "(shared between tasks)",
+                Value::Bytes(b) => out += &format!("Bytes({})", b.len()),
                 Value::Tag(ty, tag) => out += &variant_name(types, *ty, *tag),
                 Value::Obj(o) => {
                     let t = types.get(o.ty as usize);
@@ -279,6 +311,8 @@ impl Ord for Value {
                 // NaN goes last whatever its sign bit is; that bit differs between processors.
                 (Value::Float(a), Value::Float(b)) => a.partial_cmp(b).unwrap_or_else(|| a.is_nan().cmp(&b.is_nan())),
                 (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
+                (Value::Bytes(a), Value::Bytes(b)) => a.cmp(b),
+                (Value::Handle(a), Value::Handle(b)) => a.id.cmp(&b.id),
                 (Value::List(a), Value::List(b)) => {
                     push(&mut todo, a.iter().zip(b.iter()));
                     a.len().cmp(&b.len())

@@ -1,9 +1,14 @@
 // Every function needs permission: --allow-read, --allow-write, or `allow` in reed.toml.
-// Text is always UTF-8.
+// Text is always UTF-8; use the functions with `bytes` for everything else.
+import std.bytes
+
 pub native fn read_text(path: Str) -> Result[Str]
 /// Creates the file, or replaces its contents.
 pub native fn write_text(path: Str, text: Str) -> Result[()]
 pub native fn append_text(path: Str, text: Str) -> Result[()]
+pub native fn read_bytes(path: Str) -> Result[bytes.Bytes]
+/// Creates the file, or replaces its contents.
+pub native fn write_bytes(path: Str, data: bytes.Bytes) -> Result[()]
 pub native fn exists(path: Str) -> Bool
 /// Names in the folder, sorted.
 pub native fn list_dir(path: Str) -> Result[List[Str]]

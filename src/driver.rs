@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 pub const CORE: &str = include_str!("../lib/core.reed");
 pub const STD: &[(&str, &str)] = &[
+    ("std.bytes", include_str!("../lib/std/bytes.reed")),
     ("std.crypto", include_str!("../lib/std/crypto.reed")),
     ("std.env", include_str!("../lib/std/env.reed")),
     ("std.fs", include_str!("../lib/std/fs.reed")),
@@ -20,6 +21,7 @@ pub const STD: &[(&str, &str)] = &[
     ("std.path", include_str!("../lib/std/path.reed")),
     ("std.process", include_str!("../lib/std/process.reed")),
     ("std.random", include_str!("../lib/std/random.reed")),
+    ("std.regex", include_str!("../lib/std/regex.reed")),
     ("std.server", include_str!("../lib/std/server.reed")),
     ("std.sqlite", include_str!("../lib/std/sqlite.reed")),
     ("std.task", include_str!("../lib/std/task.reed")),
@@ -204,7 +206,23 @@ impl<'a> Packages<'a> {
         }
         let m = parse_manifest(&read_source(&file)?).map_err(|e| format!("{}: {e}", base.display()))?;
         let Some((_, to)) = m.dependencies.iter().find(|d| d.0 == name) else { return Ok(None) };
-        let dir = base.join(to);
+        let dir = match to {
+            Source::Folder(f) => base.join(f),
+            // All downloaded packages belong to the program, also those of its packages.
+            #[cfg(feature = "native")]
+            Source::Git { url, rev } => {
+                let home = self.dirs.first().and_then(|d| d.1.parent()).map_or(Path::new("."), |p| {
+                    if p.as_os_str().is_empty() {
+                        Path::new(".")
+                    } else {
+                        p
+                    }
+                });
+                crate::package::find(home, name, url, rev)?
+            }
+            #[cfg(not(feature = "native"))]
+            Source::Git { .. } => return Ok(None),
+        };
         if !dir.join("reed.toml").is_file() {
             return Err(format!("the package `{name}` should be in `{}`, but there is no reed.toml", dir.display()));
         }
@@ -325,8 +343,18 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     pub allow: Vec<String>,
-    /// (name, folder)
-    pub dependencies: Vec<(String, String)>,
+    pub dependencies: Vec<(String, Source)>,
+}
+
+/// Where a package comes from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    Folder(String),
+    /// Always a full commit: names like `main` can mean something else tomorrow.
+    Git {
+        url: String,
+        rev: String,
+    },
 }
 
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
@@ -359,13 +387,17 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
             if m.dependencies.iter().any(|d| d.0 == name) {
                 return bad(&format!("`{name}` appears twice"));
             }
-            match text(v) {
+            let from = match text(v) {
                 Some(p) if p.contains("://") || p.starts_with("git@") => {
-                    return bad("packages from the internet are not supported yet; download it and name its folder")
+                    return bad(&format!("run `reed add {p}` to use a package from the internet; it writes this line for you"))
                 }
-                Some(p) => m.dependencies.push((name.into(), p)),
-                None => return bad("expected a folder in double quotes, like shapes = \"../shapes\""),
-            }
+                Some(p) => Source::Folder(p),
+                None => match git_source(v, &text) {
+                    Ok(s) => s,
+                    Err(e) => return bad(e),
+                },
+            };
+            m.dependencies.push((name.into(), from));
             continue;
         }
         match k.trim() {
@@ -391,6 +423,32 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
         return Err("reed.toml needs a line like `name = \"my-project\"`".into());
     }
     Ok(m)
+}
+
+/// `{ git = "https://...", rev = "<commit>" }`
+fn git_source(v: &str, text: &dyn Fn(&str) -> Option<String>) -> Result<Source, &'static str> {
+    const FORM: &str = "expected a folder like \"../shapes\", or { git = \"https://...\", rev = \"<full commit>\" }";
+    let inner = v.trim().strip_prefix('{').and_then(|v| v.strip_suffix('}')).ok_or(FORM)?;
+    let (mut url, mut rev) = (None, None);
+    for part in inner.split(',') {
+        let (k, v) = part.split_once('=').ok_or(FORM)?;
+        *(match k.trim() {
+            "git" => &mut url,
+            "rev" => &mut rev,
+            _ => return Err(FORM),
+        }) = Some(text(v).ok_or(FORM)?);
+    }
+    let (Some(url), Some(rev)) = (url, rev) else { return Err(FORM) };
+    #[cfg(feature = "native")]
+    {
+        if let Some(why) = crate::package::bad_address(&url) {
+            return Err(why);
+        }
+        if !crate::package::is_rev(&rev) {
+            return Err("`rev` must be a full commit of 40 letters and digits; `reed add ADDRESS` finds it for you");
+        }
+    }
+    Ok(Source::Git { url, rev })
 }
 
 /// Adds one permission, for example `read` or `read=folder`.

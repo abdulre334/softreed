@@ -1,0 +1,138 @@
+// Bytes, regular expressions, JSON in both directions, and what uses them.
+import std.bytes
+import std.json
+import std.regex
+
+fn b(text: Str) -> bytes.Bytes { bytes.from_text(text) }
+
+test "bytes" {
+    let x = b("héllo")
+    assert_eq(x.len(), 6)
+    assert_eq(x.get(0), some(104))
+    assert_eq(x.get(6), none)
+    assert_eq(x.get(-1), none)
+    assert_eq(x.slice(1, 3).text(), some("é"))
+    assert_eq(x.slice(1, 2).text(), none)
+    assert_eq(x.concat(b("!")).text(), some("héllo!"))
+    assert_eq(bytes.from_list([0, 255, 16]).hex(), "00ff10")
+    assert_eq(bytes.from_list([0, 255, 16]).to_list(), [0, 255, 16])
+    assert_eq(bytes.from_hex("00FF10"), some(bytes.from_list([0, 255, 16])))
+    for bad in ["0", "0g", "é"] { assert_eq(bytes.from_hex(bad), none) }
+    assert(b("a") != b("b") and b("a") == b("a"))
+    assert_eq("{x}", "Bytes(6)")
+    // As keys, and handed to a function with a bound.
+    assert_eq([x: 1].get(b("héllo")), some(1))
+}
+
+test "looking for bytes" {
+    let x = b("abababc")
+    assert_eq(x.find(b("abc"), 0), some(4))
+    assert_eq(x.find(b("ab"), 1), some(2))
+    assert_eq(x.find(b("x"), 0), none)
+    assert_eq(x.find(b(""), 3), some(3))
+    assert_eq(x.find(b("a"), 99), none)
+    assert(x.starts_with(b("aba")) and not x.starts_with(b("b")) and not b("a").starts_with(x))
+}
+
+test "base64 (examples of RFC 4648)" {
+    for text, want in ["": "", "f": "Zg==", "fo": "Zm8=", "foo": "Zm9v", "foob": "Zm9vYg==", "fooba": "Zm9vYmE=", "foobar": "Zm9vYmFy"] {
+        assert_eq(b(text).base64(), want)
+        assert_eq(bytes.from_base64(want), some(b(text)))
+        assert_eq(bytes.from_base64(want.replace("=", "")), some(b(text)))
+    }
+    let odd = bytes.from_list([251, 255, 254])
+    assert_eq(odd.base64(), "+//+")
+    assert_eq(odd.base64_url(), "-__-")
+    assert_eq(bytes.from_base64("-__-"), some(odd))
+    // Wrong signs, wrong length, wrong filling, bits left over.
+    for bad in ["Zg=", "Z", "Zg===", "Z g=", "Zh==", "Zm9=v", "="] { assert_eq(bytes.from_base64(bad), none) }
+}
+
+test "patterns find, take apart and replace" {
+    let date = regex.compile(r"(\d{4})-(\d\d)-(\d\d)")?
+    let text = "سال: 2026-01-31 and 2025-12-25."
+    let m = date.find(text).expect("a date")
+    assert_eq(m.text, "2026-01-31")
+    assert_eq(text.slice(m.start, m.end), m.text)
+    assert_eq(m.groups, [some("2026-01-31"), some("2026"), some("01"), some("31")])
+    assert_eq(date.find_all(text).map(fn(x) { x.group(1) }), ["2026", "2025"])
+    assert_eq(date.replace(text, fn(x) { "{x.group(3)}.{x.group(2)}.{x.group(1)}" }), "سال: 31.01.2026 and 25.12.2025.")
+    assert(not date.is_match("26-1-1"))
+}
+
+test "patterns at the edges" {
+    let maybe = regex.compile("a(x)?(b)?")?.find("ab").expect("a match")
+    assert_eq(maybe.groups[1], none)
+    assert_eq(maybe.group(1), "")
+    assert_eq(maybe.group(2), "b")
+    assert_eq(maybe.group(9), "")
+    assert_eq(regex.compile(",\\s*")?.split("a, b,c"), ["a", "b", "c"])
+    assert_eq(regex.compile("x*")?.replace("ab", fn(_) { "-" }), "-a-b-")
+    assert_eq(regex.compile("(?i)salam")?.find_all("Salam SALAM").len(), 2)
+    assert_eq(regex.compile("^")?.split(""), ["", ""])
+    match regex.compile("(a") { ok(_) => panic("accepted"), err(e) => assert(e.message.contains("not understood")) }
+    // Known to take forever with engines that try every way.
+    assert(not regex.compile("^(a+)+$")?.is_match("a".repeat(5000) + "b"))
+    // Many matches in a long text.
+    let many = regex.compile("x")?.replace("xy".repeat(50000), fn(_) { "z" })
+    assert_eq(many.len(), 100000)
+}
+
+test "json survives a round trip" {
+    let text = "\{\"a\":[1,-2.5,1e300,true,null,\"x\\\"\\\\\\n\\u0001😀\"],\"b\":\{\},\"c\":[]\}"
+    let j = json.parse(text)?
+    assert_eq(j.encode(), text)
+    assert_eq(json.parse(j.encode())?, j)
+    assert_eq(json.parse("\"\\ud83d\\ude00\\/\"")?.text(), some("😀/"))
+    assert_eq(json.parse("9223372036854775807")?.int(), some(9223372036854775807))
+    assert(json.parse("9223372036854775808")?.number().is_some())
+    assert_eq(json.parse("true")?.bool(), some(true))
+}
+
+test "json refuses what others might read differently" {
+    let bad = [
+        "", " ", "01", "1.", ".5", "+1", "1e", "[1,]", "[,1]", "\{\"a\":1,\}", "\{a:1\}", "\{\"a\":1,\"a\":2\}", "'a'", "\"a", "\"\\x\"",
+        "\"\\ud800\"", "\"\\ud800\\u0041\"", "\"\n\"", "tru", "nulll", "[1] 2", "NaN", "1e999", "\"\\u12g4\"", "[1\}", "\u{feff}1"
+    ]
+    for text in bad { assert(not json.parse(text).is_ok()) }
+    match json.parse("[\"é\", x]") { ok(_) => panic("accepted"), err(e) => assert_eq(e.message, "invalid JSON at character 7: expected a value") }
+}
+
+test "writing json that is deeper than reading allows" {
+    var j = json.Json.Null
+    for _ in 0..50000 { j = json.Json.Array([j]) }
+    assert_eq(j.encode().len(), 100004)
+    assert(not json.parse(j.encode()).is_ok())
+}
+
+struct Note {
+    id: Int
+    text: Str
+    tags: List[Str]
+    due: Str?
+}
+
+enum Shape {
+    Empty
+    Circle(Float)
+    Box(Int, Int)
+}
+
+test "json from any value" {
+    let note = Note { id: 1, text: "milk", tags: ["shop"], due: none }
+    assert_eq(json.of(note).encode(), r#"{"due":null,"id":1,"tags":["shop"],"text":"milk"}"#)
+    assert_eq(json.of([note]).item(0).at("tags").item(0).text(), some("shop"))
+    assert_eq(json.of(["a": json.of(1), "b": json.of("x"), "c": json.of([some(2), none])]).encode(), r#"{"a":1,"b":"x","c":[2,null]}"#)
+    assert_eq(json.of([Shape.Empty, Shape.Circle(1.5), Shape.Box(2, 3)]).encode(), r#"["Empty",{"Circle":1.5},{"Box":[2,3]}]"#)
+    assert_eq(json.of([1: true]).encode(), r#"{"1":true}"#)
+    assert_eq(json.of(Set.from([2, 1])).encode(), "[1,2]")
+    let empty: Map[Str, Int] = [:]
+    assert_eq(json.of(empty).encode(), r"{}")
+}
+
+test "json without steps in between" {
+    let j = json.parse(r#"{"choices":[{"message":{"content":"Salam"}}]}"#)?
+    assert_eq(j.at("choices").item(0).at("message").at("content").text() ?? "", "Salam")
+    assert_eq(j.at("choices").item(7).at("message").at("content").text(), none)
+    assert_eq(j.at("nothing").item(-1).items(), none)
+}

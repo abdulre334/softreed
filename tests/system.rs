@@ -274,3 +274,64 @@ print(task.map([1, 2], fn(n) {{ if n == 2 {{ panic("in task {{n}}") }} else {{ n
     assert!(code == 101 && err.contains("Z warn  a\\nb\n") && err.contains("panic: in task 2\n  at t.reed:20"), "{err}");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn bytes_travel_unchanged() {
+    let d = folder("bytes");
+    let s = Server::start(
+        &d,
+        r#"
+import std.bytes
+import std.fs
+import std.server
+import std.task
+
+fn main() -> Result[()] {
+    let hits = task.shared(0)
+    server.serve(0, [
+        server.post("/up", fn(r) {
+            match r.parts() {
+                ok(parts) => {
+                    for p in parts {
+                        if p.filename.is_some() { fs.write_bytes("got.bin", p.data).expect("saved") }
+                    }
+                    server.data("application/octet-stream", r.bytes())
+                }
+                err(e) => server.problem(400, e.message)
+            }
+        }),
+        server.post("/text", fn(r) { server.text(r.body) }),
+        server.get("/hit", fn(_) { server.text("{hits.update(fn(n) { n + 1 })}") })
+    ])
+}
+"#,
+        &["--allow-serve", "--allow-write"],
+    );
+    let file: Vec<u8> = (0..=255).cycle().take(5000).collect();
+    let body = [b"--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"x\"\r\n\r\n".as_slice(), &file, b"\r\n--B--\r\n"].concat();
+    let send = |kind: &str, body: &[u8]| {
+        let mut c = TcpStream::connect(&s.1).unwrap();
+        let head = format!(
+            "POST {} HTTP/1.1\r\nHost: x\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\r\n",
+            if kind == "text/plain" { "/text" } else { "/up" },
+            body.len()
+        );
+        c.write_all(head.as_bytes()).unwrap();
+        c.write_all(body).unwrap();
+        let mut out = vec![];
+        c.read_to_end(&mut out).unwrap();
+        out
+    };
+    let out = send("multipart/form-data; boundary=B", &body);
+    assert!(out.starts_with(b"HTTP/1.1 200") && out.ends_with(&body));
+    assert_eq!(std::fs::read(d.join("got.bin")).unwrap(), file);
+    assert!(send("multipart/form-data; boundary=C", &body).starts_with(b"HTTP/1.1 400"));
+    assert!(send("text/plain", "سلام".as_bytes()).ends_with("سلام".as_bytes()));
+    // A value that all requests share, on several threads.
+    std::thread::scope(|t| {
+        for _ in 0..8 {
+            t.spawn(|| (0..10).for_each(|_| assert!(s.get("/hit").starts_with("HTTP/1.1 200"))));
+        }
+    });
+    assert!(s.get("/hit").ends_with("\r\n\r\n81"));
+}

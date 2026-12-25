@@ -1,17 +1,92 @@
 // Several things at the same time. A task gets a copy of everything it uses and gives back
 // its result; two tasks can never change the same value, so there are no locks to forget.
+// To talk while they run, tasks use a `Channel`; to keep something together, a `Shared` value.
 
 native fn parallel() -> Bool
-native fn run_all[T](jobs: List[fn() -> T]) -> List[T]
+native fn run[T](jobs: List[fn() -> T], until: Int, ms: Int) -> List[T?]
 
 /// Calls every function, several at the same time, and waits for all of them.
-/// The results are in the order of `jobs`. If one stops with a panic, so does the caller.
-/// In a browser app, and inside another task, they run one after the other.
+/// The results are in the order of `jobs`. If one stops with a panic, the others are stopped
+/// and so is the caller. In a browser app the jobs run one after the other.
 pub fn all[T](jobs: List[fn() -> T]) -> List[T] {
-    if parallel() { run_all(jobs) } else { jobs.map(fn(job) { job() }) }
+    if parallel() { run(jobs, 0, 0).map(fn(r) { r.expect("every job ended") }) } else { jobs.map(fn(job) { job() }) }
 }
 
 /// Like `items.map(change)`, but several at the same time.
 pub fn map[T, U](items: List[T], change: fn(T) -> U) -> List[U] {
     all(items.map(fn(item) { fn() { change(item) } }))
 }
+
+/// Like `all` for jobs that can fail: all results, or the first error in the order of `jobs`
+/// that was seen. After an error the other jobs are stopped.
+pub fn try_all[T, E](jobs: List[fn() -> Result[T, E]]) -> Result[List[T], E] {
+    var out: List[T] = []
+    if not parallel() {
+        for job in jobs { out.push(job()?) }
+        return ok(out)
+    }
+    let results = run(jobs, 2, 0)
+    for r in results {
+        if let some(err(e)) = r { return err(e) }
+    }
+    for r in results { out.push(r.expect("every job ended")?) }
+    ok(out)
+}
+
+/// The result of the job that is done first; the others are stopped. `none` without jobs.
+pub fn race[T](jobs: List[fn() -> T]) -> T? {
+    if not parallel() { return jobs.first().map(fn(job) { job() }) }
+    for r in run(jobs, 1, 0) {
+        if r.is_some() { return r }
+    }
+    none
+}
+
+/// The result of `job`, or `none` if it needs longer. A job that waits for the network or
+/// another program is stopped when that step ends. Not in a browser app.
+pub fn within[T](ms: Int, job: fn() -> T) -> T? {
+    if ms < 1 { return none }
+    if not parallel() { panic("a time limit cannot be set here: too many tasks inside each other, or a browser app") }
+    run([job], 0, ms)[0]
+}
+
+/// A queue between tasks. Every value reaches exactly one receiver, as a copy.
+pub struct Channel[T] {
+    /// Waits while the channel is full. `false` if it is closed.
+    pub native fn send(self, value: T) -> Bool
+    /// The oldest value; waits for one. `none` when the channel is closed and empty.
+    /// If every task waits, the program stops with a message instead of hanging.
+    pub native fn receive(self) -> T?
+    /// Nothing more will be sent. What is inside can still be received.
+    pub native fn close(self)
+    /// Calls `work` for every value until the channel is closed and empty.
+    pub fn each(self, work: fn(T)) {
+        while true {
+            match self.receive() { some(value) => work(value), none => return }
+        }
+    }
+}
+
+/// A channel with room for `room` values that nobody has received yet.
+pub native fn channel[T](room: Int) -> Channel[T]
+
+/// One value that several tasks, or all requests of a server, read and replace.
+/// It lives in memory only: what must survive belongs into a file or database.
+pub struct Shared[T] {
+    /// A copy of the value now.
+    pub native fn get(self) -> T
+    native fn changes(self) -> Int
+    native fn swap(self, seen: Int, value: T) -> Bool
+    pub fn set(self, value: T) { _ = self.swap(-1, value) }
+    /// Replaces the value by `change(value)` and returns the new one. Nothing that others do
+    /// in between is lost: then `change` is called again, so it should only compute.
+    pub fn update(self, change: fn(T) -> T) -> T {
+        while true {
+            let seen = self.changes()
+            let new = change(self.get())
+            if self.swap(seen, new) { return new }
+        }
+    }
+}
+
+pub native fn shared[T](value: T) -> Shared[T]

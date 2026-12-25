@@ -512,11 +512,11 @@ fn exit_codes() {
 
 #[test]
 fn modules_are_checked() {
-    rejects("import std.nope", "available: std.crypto");
+    rejects("import std.nope", "available: std.bytes, std.crypto");
     rejects("import fs", "only `std` modules");
     rejects("print(math.pi)", "unknown name `math`");
     rejects("import std.math\nprint(math.pie)", "did you mean `pi`?");
-    rejects("import std.json\nprint(json.quote(\"a\"))", "is private");
+    rejects("import std.json\nprint(json.write(json.of(1)))", "is private");
     rejects("import std.math\nimport std.math\nlet math = 1\nprint(math.pi)", "has no field");
     prints("import std.math\nprint(math.gcd(12, 18))\nprint([1, 2].map(fn(x) { x.to_float() * math.pi }).len())", "6\n2");
 }

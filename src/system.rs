@@ -15,6 +15,7 @@ macro_rules! natives {
 
 natives! {
     "std.http.exchange" exchange 6,
+    "std.http.exchange_bytes" exchange 6,
     "std.server.listen" listen 4,
     "std.server.percent_decode" percent_decode 1,
     "std.sqlite.connect" db_connect 1,
@@ -26,6 +27,9 @@ natives! {
     "std.crypto.random_token" random_token 0,
     "std.crypto.sha256" sha256 1,
     "std.crypto.same" same 2,
+    "std.crypto.sha256_bytes" sha256_bytes 1,
+    "std.crypto.hmac_sha256" hmac_sha256 2,
+    "std.crypto.random_bytes" random_bytes 1,
 }
 
 #[cfg(not(feature = "native"))]
@@ -73,11 +77,25 @@ mod imp {
 
     // ---- HTTP client ----
 
-    /// (method, address, [name, value, ...], body, milliseconds, redirects) -> [status, body, name, value, ...]
+    /// (method, address, [name, value, ...], body, milliseconds, redirects) -> [status, body, name, value, ...],
+    /// everything as bytes if the body was given as bytes.
     pub fn exchange(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         let (method, mut url) = (get!(a, 0, Str).to_uppercase(), get!(a, 1, Str).to_string());
         let mut headers: Vec<(String, String)> = texts(&a[2])?.chunks(2).map(|c| (c[0].into(), c[1].into())).collect();
-        let (mut body, ms, redirects) = (get!(a, 3, Str).to_string(), *get!(a, 4, Int), *get!(a, 5, Int));
+        let raw = matches!(a[3], Value::Bytes(_));
+        let (mut body, mut ms, redirects) = (
+            match &a[3] {
+                Value::Bytes(b) => b.to_vec(),
+                Value::Str(s) => s.as_bytes().to_vec(),
+                _ => return Err(crate::natives::wrong()),
+            },
+            *get!(a, 4, Int),
+            *get!(a, 5, Int),
+        );
+        // A task with a time limit does not wait longer than that.
+        if let Some(left) = h.cancel.as_ref().and_then(|c| c.left()) {
+            ms = ms.min(left.as_millis() as i64);
+        }
         let mut method = match ureq::http::Method::from_bytes(method.as_bytes()) {
             Ok(m) => m,
             Err(_) => return Ok(Value::fail(format!("\"{method}\" is not a request method"))),
@@ -149,6 +167,11 @@ mod imp {
             }
             if bytes.len() as u64 > MAX_BODY {
                 return Ok(Value::fail(format!("the answer of {shown} is larger than 64 MB")));
+            }
+            if raw {
+                let mut out: Vec<Value> = out.into_iter().map(|s| Value::Bytes(s.into_bytes().into())).collect();
+                out[1] = Value::Bytes(bytes.into());
+                return Ok(Value::ok(Value::list(out)));
             }
             match String::from_utf8(bytes) {
                 Ok(t) => out[1] = t,
@@ -253,6 +276,7 @@ mod imp {
                 Value::Int(n) => Sql::Integer(*n),
                 Value::Float(f) => Sql::Real(*f),
                 Value::Str(s) => Sql::Text(s.to_string()),
+                Value::Bytes(b) => Sql::Blob(b.to_vec()),
                 _ => Sql::Null,
             },
             _ => Sql::Null,
@@ -280,9 +304,10 @@ mod imp {
                         ValueRef::Null => Value::Tag(ty, 0),
                         ValueRef::Integer(n) => cell(1, Value::Int(n)),
                         ValueRef::Real(f) => cell(2, Value::Float(f)),
-                        // Other bytes would come back changed; say so instead.
+                        ValueRef::Blob(b) => cell(4, Value::Bytes(b.to_vec().into())),
+                        // Damaged text would come back changed; say so instead.
                         ValueRef::Text(t) if std::str::from_utf8(t).is_ok() => cell(3, Value::str(String::from_utf8_lossy(t))),
-                        ValueRef::Text(_) | ValueRef::Blob(_) => {
+                        ValueRef::Text(_) => {
                             return Err(rusqlite::Error::InvalidColumnType(i, name.clone(), rusqlite::types::Type::Blob));
                         }
                     });
@@ -293,7 +318,9 @@ mod imp {
         };
         Ok(match go() {
             Ok(v) => Value::ok(Value::list(v)),
-            Err(rusqlite::Error::InvalidColumnType(_, name, _)) => Value::fail(format!("database: column `{name}` holds bytes, not text")),
+            Err(rusqlite::Error::InvalidColumnType(_, name, _)) => {
+                Value::fail(format!("database: column `{name}` holds text that is not UTF-8"))
+            }
             Err(rusqlite::Error::ExecuteReturnedResults) => Value::fail("this statement gives rows; use `query` for it"),
             Err(e) => Value::fail(format!("database: {e}")),
         })
@@ -383,6 +410,23 @@ mod imp {
     }
     pub fn sha256(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         Ok(Value::str(hex(&Sha256::digest(get!(a, 0, Str).as_bytes()))))
+    }
+    pub fn sha256_bytes(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        Ok(Value::Bytes(Sha256::digest(get!(a, 0, Bytes).as_slice()).to_vec().into()))
+    }
+    pub fn hmac_sha256(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        use hmac::Mac;
+        // Any length of key is fine for HMAC, so this cannot fail.
+        let mut m = hmac::Hmac::<Sha256>::new_from_slice(get!(a, 0, Bytes)).map_err(|e| Stop::Panic(e.to_string()))?;
+        m.update(get!(a, 1, Bytes));
+        Ok(Value::Bytes(m.finalize().into_bytes().to_vec().into()))
+    }
+    pub fn random_bytes(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        let n = *get!(a, 0, Int);
+        if !(1..=1024).contains(&n) {
+            return Err(format!("the number of random bytes must be 1 to 1024, found {n}").into());
+        }
+        Ok(Value::Bytes(random::<1024>()?[..n as usize].to_vec().into()))
     }
     /// Takes the same time wherever the two differ.
     pub fn same(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
