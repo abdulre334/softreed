@@ -40,7 +40,7 @@ Wine imitates Windows on Linux. It has no real PowerShell, and its console, font
 
 ## Windows, native
 
-The owner ran `self-check.cmd` on his computer on 25 December 2026 at 16:50 UTC and sent the result: **9 of 9 checks passed.**
+The owner ran `self-check.cmd` on his computer on 25 December 2026 and sent the result: **SoftReed 1.0.0-rc.2, 9 of 9 checks passed** (16:52 UTC). A run two minutes earlier, with a self-check that did not print the version yet, gave the same.
 
 - `reed new`, `run`, `test`, `fmt`, `check`, and `build`
 - the tests of the library
@@ -50,7 +50,7 @@ The owner ran `self-check.cmd` on his computer on 25 December 2026 at 16:50 UTC 
 - a server with a database and passwords
 - a page in Chrome: address, saved data, timer, server, picture, style
 
-The report did not name the version of SoftReed or of Windows. It came minutes after 1.0.0-rc.2 was handed over. The self-check prints the version of SoftReed since then.
+The report does not name the version of Windows.
 
 Not confirmed on Windows:
 

@@ -26,7 +26,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 
 This release candidate becomes 1.0.0 when all of these are true:
 
-1. `self-check.cmd` passes on real Windows, with Chrome. **Passed on 25 December 2026**, 9 of 9. Still to confirm: that the report came from this version, and that `reed` works in a new terminal after `install.cmd`.
+1. `self-check.cmd` passes on real Windows, with Chrome. **Passed on 25 December 2026** with 1.0.0-rc.2, 9 of 9. Still to confirm: that `reed` works in a new terminal after `install.cmd`.
 2. The CI workflow has run on GitHub, on Windows and Linux.
 3. The owner has settled the name. Nobody has searched trademark registers for "SoftReed".
 
