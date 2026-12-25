@@ -23,7 +23,7 @@ class Server {
   }
   end(problem) {
     if (server === this) server = null;
-    for (const w of this.waiting.values()) w(null);
+    for (const w of this.waiting.values()) w.done(null);
     this.waiting.clear();
     if (problem) {
       log.appendLine(problem);
@@ -41,8 +41,10 @@ class Server {
       this.input = this.input.subarray(head + 4 + length);
       if (message.method === "textDocument/publishDiagnostics") show(message.params);
       else if (this.waiting.has(message.id)) {
-        this.waiting.get(message.id)(message.result ?? null);
+        const w = this.waiting.get(message.id);
         this.waiting.delete(message.id);
+        if (message.error && w.strict) w.fail(new Error(message.error.message));
+        else w.done(message.result ?? null);
       }
     }
   }
@@ -51,10 +53,11 @@ class Server {
     this.process.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
     this.process.stdin.write(body);
   }
-  ask(method, params) {
+  /// `strict`: VS Code shows why the server refused.
+  ask(method, params, strict = false) {
     const id = this.next++;
-    return new Promise((done) => {
-      this.waiting.set(id, done);
+    return new Promise((done, fail) => {
+      this.waiting.set(id, { done, fail, strict });
       this.tell(method, params, id);
     });
   }
@@ -119,6 +122,18 @@ function activate(context) {
     l.registerDefinitionProvider(LANGUAGE, { provideDefinition: async (d, p) => {
       const x = await ask("definition", d, p);
       return x && new vscode.Location(vscode.Uri.parse(x.uri), range(x.range));
+    } }),
+    l.registerReferenceProvider(LANGUAGE, { provideReferences: async (d, p, context) => {
+      const all = server ? await server.ask("textDocument/references", { textDocument: { uri: d.uri.toString() }, position: p, context }) : [];
+      return (all || []).map((x) => new vscode.Location(vscode.Uri.parse(x.uri), range(x.range)));
+    } }),
+    l.registerRenameProvider(LANGUAGE, { provideRenameEdits: async (d, p, newName) => {
+      const answer = server && await server.ask("textDocument/rename", { textDocument: { uri: d.uri.toString() }, position: p, newName }, true);
+      const edit = new vscode.WorkspaceEdit();
+      for (const [uri, changes] of Object.entries(answer?.changes || {})) {
+        for (const c of changes) edit.replace(vscode.Uri.parse(uri), range(c.range), c.newText);
+      }
+      return edit;
     } }),
     l.registerCompletionItemProvider(LANGUAGE, { provideCompletionItems: async (d, p) => (await ask("completion", d, p) || []).map(item) }, "."),
     l.registerDocumentSymbolProvider(LANGUAGE, { provideDocumentSymbols: async (d) => (await ask("documentSymbol", d) || []).map(symbol) }),

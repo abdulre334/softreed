@@ -34,6 +34,10 @@ ureq = { version = "3", default-features = false, features = ["rustls", "platfor
 [lints.rust]
 unsafe_code = "forbid"
 
+[lints.clippy]
+# Channels can be keys; they compare by a number that never changes.
+mutable_key_type = "allow"
+
 [profile.release]
 lto = true
 codegen-units = 1

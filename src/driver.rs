@@ -36,7 +36,7 @@ pub fn parse(src: &mut Sources, name: &str, text: &str) -> Result<ast::Module, V
 
 /// Reads `path` only if every part is spelled exactly like this on disk: Windows would
 /// accept `import Utils` for `utils.reed`, and the program would then break elsewhere.
-fn read_module(root: &Path, parts: &[&str]) -> Result<(PathBuf, String), String> {
+fn read_module(root: &Path, parts: &[&str], open: &[(PathBuf, String)]) -> Result<(PathBuf, String), String> {
     let mut dir = root.to_path_buf();
     for (i, p) in parts.iter().enumerate() {
         let want = if i + 1 == parts.len() { format!("{p}.{EXT}") } else { p.to_string() };
@@ -45,6 +45,9 @@ fn read_module(root: &Path, parts: &[&str]) -> Result<(PathBuf, String), String>
         if !found {
             return Err(format!("cannot find `{}`", dir.display()));
         }
+    }
+    if let Some(o) = open.iter().find(|o| o.0 == dir) {
+        return Ok(o.clone());
     }
     read_source(&dir).map(|t| (dir, t))
 }
@@ -65,6 +68,8 @@ pub fn read_source(p: &Path) -> Result<String, String> {
 pub enum Root<'a> {
     None,
     Dir(&'a Path),
+    /// A folder in an editor: these files are open there, maybe not saved yet.
+    Open(&'a Path, &'a [(PathBuf, String)]),
     /// (module name, text), for a program that travels inside a page.
     Memory(&'a [(String, String)]),
 }
@@ -160,13 +165,15 @@ enum Loaded {
 /// Folders of the packages that `reed.toml` files name, by package path (`shapes/colors`).
 struct Packages<'a> {
     root: Root<'a>,
+    open: &'a [(PathBuf, String)],
     dirs: Vec<(String, PathBuf)>,
 }
 
 impl<'a> Packages<'a> {
     fn new(root: Root<'a>) -> Packages<'a> {
+        let (root, open) = if let Root::Open(d, open) = root { (Root::Dir(d), open) } else { (root, &[][..]) };
         let dirs = if let Root::Dir(d) = root { vec![(String::new(), d.to_path_buf())] } else { vec![] };
-        Packages { root, dirs }
+        Packages { root, open, dirs }
     }
 
     /// Text of a module, or `Ok(None)` if there is no such file.
@@ -176,9 +183,9 @@ impl<'a> Packages<'a> {
         match self.root {
             Root::None => Ok(None),
             Root::Memory(m) => Ok(m.iter().find(|x| x.0 == full).map(|x| (PathBuf::from(format!("{full}.{EXT}")), x.1.clone()))),
-            Root::Dir(_) => {
+            Root::Dir(_) | Root::Open(..) => {
                 let Some((_, dir)) = self.dirs.iter().find(|d| d.0 == package) else { return Ok(None) };
-                match read_module(dir, &parts) {
+                match read_module(dir, &parts, self.open) {
                     Ok(x) => Ok(Some(x)),
                     Err(e) if e.starts_with("cannot find") => Ok(None),
                     Err(e) => Err(e),

@@ -19,6 +19,7 @@ Usage: reed <command> [options]
 
   run [file] [args...]   run a file, or the project in this folder
   check [file]           look for mistakes without running
+  lint [file or folder]  look for risks and leftovers in code that compiles
   test [file or folder]  run the `test` blocks
   fmt [file or folder]   format code (--check: only report)
   new <name>             create a project folder (--web: a browser app,
@@ -30,6 +31,8 @@ Usage: reed <command> [options]
   repl                   try code line by line
   build [file]           make a web page (.html) from a program (--out=FILE,
                          --allow-net=HOST for servers that the page may ask)
+  build --exe [file]     make one program file that runs without reed; it keeps
+                         the permissions that you give here or in reed.toml
   playground             make a page to write and run code in the browser
   lsp                    language server for editors
   version, help
@@ -55,6 +58,9 @@ fn usage(msg: &str) -> i32 {
 }
 
 fn real_main(args: Vec<String>) -> i32 {
+    if let Some(p) = sealed() {
+        return run_sealed(&p, args);
+    }
     let Some(cmd) = args.first() else {
         print!("{HELP}");
         return 0;
@@ -65,6 +71,11 @@ fn real_main(args: Vec<String>) -> i32 {
         "check" => match targets(rest.first().map(Path::new)) {
             Ok(p) => check_all(&p),
             Err(e) => fail(&e),
+        },
+        "lint" => match rest {
+            [] => lint_all(None),
+            [f] if !f.starts_with("--") => lint_all(Some(Path::new(f))),
+            _ => usage("`lint` takes one file or folder, or nothing inside a project"),
         },
         "test" => test(rest),
         "fmt" => format(rest),
@@ -337,6 +348,9 @@ fn assets(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
 
 /// The page holds the source and runs it with the same compiler, built for WebAssembly.
 fn build_page(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "--exe") {
+        return build_program(&args.iter().filter(|a| *a != "--exe").cloned().collect::<Vec<_>>());
+    }
     let mut perms = Perms::default();
     let to = args.iter().find_map(|a| a.strip_prefix("--out=")).map(PathBuf::from);
     // Options may stand before or after the file.
@@ -406,6 +420,138 @@ fn build_page(args: &[String]) -> i32 {
     }
 }
 
+/// Marks the end of a program made by `reed build --exe`.
+const SEAL: &[u8; 16] = b"SOFTREED-PROGRAM";
+
+/// A copy of `reed` with the program behind it: one file that runs without anything else.
+fn build_program(args: &[String]) -> i32 {
+    let out = args.iter().find_map(|a| a.strip_prefix("--out=")).map(PathBuf::from);
+    let args: Vec<String> = args.iter().filter(|a| !a.starts_with("--out=")).cloned().collect();
+    let (options, files): (Vec<String>, Vec<String>) = args.into_iter().partition(|a| a.starts_with("--"));
+    let mut allow: Vec<String> = options.iter().map(|o| o.trim_start_matches("--allow-").to_string()).collect();
+    if let Some(o) = options.iter().find(|o| !o.starts_with("--allow-")) {
+        return usage(&format!("unknown option `{o}`"));
+    }
+    let (file, name, root) = match (&files[..], project()) {
+        ([f], _) => {
+            let f = PathBuf::from(f);
+            let name = f.file_stem().map_or("app".into(), |s| s.to_string_lossy().into_owned());
+            let root = f.parent().filter(|p| !p.as_os_str().is_empty()).map_or(PathBuf::from("."), Path::to_path_buf);
+            (f, name, root)
+        }
+        ([], Ok(Some(p))) => {
+            allow.extend(p.manifest.allow);
+            (p.dir.join("src").join(format!("main.{EXT}")), p.manifest.name, p.dir.join("src"))
+        }
+        ([], Ok(None)) => return usage("`build` needs a .reed file, or a folder with a reed.toml"),
+        (_, Err(e)) => return fail(&e),
+        _ => return usage("`build` takes one file, or nothing inside a project"),
+    };
+    // Mistakes in permissions should show now, not on another computer.
+    for a in &allow {
+        if let Err(e) = grant(&mut Perms::default(), a, Path::new(".")) {
+            return fail(&e);
+        }
+    }
+    let text = match read_source(&file) {
+        Ok(t) => t,
+        Err(e) => return fail(&e),
+    };
+    let shown = file.display().to_string();
+    let module = module_name(&file, &root);
+    let mut src = Sources::default();
+    let unit = Unit { name: &shown, module: &module, text: &text, root: Root::Dir(&root), mode: Default::default() };
+    let modules = match compile_with(&mut src, &unit) {
+        Err(diags) => {
+            show(&src, &diags);
+            return 1;
+        }
+        Ok((code, _, _)) if code.entry.is_none() => return fail(&format!("`{shown}` has no `fn main()` and no statements to run")),
+        Ok((_, warnings, modules)) => {
+            show(&src, &warnings);
+            modules
+        }
+    };
+    let short = file.file_name().map_or("main.reed".into(), |n| n.to_string_lossy().into_owned());
+    let load = serde_json::json!({"file": short, "module": module, "text": text, "modules": modules, "allow": allow}).to_string();
+    let out = out.unwrap_or_else(|| PathBuf::from(format!("{name}{}", std::env::consts::EXE_SUFFIX)));
+    let work = || -> std::io::Result<()> {
+        let mut all = std::fs::read(std::env::current_exe()?)?;
+        all.extend_from_slice(load.as_bytes());
+        all.extend_from_slice(&(load.len() as u64).to_le_bytes());
+        all.extend_from_slice(SEAL);
+        if let Some(p) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(p)?;
+        }
+        std::fs::write(&out, all)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    };
+    if out.is_dir() {
+        return fail(&format!("`{}` is a folder; choose another name with --out=FILE", out.display()));
+    }
+    match work() {
+        Ok(()) => {
+            println!(
+                "made {}\nit runs on {} without anything else",
+                out.display(),
+                if cfg!(windows) { "Windows" } else { std::env::consts::OS }
+            );
+            0
+        }
+        Err(e) => fail(&format!("cannot write `{}`: {e}", out.display())),
+    }
+}
+
+/// Is this executable a program made by `reed build --exe`? Then its contents.
+fn sealed() -> Option<serde_json::Value> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(std::env::current_exe().ok()?).ok()?;
+    let mut end = [0; 24];
+    let size = f.seek(SeekFrom::End(-24)).ok()?;
+    f.read_exact(&mut end).ok()?;
+    if &end[8..] != SEAL {
+        return None;
+    }
+    let length = u64::from_le_bytes(end[..8].try_into().ok()?);
+    f.seek(SeekFrom::Start(size.checked_sub(length)?)).ok()?;
+    let mut text = vec![0; usize::try_from(length).ok()?];
+    f.read_exact(&mut text).ok()?;
+    serde_json::from_slice(&text).ok()
+}
+
+fn run_sealed(p: &serde_json::Value, args: Vec<String>) -> i32 {
+    let text = |j: &serde_json::Value| j.as_str().unwrap_or("").to_string();
+    let list = |j: &serde_json::Value| j.as_array().cloned().unwrap_or_default();
+    let mut perms = Perms::default();
+    for a in list(&p["allow"]) {
+        // Folders are meant from where the program is started, as with `reed run`.
+        if let Err(e) = grant(&mut perms, &text(&a), Path::new(".")) {
+            return fail(&e);
+        }
+    }
+    let modules: Vec<(String, String)> = list(&p["modules"]).iter().map(|m| (text(&m[0]), text(&m[1]))).collect();
+    let (name, module, code) = (text(&p["file"]), text(&p["module"]), text(&p["text"]));
+    let mut src = Sources::default();
+    let unit = Unit { name: &name, module: &module, text: &code, root: Root::Memory(&modules), mode: Default::default() };
+    match compile(&mut src, &unit) {
+        Err(d) => {
+            show(&src, &d);
+            fail("this program is damaged")
+        }
+        Ok((code, _)) => {
+            let mut host = Host::new(perms, args, true);
+            let (status, err) = execute(&Program::new(src, code), &mut host);
+            eprint!("{err}");
+            status
+        }
+    }
+}
+
 fn check_all(t: &Targets) -> i32 {
     let mut bad = 0;
     for f in &t.files {
@@ -415,6 +561,38 @@ fn check_all(t: &Targets) -> i32 {
         println!("{} file(s) checked, no errors", t.files.len());
     }
     i32::from(bad > 0)
+}
+
+/// Also fails for warnings, so that a build server can use it.
+fn lint_all(arg: Option<&Path>) -> i32 {
+    let t = match targets(arg) {
+        Ok(t) => t,
+        Err(e) => return fail(&e),
+    };
+    let (mut found, mut bad) = (0, 0);
+    for f in &t.files {
+        // Compiling shows errors and the warnings of the compiler.
+        match build(&mut Sources::default(), f, t.root.as_deref()) {
+            None => {
+                bad += 1;
+                continue;
+            }
+            Some((_, warnings)) => found += warnings,
+        }
+        let Ok(text) = read_source(f) else { continue };
+        let mut src = Sources::default();
+        if let Ok(m) = softreed::driver::parse(&mut src, &f.display().to_string(), &text) {
+            let notes = softreed::lint::lint(&m, &text);
+            found += notes.len();
+            show(&src, &notes);
+        }
+    }
+    match (bad, found) {
+        (0, 0) => println!("{} file(s) looked at, nothing found", t.files.len()),
+        (0, n) => println!("{n} finding(s); `// lint: ok` at the end of a line silences it"),
+        _ => {}
+    }
+    i32::from(bad + found > 0)
 }
 
 fn test(args: &[String]) -> i32 {

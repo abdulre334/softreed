@@ -708,6 +708,32 @@ impl Checker<'_> {
         self.mods[self.m as usize].imports.iter().find(|(a, _)| a == name).map(|x| x.1)
     }
 
+    /// The declaration of a type, for editors.
+    fn type_decl(&self, id: TypeId) -> Option<Rc<ast::TypeDecl>> {
+        let t = self.types.get(id as usize)?;
+        self.mods[t.module as usize].ast.types.iter().find(|d| d.name.name == t.name).cloned()
+    }
+
+    fn type_use(&mut self, id: TypeId, at: Span) {
+        if self.index.is_some() {
+            if let Some(d) = self.type_decl(id) {
+                let kind = if d.variants.is_some() { "enum" } else { "struct" };
+                self.use_of(at, d.name.span, format!("{kind} {}", d.name.name));
+            }
+        }
+    }
+
+    fn field_use(&mut self, id: TypeId, name: &str, at: Span) {
+        if self.index.is_some() {
+            let words = self.types[id as usize].fields.iter().find(|f| f.name == name).map(|f| format!("{name}: {}", self.show(&f.ty)));
+            if let (Some(d), Some(w)) = (self.type_decl(id), words) {
+                if let Some(f) = d.fields.iter().find(|f| f.name.name == name) {
+                    self.use_of(at, f.name.span, w);
+                }
+            }
+        }
+    }
+
     fn find_type(&mut self, module: Option<&Ident>, name: &Ident) -> Option<TypeId> {
         if let Some(m) = module {
             let Some(mi) = self.module_alias(&m.name) else {
@@ -715,7 +741,11 @@ impl Checker<'_> {
                 return None;
             };
             return match self.names[mi as usize].types.get(&name.name) {
-                Some(t) if self.types[*t as usize].public => Some(*t),
+                Some(t) if self.types[*t as usize].public => {
+                    let t = *t;
+                    self.type_use(t, name.span);
+                    Some(t)
+                }
                 Some(_) => {
                     self.report(
                         Diag::error(name.span, format!("`{}` is private to module `{}`", name.name, m.name)).hint("mark it `pub` there"),
@@ -729,8 +759,9 @@ impl Checker<'_> {
             };
         }
         let found = self.names[self.m as usize].types.get(&name.name).or_else(|| self.names[0].types.get(&name.name));
-        if let Some(t) = found {
-            return Some(*t);
+        if let Some(t) = found.copied() {
+            self.type_use(t, name.span);
+            return Some(t);
         }
         let known = self.names[self.m as usize].types.keys().chain(self.names[0].types.keys());
         let hint = match name.name.as_str() {
@@ -1344,6 +1375,13 @@ impl Checker<'_> {
         let d = &self.types[id as usize];
         let vs = d.variants.as_ref();
         if let Some(i) = vs.and_then(|vs| vs.iter().position(|x| x.0 == v.name)) {
+            if self.index.is_some() {
+                if let Some(d) = self.type_decl(id) {
+                    if let Some((n, _)) = d.variants.iter().flatten().find(|x| x.0.name == v.name) {
+                        self.use_of(v.span, n.span, format!("{}.{}", d.name.name, v.name));
+                    }
+                }
+            }
             return Some(i as u32);
         }
         let mut diag = Diag::error(v.span, format!("`{}` has no variant `{}`", d.name, v.name));
@@ -1816,6 +1854,7 @@ impl Checker<'_> {
                             Diag::error(f.span, format!("field `{}` of `{t}` is private", f.name)).hint("mark it `pub` in the struct"),
                         );
                     }
+                    self.field_use(id, &f.name, f.span);
                     return (H { kind: HK::Field(Box::new(bh), i as u32), span }, ty);
                 }
                 if d.methods.contains_key(&f.name) {
@@ -1929,6 +1968,7 @@ impl Checker<'_> {
                 self.report(d);
                 continue;
             };
+            self.field_use(id, &f.name, f.span);
             let h = self.coerce(e, &decls[i].1.subst(&map));
             if slots[i].is_some() {
                 self.report(Diag::error(f.span, format!("field `{}` is set twice", f.name)));

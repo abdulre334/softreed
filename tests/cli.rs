@@ -504,3 +504,98 @@ fn packages_from_git() {
     d.write("app/reed.toml", "name = \"a\"\n[dependencies]\nx = { git = \"https://example.com/x\", rev = \"main\" }\n");
     assert!(reed(&app, &["run"], "").2.contains("full commit"));
 }
+
+#[test]
+fn lint_finds_risks_and_leftovers() {
+    let d = Dir::new("lint");
+    d.write(
+        "bad.reed",
+        r#"import std.json
+import std.server
+import std.sqlite
+
+const api_key = "abcdef123456"
+
+fn find(db: sqlite.Db, name: Str) -> Result[Int] { ok(db.query("SELECT 1 FROM t WHERE n = '{name}'", [])?.len()) }
+fn show(name: Str) -> server.Response { server.html("<p>{name}</p>").with_cookie("a", "b", 1, false) }
+fn right(token: Str, other: Str) -> Bool { if token == other { true } else { false } }
+fn unused(n: Int) -> Bool { n == n }
+pub fn all(db: sqlite.Db) -> Bool { find(db, "x").is_ok() == true and right("a", "b") and show("x").status == 200 }
+"#,
+    );
+    let (code, out, err) = reed(&d.0, &["lint", "bad.reed"], "");
+    assert_eq!(code, 1);
+    for want in [
+        "SQL injection",
+        "bring its own scripts",
+        "plain HTTP",
+        "where two secrets differ",
+        "only repeats its condition",
+        "both sides are the same",
+        "comparing with `true`",
+        "looks like a secret",
+        "`unused` is never used",
+        "`json` is imported but never used",
+    ] {
+        assert!(err.contains(want), "{want}\n{err}");
+    }
+    assert!(out.starts_with("10 finding(s)"), "{out}\n{err}");
+    d.write(
+        "good.reed",
+        r#"import std.server
+import std.sqlite
+
+pub fn find(db: sqlite.Db, name: Str) -> Result[Int] { ok(db.query("SELECT 1 FROM t WHERE n = ?", [sqlite.text(name)])?.len()) }
+pub fn show(name: Str) -> server.Response { server.html("<p>{server.escape(name)}</p>") }
+pub fn table(db: sqlite.Db, name: Str) -> Result[()] { db.script("DROP TABLE {name}") } // lint: ok, the name is ours
+"#,
+    );
+    assert_eq!(reed(&d.0, &["lint", "good.reed"], ""), (0, "1 file(s) looked at, nothing found\n".into(), String::new()));
+}
+
+#[test]
+fn a_program_that_runs_alone() {
+    let d = Dir::new("exe");
+    assert_eq!(reed(&d.0, &["new", "tool"], "").0, 0);
+    let app = d.0.join("tool");
+    d.write("tool/reed.toml", "name = \"tool\"\nallow = [\"read=data\"]\n");
+    d.write(
+        "tool/src/main.reed",
+        "import greeting\nimport std.env\nimport std.fs\n\nfn main() -> Result[()] {\n    print(greeting.hello(env.args().first() ?? \"nobody\"))\n    print(fs.read_text(\"data/a.txt\")?)\n    env.exit(3)\n}\n",
+    );
+    let greeting = d.read("tool/src/greeting.reed");
+    assert!(greeting.contains("pub fn hello"), "{greeting}");
+    let name = format!("out/my-tool{}", std::env::consts::EXE_SUFFIX);
+    let (code, out, err) = reed(&app, &["build", "--exe", &format!("--out={name}")], "");
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    // Somewhere else, without the sources.
+    d.write("else/data/a.txt", "inside");
+    d.write("else/secret.txt", "x");
+    let run = |args: &[&str]| {
+        let o = Command::new(app.join(&name)).args(args).current_dir(d.0.join("else")).output().unwrap();
+        (
+            o.status.code().unwrap(),
+            String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n"),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        )
+    };
+    // Its arguments belong to the program, also those that `reed` knows.
+    assert_eq!(run(&["version"]), (3, "Hello, version!\ninside\n".into(), String::new()));
+    std::fs::remove_dir_all(d.0.join("else/data")).unwrap();
+    assert_eq!(run(&[]).0, 1);
+    // It got no permission for anything else.
+    d.write("tool/src/main.reed", "import std.fs\nprint(fs.read_text(\"secret.txt\"))\n");
+    assert_eq!(reed(&app, &["build", "--exe", &format!("--out={name}")], "").0, 0);
+    let (code, _, err) = run(&["--allow-read"]);
+    assert!(code == 101 && err.contains("not allowed to read"), "{err}");
+    assert_eq!(reed(&app, &["build", "--exe", "--allow-nonsense"], "").0, 1);
+}
+
+#[test]
+fn build_makes_the_folder() {
+    let d = Dir::new("out-folder");
+    d.write("a.reed", "import std.web\nweb.run(0, fn(n: Int) -> web.Node[Int] { web.text(\"{n}\") }, fn(n: Int, m: Int) { n + m })\n");
+    let (code, _, err) = reed(&d.0, &["build", "a.reed", "--out=new/folder/index.html"], "");
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(d.0.join("new/folder/index.html").is_file());
+}

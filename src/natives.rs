@@ -375,7 +375,7 @@ fn from_base64(s: &str) -> Option<Vec<u8>> {
     let body = s.trim_end_matches('=');
     let pad = s.len() - body.len();
     // `=` may be missing, but not wrong.
-    if body.len() % 4 == 1 || pad > 0 && (pad > 2 || s.len() % 4 != 0) {
+    if body.len() % 4 == 1 || pad > 0 && (pad > 2 || !s.len().is_multiple_of(4)) {
         return None;
     }
     let mut out = Vec::with_capacity(body.len() / 4 * 3 + 3);

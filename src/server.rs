@@ -95,9 +95,12 @@ pub fn percent(s: &str) -> Option<String> {
     String::from_utf8(out).ok().filter(|s| !s.contains('\0'))
 }
 
+/// The parts of a request, and its body.
+type Asked = (Vec<String>, Vec<u8>);
+
 /// Reads one request: [method, path, query, "text" or "bytes", address, name, value, ...] and the body.
 /// `None`: nothing was sent.
-fn read(s: &mut impl Read, address: &str, limit: usize, late: &dyn Fn() -> bool) -> Result<Option<(Vec<String>, Vec<u8>)>, u16> {
+fn read(s: &mut impl Read, address: &str, limit: usize, late: &dyn Fn() -> bool) -> Result<Option<Asked>, u16> {
     let mut buf = vec![];
     let mut chunk = [0; 4096];
     let mut more = |buf: &mut Vec<u8>| -> Result<usize, u16> {
@@ -369,7 +372,7 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
 mod tests {
     use super::*;
 
-    fn try_read(text: &str) -> Result<Option<(Vec<String>, Vec<u8>)>, u16> {
+    fn try_read(text: &str) -> Result<Option<Asked>, u16> {
         read(&mut text.as_bytes(), "ip", 10, &|| false)
     }
 
