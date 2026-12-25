@@ -291,7 +291,7 @@ pub fn line_chart[M](items: List[Bar]) -> Node[M] {
         element("svg", [Attr.Set("viewBox", "0 0 100 40"), Attr.Set("preserveAspectRatio", "none"), Attr.Set("role", "img"), Attr.Set("aria-label", words)], [
             element("polyline", [Attr.Set("points", " ".join(points))], [])
         ]),
-        styled("div", "line-labels", items.map(fn(b) { element("span", [], [plain(b.label)]) }))
+        styled("div", "line-labels", items.map(fn(b) { element("span", [], [element("span", [], [plain(b.label)]), element("strong", [], [plain(shorten(b.value))])]) }))
     ])
 }
 

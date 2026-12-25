@@ -6,6 +6,14 @@ use softreed::web::json_text;
 const WASM: &[u8] = include_bytes!("../web/reed.wasm");
 const RUNTIME: &str = include_str!("../web/runtime.js");
 const CSS: &str = include_str!("../web/app.css");
+/// IBM Plex, unchanged, for text and code: (family, weight, file). See brand/README.md.
+const FONTS: &[(&str, u32, &[u8])] = &[
+    ("IBM Plex Sans", 400, include_bytes!("../web/fonts/sans-400.woff2")),
+    ("IBM Plex Sans", 600, include_bytes!("../web/fonts/sans-600.woff2")),
+    ("IBM Plex Mono", 400, include_bytes!("../web/fonts/mono-400.woff2")),
+    ("IBM Plex Mono", 600, include_bytes!("../web/fonts/mono-600.woff2")),
+];
+const FONT_LICENSE: &str = include_str!("../web/fonts/LICENSE.txt");
 const APP: &str = include_str!("../web/app.html");
 const PLAYGROUND: &str = include_str!("../web/playground.html");
 const EXAMPLES: &[(&str, &str)] = &[
@@ -125,14 +133,27 @@ pub fn app(a: App) -> Result<String, String> {
         .replace("@@APP@@", &base64(data.as_bytes())))
 }
 
+/// The style of every page. The licence of the fonts asks to travel with them.
+fn css() -> String {
+    let mut out = format!("/* {} */\n", FONT_LICENSE.trim());
+    for (family, weight, data) in FONTS {
+        out += &format!(
+            "@font-face {{ font-family: \"{family}\"; font-weight: {weight}; src: url(data:font/woff2;base64,{}) format(\"woff2\"); }}\n",
+            base64(data)
+        );
+    }
+    out + CSS
+}
+
 fn shell(connect: &str) -> String {
-    APP.replace("@@CONNECT@@", connect).replace("@@CSS@@", CSS).replace("@@RUNTIME@@", RUNTIME)
+    APP.replace("@@CONNECT@@", connect).replace("@@CSS@@", &css()).replace("@@RUNTIME@@", RUNTIME)
 }
 
 pub fn playground() -> String {
     let examples: Vec<(&str, String)> = EXAMPLES.iter().map(|(n, t)| (*n, quoted(t))).collect();
     PLAYGROUND
-        .replace("@@CSS@@", CSS)
+        .replace("@@ICON@@", &base64(include_bytes!("../brand/favicon.svg")))
+        .replace("@@CSS@@", &css())
         .replace("@@RUNTIME@@", RUNTIME)
         .replace("\"@@WASM@@\"", &format!("\"{}\"", base64(WASM)))
         .replace("\"@@TEMPLATE@@\"", &format!("\"{}\"", base64(shell("'none'").as_bytes())))

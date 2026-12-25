@@ -9,11 +9,12 @@
 <title>@@TITLE@@</title>
 <style>
 html, body { margin: 0; height: 100%; }
-#console { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, Consolas, monospace; padding: 24px; margin: 0; }
+#console { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 var(--mono); padding: 24px; margin: 0; }
 #console:empty { display: none; }
-#problem { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, Consolas, monospace; margin: 0; padding: 24px; color: #7d1a14; background: #fdecea; }
+#problem { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 var(--mono); margin: 0; padding: 24px; color: var(--ink); border-left: 4px solid var(--bad); }
+#problem .bad { color: var(--bad); font-weight: 600; } #problem .mild { color: var(--soft); font-weight: 600; } #problem .dim { color: var(--soft); } #problem b { font-weight: 600; }
 #problem:empty, #slow[hidden] { display: none; }
-#slow { position: fixed; inset: auto 16px 16px; padding: 14px 18px; background: #14231c; color: #fff; border-radius: 10px; font: 15px/1.4 system-ui; }
+#slow { position: fixed; inset: auto 16px 16px; padding: 14px 18px; background: #14231c; color: #fff; border-radius: 10px; font: 15px/1.4 var(--font); }
 @@CSS@@
 </style>
 </head>
@@ -34,7 +35,7 @@ const REED_APP = "@@APP@@";
   new Reed({
     ...app, routes: true, wasm: reedBytes(REED_WASM), place: $("app"),
     onOutput: (t) => { console.log(t.trimEnd()); if (!$("app").firstChild) $("console").textContent += t; },
-    onProblem: (t, mild) => { if (mild) console.warn(t); else $("problem").textContent = t; },
+    onProblem: (t, mild) => { if (mild) console.warn(t); else $("problem").replaceChildren(reedProblem(t)); },
     onDone: (isApp) => { if (isApp) $("console").textContent = ""; },
     onTitle: (t) => { document.title = t; },
     onSlow: (s) => { $("slow").hidden = !s; },

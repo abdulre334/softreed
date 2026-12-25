@@ -58,6 +58,8 @@ fn save(items: List[Expense]) { web.save("expenses", json.Json.Array(items.map(t
 
 // ---- sums ----
 
+// The space does not break, so an amount stays on one line.
+fn rupees(amount: Int) -> Str { "Rs\u{a0}{amount}" }
 fn total(items: List[Expense]) -> Int { items.fold(0, fn(sum, e) { sum + e.amount }) }
 
 fn by_group(items: List[Expense]) -> List[web.Bar] {
@@ -82,9 +84,9 @@ fn overview(s: State) -> web.Node[Msg] {
     let largest = s.expenses.fold(0, fn(m, e) { m.max(e.amount) })
     web.column([
         web.grid([
-            web.stat("Total", "Rs {total(s.expenses)}"),
+            web.stat("Total", rupees(total(s.expenses))),
             web.stat("Expenses", "{s.expenses.len()}"),
-            web.stat("Largest", "Rs {largest}")
+            web.stat("Largest", rupees(largest))
         ]),
         web.card([web.subheading("By group"), web.bars(by_group(s.expenses))])
     ])
@@ -111,7 +113,7 @@ fn list(s: State) -> web.Node[Msg] {
         rows.push([
             web.cell(e.title),
             web.cell(e.group),
-            web.cell("Rs {e.amount}"),
+            web.cell(rupees(e.amount)),
             web.button_as(web.Look.Danger, "Remove", Msg.Remove(i))
         ])
     }

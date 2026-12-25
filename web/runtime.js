@@ -269,3 +269,27 @@ function reedIcon(assets) {
   l.href = data;
   document.head.append(l);
 }
+
+// A message of the compiler: the kind and the sentence stand out, the frame around the code
+// steps back. `place` may turn `main.reed:3:5` into a link.
+function reedProblem(text, place) {
+  const out = document.createDocumentFragment();
+  const add = (t, kind) => {
+    if (!kind) { out.append(t); return; }
+    const el = document.createElement(kind === "b" ? "b" : "span");
+    if (kind !== "b") el.className = kind;
+    el.append(t);
+    out.append(el);
+  };
+  text.split("\n").forEach((line, i) => {
+    if (i) out.append("\n");
+    let m;
+    if ((m = /^(error|panic|warning)(:.*)$/.exec(line))) { add(m[1], m[1] === "warning" ? "mild" : "bad"); add(m[2], "b"); }
+    else if ((m = /^(\s*(?:-->|at) )(\S+:\d+:\d+)(.*)$/.exec(line))) { add(m[1], "dim"); if (place) out.append(place(m[2])); else add(m[2]); add(m[3], "dim"); }
+    else if ((m = /^(\s*\d* \|)( *\^+)$/.exec(line))) { add(m[1], "dim"); add(m[2], "bad"); }
+    else if ((m = /^(\s*\d* \|)(.*)$/.exec(line))) { add(m[1], "dim"); add(m[2]); }
+    else if ((m = /^(\s*= help:)(.*)$/.exec(line))) { add(m[1], "dim"); add(m[2]); }
+    else add(line);
+  });
+  return out;
+}
