@@ -17,6 +17,6 @@ SoftReed can now do a whole job: a program in the terminal, an app in the browse
 - It is an interpreter and slower than Python in most of our measurements.
 - The name has not been checked against trademarks.
 
-What was tested, and where: 74 tests in Rust and 38 in SoftReed on Linux and, as Windows programs, under Wine; 62 checks in Google Chrome 159 on Linux; 300,000 damaged programs without a crash; the VS Code extension in VS Code 1.117. No known vulnerability in the crates it uses on 25 December 2026.
+What was tested, and where: 73 tests in Rust and 34 in SoftReed on Linux and, as Windows programs, under Wine; 61 checks in Google Chrome 159 on Linux; 300,000 damaged programs without a crash; the VS Code extension in VS Code 1.117. No known vulnerability in the crates it uses on 25 December 2026.
 
 Everything that changed is in the [changelog](../CHANGELOG.md); everything that is missing is in the [limitations](known-limitations.md).

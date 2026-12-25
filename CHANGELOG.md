@@ -29,6 +29,8 @@ The first version meant to stay. Programs written for 0.2 keep working, except a
 - On Windows, a package could not be used from a file outside `src`, because `C:` was taken for the name of a package. Found under Wine before any release.
 - The hint for an unmatched bracket now names the line instead of a byte.
 
+**Tested:** 73 Rust tests and 34 tests written in SoftReed, on Linux and as Windows programs under Wine; 61 checks in Google Chrome 159 on Linux; 300,000 damaged programs with two new seeds; 16,000 requests to `examples/notes` without an error or growing memory. **Not tested:** real Windows, see [limitations](docs/known-limitations.md#not-verified).
+
 ## 0.2.0-dev (not released)
 
 **New: apps in the browser (experimental).** `std.web` with screens, forms, tables, bar charts and saved data; `reed build` makes one `.html` file; `reed playground` makes a page to write and run code. Decisions 12 to 14, [audit](docs/audit.md).
