@@ -2,6 +2,7 @@
 use softreed::diag::Sources;
 use softreed::driver::{compile, execute, Root, Unit};
 use softreed::natives::{Host, Perms};
+use softreed::web::{start, Start};
 
 #[test]
 fn documentation_examples_work() {
@@ -15,6 +16,13 @@ fn documentation_examples_work() {
             for part in text.split("\n```reed").skip(1) {
                 let (kind, rest) = part.split_once('\n').unwrap();
                 let code = rest.split("\n```").next().unwrap();
+                if kind.trim() == "web" {
+                    let s = Start { name: "doc.reed", text: code, modules: &[], stdin: "", storage: vec![], clock_ms: 0.0 };
+                    let (session, reply) = start(s);
+                    assert!(session.is_some() && !reply.contains("\"problem\""), "{}: {reply}", f.display());
+                    n += 1;
+                    continue;
+                }
                 let mut src = Sources::default();
                 let unit = Unit { name: "doc", module: "doc", text: code, root: Root::None, repl: false };
                 let r = compile(&mut src, &unit).map_err(|d| d.iter().map(|d| src.render(d)).collect::<String>());

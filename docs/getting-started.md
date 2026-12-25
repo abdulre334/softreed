@@ -75,6 +75,14 @@ reed run --allow-read=data report.reed
 
 Without the option the program stops and tells you which option it needs.
 
+## An app in Chrome
+
+```text
+reed playground
+```
+
+This makes `playground.html`. Open it with a double click, choose *App: calculator* and press **Run**. To make your own app see [apps for the browser](web-apps.md); `reed build app.reed` turns a program into a page.
+
 ## Next
 
 - `examples/tour.reed` shows most of the language on one page.

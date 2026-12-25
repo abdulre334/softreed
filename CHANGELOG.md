@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0-dev (not released)
+
+**New: apps in the browser (experimental).** `std.web` with screens, forms, tables, bar charts and saved data; `reed build` makes one `.html` file; `reed playground` makes a page to write and run code. Decisions 12 to 14, [audit](docs/audit.md).
+
+**Language:** a variant with contents can be used as a function: `names.map(Msg.Name)`.
+
+**Fixed:**
+- `reed fmt` refused files without a final line break.
+- When a program has errors, warnings are no longer mixed in.
+
+**Tested:** 55 Rust tests, 18 tests written in SoftReed, 38 checks in Google Chrome 159, 450,000 programs, no crash, no hole found.
+
 ## 0.1.0-dev (not released)
 
 First working version.

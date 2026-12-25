@@ -248,3 +248,41 @@ fn exit(code: Int) -> Never
 fn now_ms() -> Int   // Milliseconds since 1970-01-01 UTC. May jump if the clock is changed.
 fn elapsed_ms() -> Float   // Milliseconds since the program started; never goes back. For measuring.
 ```
+
+## std.web
+
+`import std.web`. **Experimental.** See [apps for the browser](web-apps.md). `M` is your message type.
+
+```text
+enum Look { Primary, Quiet, Danger }
+struct Bar { label: Str, value: Float }
+fn run[S, M](start: S, view: fn(S) -> Node[M], update: fn(S, M) -> S)   // Shows the app and keeps it running. Build the page with `reed build`.
+fn save(key: Str, text: Str)   // Keeps text in this browser, on this computer. Not secret: anyone using the browser can read it.
+fn load(key: Str) -> Str?
+fn heading[M](text: Str) -> Node[M]
+fn subheading[M](text: Str) -> Node[M]
+fn text[M](text: Str) -> Node[M]
+fn note[M](text: Str) -> Node[M]   // Small, quiet text.
+fn alert[M](text: Str) -> Node[M]   // A problem the user should see. Screen readers announce it.
+fn link[M](label: Str, address: Str) -> Node[M]   // Opens in a new tab. Only http, https and mailto addresses work.
+fn stat[M](label: Str, value: Str) -> Node[M]   // A large number with a label.
+fn nothing[M]() -> Node[M]   // Shows nothing; useful in `if`.
+fn page[M](title: Str, items: List[Node[M]]) -> Node[M]   // The whole screen. The title is also shown in the browser tab.
+fn column[M](items: List[Node[M]]) -> Node[M]
+fn row[M](items: List[Node[M]]) -> Node[M]
+fn grid[M](items: List[Node[M]]) -> Node[M]   // Equal boxes, as many next to each other as fit.
+fn card[M](items: List[Node[M]]) -> Node[M]
+fn button[M](label: Str, message: M) -> Node[M]
+fn button_as[M](look: Look, label: Str, message: M) -> Node[M]
+fn field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M]   // A line of text. `on_change` gets the new text after every key.
+fn secret_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M]   // Hides what is typed. This does not make an app secure; see docs/web-apps.md.
+fn number_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M]   // The value is text: read it with `.to_int()` or `.to_float()`.
+fn text_area[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M]
+fn checkbox[M](label: Str, on: Bool, on_change: fn(Bool) -> M) -> Node[M]
+fn choice[M](label: Str, options: List[Str], chosen: Str, on_change: fn(Str) -> M) -> Node[M]
+fn form[M](items: List[Node[M]], label: Str, message: M) -> Node[M]   // Fields with a button; the Enter key works too.
+fn tabs[M](names: List[Str], chosen: Str, on_choose: fn(Str) -> M) -> Node[M]   // A bar of buttons to move between screens.
+fn table[M](headers: List[Str], rows: List[List[Node[M]]]) -> Node[M]
+fn cell[M](text: Str) -> Node[M]   // Text inside a table cell or a row, without the space of a paragraph.
+fn bars[M](items: List[Bar]) -> Node[M]   // A horizontal bar chart. Bars are compared with the largest value.
+```

@@ -30,6 +30,6 @@ Processor: Intel Xeon at 2.10 GHz, shared virtual machine, so expect some noise.
 python bench/run.py target/release/reed 15
 ```
 
-**Compiler.** A generated file with 90,000 lines (10,000 functions) was read, checked, compiled and started in 0.5 seconds. The program `reed` is 1.3 MB on Linux and Windows.
+**Compiler.** A generated file with 90,000 lines (10,000 functions) was read, checked, compiled and started in 0.5 seconds (version 0.1). The program `reed` is 2.2 MB on Windows; 0.8 MB of that is the browser build.
 
 **Not measured yet:** input and output speed, long-running programs, concurrency (does not exist), Windows, and comparisons with compiled languages, which would be much faster.

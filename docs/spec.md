@@ -218,6 +218,8 @@ match payment {
 print(account)
 ```
 
+A variant with contents can also be used as a function: `[1, 2].map(Payment.Cash)`.
+
 A method that changes its value declares `mut self`. Fields are computed in the order written. There is no inheritance.
 
 `match` must cover every case, including nested ones. The compiler names a missing case, and warns about one that can never be reached.
@@ -285,6 +287,8 @@ Each file is a module. `import util.text` loads `util/text.reed`, starting from 
 `std.*` modules are built in; see the [library reference](library.md).
 
 ## 11. Programs and tests
+
+Browser apps are described in [web-apps.md](web-apps.md).
 
 The file being run has either `fn main()` (returning nothing or `Result[()]`) or top-level statements. `test "name" { ... }` blocks run only with `reed test`, each on its own.
 

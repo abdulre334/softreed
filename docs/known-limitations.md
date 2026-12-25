@@ -17,6 +17,11 @@
 - The prompt compiles everything again for each line and only imports `std` modules.
 - No debugger, language server or documentation generator.
 
+## Browser
+- See [what does not exist yet](web-apps.md#what-does-not-exist-yet): no network, addresses, own styles, images or timers.
+- Changes in long lists are found by position, so removing the first of many rows redraws the rest.
+- `web.run` cannot be used in the prompt.
+
 ## Speed and memory
 - An interpreter: see the [benchmarks](benchmarks.md) for how much slower than others.
 - A value takes 16 bytes, also a `Bool` in a list.
@@ -24,7 +29,8 @@
 - `.len()` and `.slice()` on text read the whole text.
 
 ## Not verified
-- Windows: the program was cross-compiled and passes the whole test suite under Wine. It has **not** been run on a real Windows machine.
+- Windows: the owner ran `run`, `new`, `test`, `fmt --check`, `check`, `repl` and `version` of the previous build on real Windows. The full test suite, `build` and `playground` have only been run under Wine.
+- Browsers: tested in Google Chrome 159 on Linux only. Not in Chrome on Windows, nor in Firefox, Safari or Edge.
 - macOS: never tried.
 - The VS Code extension: files are valid JSON, never loaded in VS Code.
 - The CI workflow has never run.

@@ -31,7 +31,8 @@ print("{total} minutes")
 - **Problems are visible.** `Int?` may be missing, `Result[Int]` may have failed, and ignoring either is a compile error. There is no null and there are no exceptions.
 - **No silent surprises.** Numbers do not convert or overflow silently. `match` must cover every case.
 - **Nothing without permission.** A program cannot read or write a file unless you allow it.
-- **One small program**: runner, checker, tests, formatter and prompt in 1.3 MB. No dependencies.
+- **Real apps in Chrome** (experimental). `reed build` turns a program into one `.html` file: screens, buttons, forms, tables, charts, saved data. [How](docs/web-apps.md)
+- **One small program**: runner, checker, tests, formatter, prompt and playground in 2.2 MB. No dependencies.
 
 ## Honest status
 
@@ -54,10 +55,12 @@ The [getting-started guide](docs/getting-started.md) covers Windows step by step
 | `reed fmt` | format code |
 | `reed new <name>` | start a project |
 | `reed repl` | try code line by line |
+| `reed build [file]` | make a web page from a program |
+| `reed playground` | make a page to write and run code in the browser |
 
 ## Documents
 
-[Getting started](docs/getting-started.md) · [Specification](docs/spec.md) · [Library](docs/library.md) · [Design report](docs/design-report.md) · [Decisions](docs/adr) · [Architecture](docs/architecture.md) · [Security model](docs/security-model.md) · [Roadmap and estimates](docs/roadmap.md) · [Limitations](docs/known-limitations.md) · [Compatibility](docs/compatibility.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Getting started](docs/getting-started.md) · [Specification](docs/spec.md) · [Browser apps](docs/web-apps.md) · [Library](docs/library.md) · [Design report](docs/design-report.md) · [Decisions](docs/adr) · [Architecture](docs/architecture.md) · [Audit](docs/audit.md) · [Security model](docs/security-model.md) · [Roadmap and estimates](docs/roadmap.md) · [Limitations](docs/known-limitations.md) · [Compatibility](docs/compatibility.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Licence
 

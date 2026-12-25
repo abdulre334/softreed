@@ -15,9 +15,31 @@ text --lexer--> tokens --parser--> syntax tree --check--> typed tree (HIR) --cod
 | `hir.rs` | The typed tree: **the interface for every back end** |
 | `codegen.rs` | Typed tree to bytecode |
 | `value.rs`, `vm.rs` | Values and the machine |
-| `natives.rs` | Functions the library declares as `native fn`; the only code that touches the outside world |
+| `natives.rs` | Functions the library declares as `native fn`; the only code that touches the outside world. `Host` holds what a program may use, so a browser can supply its own |
 | `driver.rs` | Finds modules, runs the stages, reads `reed.toml` |
 | `fmt.rs`, `repl.rs`, `main.rs` | Formatter, prompt, command |
+
+| `web.rs` | Runs a program for a page: text in, JSON out. Tested without a browser |
+| `page.rs` | Makes the `.html` files |
+
+## The browser build
+
+```text
+page: runtime.js  <--messages-->  worker: reed.wasm (= web/ crate around src/web.rs)
+      draws, reports clicks               compiles, runs, keeps the state
+```
+
+`web/reed.wasm` is made from `web/` and has to be rebuilt after every change in `src/`, `lib/` or `web/src/`; the test `the_browser_build_matches_the_sources` reminds you:
+
+```text
+rustup target add wasm32-unknown-unknown
+cargo build -p softreed-web --profile wasm --target wasm32-unknown-unknown
+copy target\wasm32-unknown-unknown\wasm\softreed_web.wasm web\reed.wasm
+cargo test --release
+python tests/browser/chrome.py target/release/reed
+```
+
+The last line needs `pip install playwright` and Chrome. Settings for the stack and memory of the module are in `.cargo/config.toml`.
 
 ## Things worth knowing
 

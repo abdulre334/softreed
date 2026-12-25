@@ -1,6 +1,6 @@
 # SoftReed: research and design report
 
-Stage 0 report, 25 December 2026. It explains what was decided and why. Decisions in short form are in [`adr/`](adr); what works today is in the [specification](spec.md).
+Stage 0 report, 25 December 2026, describing version 0.1. The browser work that followed is in the [audit](audit.md). It explains what was decided and why. Decisions in short form are in [`adr/`](adr); what works today is in the [specification](spec.md).
 
 How to read the evidence: **[n]** points to a source at the end that was read for this report. Statements without a number are general engineering knowledge or my own judgement, not something I verified for this report. Numbers about SoftReed were measured and can be repeated.
 

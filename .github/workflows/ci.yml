@@ -24,3 +24,13 @@ jobs:
           path: |
             target/release/reed
             target/release/reed.exe
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - run: cargo build -p softreed-web --profile wasm --target wasm32-unknown-unknown
+      - run: cp target/wasm32-unknown-unknown/wasm/softreed_web.wasm web/reed.wasm
+      - run: cargo test --release
+      - run: pip install playwright
+      - run: python tests/browser/chrome.py target/release/reed

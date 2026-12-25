@@ -14,12 +14,14 @@ Four states are used everywhere in this project: **works** (implemented and test
 | Library: text, lists, maps, sets, files, JSON, math, environment | works | |
 | Library: time | partial | Clock only, no dates |
 | Permissions | works | See its limits in the [security model](security-model.md) |
+| Browser apps: `std.web`, `reed build` | works, experimental | Chrome on Linux. No network, addresses or own styles |
+| Playground | works | |
 | VS Code highlighting | partial | Not yet tried inside VS Code |
-| Windows | partial | Test suite passes under Wine; not yet run on a real Windows machine |
+| Windows | works | Main commands on real Windows; full suite under Wine |
 | macOS | planned | Nothing known against it; never tried |
 | Traits, dates, HTTP, processes, logging | planned | |
 | Language server, debugger, linter, documentation generator | planned | |
-| Native code, WebAssembly, C interoperability | planned | |
+| Native code, compiling to WebAssembly directly, C interoperability | planned | |
 | Tasks (concurrency) | planned | |
 | Packages | planned | Design in the [report](design-report.md#12-packages) |
 | Permissions per package | research | |
@@ -28,7 +30,7 @@ Four states are used everywhere in this project: **works** (implemented and test
 
 ## Stages
 
-I changed the order of the brief: tests, the command and the formatter came first, because they make every later step safer; the language server moves ahead of native code; packages move to the end.
+The order differs from the briefs: tests and tools came first, because they make every later step safer; the browser came before traits, because it is what the owner wants to use ([audit](audit.md)); the editor comes before native code; packages come last.
 
 Hours are **developer-hours for one experienced programmer who uses Claude Code and reviews everything it writes**. Calendar time assumes 15 hours a week. They are judgement, not measurement; for work of this kind being wrong by a factor of two is normal.
 
@@ -36,6 +38,10 @@ Hours are **developer-hours for one experienced programmer who uses Claude Code 
 Research, design, compiler, VM, command, library core, tests, documents.
 - **Accept when:** the owner has approved the name, used the language on real Windows, and read the specification without finding a rule he disagrees with.
 - **Left:** 40-80 hours.
+
+### Stage 1b: browser foundation (done, needs use)
+- **Delivered:** WebAssembly build, `std.web`, `reed build`, playground, three apps.
+- **Left:** try it in Chrome on real Windows; let two people who did not write it build an app; 20-40 hours.
 
 ### Stage 2: 0.1, the first public release
 - **Deliver:** three real programs of 300+ lines written in SoftReed and what they taught us; several syntax errors at once; installers or zip files built by CI for Windows and Linux; a trademark search.
@@ -49,6 +55,13 @@ Research, design, compiler, VM, command, library core, tests, documents.
 - **Risk:** traits are where simple languages stop being simple.
 - **Estimate:** 300-600 hours, 5-10 months.
 
+### Stage 3b: browser, part 2
+- **Deliver:** network requests as messages, with the allowed addresses in `reed.toml` and in the page's policy; an address for each screen; own styles; timers; images; lists that move rows instead of redrawing them; `mut` state in `update`.
+- **Depends on:** stage 1b in real use; dates from stage 3.
+- **Accept when:** an app reads and writes a public test API; the back button works; a refused address is refused in Chrome.
+- **Risk:** network brings waiting, failure and cancelling into every app; that design must agree with tasks later.
+- **Estimate:** 200-450 hours, 3-7 months.
+
 ### Stage 4: 0.3, the editor
 - **Deliver:** a language server (errors while typing, go to definition, completion, rename), a published VS Code extension, a parser that recovers from errors.
 - **Accept when:** an answer takes under 100 ms in a 10,000-line project.
@@ -56,7 +69,7 @@ Research, design, compiler, VM, command, library core, tests, documents.
 - **Estimate:** 400-900 hours, 6-14 months.
 
 ### Stage 5: 0.4, network and tasks
-- **Deliver:** block-bound tasks, sockets, HTTP client and server over vetted libraries, logging.
+- **Deliver:** block-bound tasks, sockets, HTTP client and server over vetted libraries, Argon2id password hashing from a vetted library, sessions, a database client, logging. **Only after this can a real login be built.**
 - **Accept when:** a small REST service runs for a week under load without growing.
 - **Risk:** reference counting must become safe across threads without slowing everything.
 - **Estimate:** 600-1,200 hours, 10-18 months. A security review by someone else is required.
@@ -68,7 +81,7 @@ Research, design, compiler, VM, command, library core, tests, documents.
 - **Estimate:** 800-1,800 hours, 13-28 months.
 
 ### Stage 7: 0.6 and later, packages and interoperability
-- **Deliver:** `path` and `git` dependencies with a lock file; C interoperability; WebAssembly.
+- **Deliver:** `path` and `git` dependencies with a lock file; C interoperability; compiling to WebAssembly directly.
 - **Accept when:** a changed byte in a dependency stops the build; two machines build identical output.
 - **Estimate:** 600-1,300 hours, 10-20 months.
 

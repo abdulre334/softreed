@@ -14,9 +14,20 @@ In a project, `allow = ["read=data", "env"]` in `reed.toml` does the same. **Rea
 
 Folder limits resolve links and `..` before comparing. A link that points outside, or to nothing, is refused.
 
+## In a browser
+
+A page made by `reed build` contains the program and may do three things: show a screen, react to its user, and keep up to 2 MB in that browser.
+
+- The page's Content-Security-Policy forbids every network connection. Tested in Chrome.
+- The program describes screens with a fixed set of elements. Text is never read as HTML, and links must start with `http:`, `https:` or `mailto:`.
+- The WebAssembly module has no imports: it cannot reach the page or the network itself.
+- It runs in a worker with at most 1 GB of memory, and can be stopped.
+- **Not protected:** saved data is readable by anyone who uses the browser, and by other pages on the same address. The source code is in the page. The script rule `'unsafe-inline'` is needed for a single file; the protection against injected scripts is therefore that no HTML is ever parsed, not the policy.
+- Passwords: see [logins and passwords](web-apps.md#logins-and-passwords).
+
 ## What the language rules out
 
-Use after free, double free, buffer overflow, null, uninitialised variables, data races (there are no threads), silent number overflow, silent conversions, ignored `Result`s, and code that runs when something is imported. The compiler and VM are safe Rust: `unsafe` is forbidden in `Cargo.toml`, and there are no dependencies.
+Use after free, double free, buffer overflow, null, uninitialised variables, data races (there are no threads), silent number overflow, silent conversions, ignored `Result`s, and code that runs when something is imported. The compiler and VM are safe Rust: `unsafe` is forbidden in `Cargo.toml`, and there are no dependencies. The small WebAssembly crate `web/` needs an exception to export function names; it contains no `unsafe` block.
 
 `reed` sends nothing over the network and collects nothing.
 
