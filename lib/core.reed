@@ -186,6 +186,55 @@ pub struct List[T] {
         }
         true
     }
+    /// Several items for each one, joined into one list.
+    pub fn flat_map[U](self, change: fn(T) -> List[U]) -> List[U] {
+        var out: List[U] = []
+        for item in self {
+            for part in change(item) { out.push(part) }
+        }
+        out
+    }
+    pub fn count(self, test_item: fn(T) -> Bool) -> Int {
+        var n = 0
+        for item in self {
+            if test_item(item) { n += 1 }
+        }
+        n
+    }
+    /// The first `count` items, or fewer if there are not so many.
+    pub fn take(self, count: Int) -> List[T] { self.slice(0, count.clamp(0, self.len())) }
+    /// Everything after the first `count` items.
+    pub fn skip(self, count: Int) -> List[T] { self.slice(count.clamp(0, self.len()), self.len()) }
+    /// Parts of `size` items; the last one may be shorter.
+    pub fn chunks(self, size: Int) -> List[List[T]] {
+        if size < 1 { panic("chunks need a size of at least 1, found {size}") }
+        var out: List[List[T]] = []
+        var at = 0
+        while at < self.len() {
+            out.push(self.slice(at, self.len().min(at + size)))
+            at += size
+        }
+        out
+    }
+    /// Each item once, in the order of its first place.
+    pub fn unique(self) -> List[T] where T: Key {
+        var seen: Set[T] = Set.from([])
+        var out: List[T] = []
+        for item in self {
+            if seen.add(item) { out.push(item) }
+        }
+        out
+    }
+    /// Lists of the items that have the same key.
+    pub fn group_by[K: Key](self, key: fn(T) -> K) -> Map[K, List[T]] {
+        var out: Map[K, List[T]] = [:]
+        for item in self {
+            let k = key(item)
+            if not out.has(k) { out[k] = [] }
+            out[k].push(item)
+        }
+        out
+    }
     pub fn min(self) -> T? where T: Ord {
         var best = self.first()?
         for item in self {

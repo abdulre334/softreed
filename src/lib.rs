@@ -11,6 +11,10 @@ pub mod lexer;
 pub mod natives;
 pub mod parser;
 pub mod repl;
+#[cfg(feature = "native")]
+pub mod server;
+pub mod system;
+pub mod task;
 pub mod types;
 pub mod value;
 pub mod vm;

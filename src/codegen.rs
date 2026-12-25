@@ -6,7 +6,6 @@ use crate::ast::BinOp;
 use crate::diag::Span;
 use crate::hir::*;
 use crate::natives;
-use crate::value::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Op {
@@ -24,6 +23,8 @@ pub enum Op {
     Call(u32),
     Native(u16, u8, bool),
     CallValue(u8),
+    /// (row of the dispatch table, number of arguments)
+    CallTrait(u32, u8),
     Ret,
     Make(u32),
     List(u32),
@@ -92,16 +93,20 @@ pub struct Func {
     pub nslots: u32,
     pub mut_params: Vec<u32>,
     pub captures: Vec<(u32, u32)>,
+    /// Names of the locals, for the debugger.
+    pub names: Vec<String>,
     pub code: Vec<Op>,
     pub spans: Vec<Span>,
 }
 
 pub struct Code {
     pub funcs: Vec<Func>,
-    pub consts: Vec<Value>,
+    pub consts: Vec<Lit>,
     pub makes: Vec<(u32, u32, u32)>,
     pub paths: Vec<Path>,
     pub types: Vec<TypeInfo>,
+    /// For each trait function: which function to call for which type.
+    pub dispatch: Vec<Vec<(u32, u32)>>,
     /// Functions that compute the `const` items, in order.
     pub globals: Vec<u32>,
     pub entry: Option<u32>,
@@ -136,6 +141,7 @@ pub fn generate(p: Program) -> Code {
         makes: vec![],
         paths: vec![],
         types: p.types,
+        dispatch: p.dispatch,
         globals: vec![],
         entry: None,
         tests: vec![],
@@ -146,7 +152,7 @@ pub fn generate(p: Program) -> Code {
         .iter()
         .map(|f| match f {
             HFnKind::Native(n) => Some(natives::find(n).unwrap_or_else(|| panic!("native function `{n}` has no implementation"))),
-            HFnKind::Reed(_) => None,
+            HFnKind::Reed(_) | HFnKind::Abstract => None,
         })
         .collect();
     let lambda_base = p.fns.len() as u32;
@@ -159,6 +165,7 @@ pub fn generate(p: Program) -> Code {
                 nslots: f.nlocals,
                 mut_params: f.mut_params,
                 captures: f.captures,
+                names: f.names,
                 ..Func::default()
             },
             code,
@@ -182,6 +189,8 @@ pub fn generate(p: Program) -> Code {
             HFnKind::Reed(f) => {
                 gen(f, false, &mut code);
             }
+            // Never called: the dispatch table leads to an impl.
+            HFnKind::Abstract => code.funcs.push(Func { code: vec![Op::Unit, Op::Ret], spans: vec![Span::default(); 2], ..Func::default() }),
             HFnKind::Native(name) => {
                 // A small wrapper, used when a native function is passed as a value.
                 let argc = natives::arity(ids[i].unwrap_or(0));
@@ -251,7 +260,7 @@ impl Gen<'_> {
             Op::Map(n) => 1 - 2 * n as i32,
             Op::CallValue(n) => -i32::from(n),
             // The caller of `emit` accounts for these.
-            Op::Call(_) | Op::Native(..) | Op::EachNext(..) | Op::RangeNext(..) => 0,
+            Op::Call(_) | Op::CallTrait(..) | Op::Native(..) | Op::EachNext(..) | Op::RangeNext(..) => 0,
             _ => 0,
         };
         self.depth = self.depth.wrapping_add_signed(change);
@@ -281,16 +290,14 @@ impl Gen<'_> {
                 self.emit(Op::Unit);
                 return;
             }
-            Lit::Bool(b) => Value::Bool(*b),
+            Lit::Bool(_) | Lit::Float(_) | Lit::Str(_) => l.clone(),
             Lit::Int(n) => match i32::try_from(*n) {
                 Ok(n) => {
                     self.emit(Op::Int(n));
                     return;
                 }
-                Err(_) => Value::Int(*n),
+                Err(_) => l.clone(),
             },
-            Lit::Float(f) => Value::Float(*f),
-            Lit::Str(s) => Value::str(s.clone()),
         };
         self.code.consts.push(v);
         let i = self.code.consts.len() as u32 - 1;
@@ -477,6 +484,18 @@ impl Gen<'_> {
     fn pattern(&mut self, p: &HPat, slot: u32, no: &mut Vec<usize>) {
         match p {
             HPat::Wild => {}
+            HPat::Or(all) => {
+                let Some((last, rest)) = all.split_last() else { return };
+                let mut yes = vec![];
+                for p in rest {
+                    let mut next = vec![];
+                    self.pattern(p, slot, &mut next);
+                    yes.push(self.emit(Op::Jump(0)));
+                    next.into_iter().for_each(|j| self.patch(j));
+                }
+                self.pattern(last, slot, no);
+                yes.into_iter().for_each(|j| self.patch(j));
+            }
             HPat::Bind(id) => {
                 self.emit(Op::Load(slot));
                 self.emit(Op::Store(*id));
@@ -509,17 +528,21 @@ impl Gen<'_> {
         }
     }
 
-    fn matching(&mut self, s: &H, arms: &[(HPat, H)], value: bool) {
+    fn matching(&mut self, s: &H, arms: &[HArm], value: bool) {
         let slot = self.slot();
         self.expr(s);
         self.emit(Op::Store(slot));
         let d0 = self.depth;
         let mut ends = vec![];
-        for (i, (p, body)) in arms.iter().enumerate() {
+        for (i, HArm { pattern: p, guard, body }) in arms.iter().enumerate() {
             self.depth = d0;
             self.span = body.span;
             let mut no = vec![];
             self.pattern(p, slot, &mut no);
+            if let Some(g) = guard {
+                self.expr(g);
+                no.push(self.emit(Op::JumpIfFalse(0)));
+            }
             self.drop_slot(p, slot);
             if value {
                 self.expr(body);
@@ -694,14 +717,18 @@ impl Gen<'_> {
             HK::Const(i) => _ = self.emit(Op::Global(*i)),
             HK::FnRef(f) => _ = self.emit(Op::Closure(*f)),
             HK::Lambda(l) => _ = self.emit(Op::Closure(self.lambda_base + l)),
-            HK::Call(f, args) => {
+            HK::Call(_, args) | HK::CallTrait(_, args) => {
                 let places = self.args(args);
                 self.span = h.span;
                 let any_mut = places.iter().any(|p| p.is_some());
-                match self.natives[*f as usize] {
-                    Some(id) => self.emit(Op::Native(id, args.len() as u8, any_mut)),
-                    None => self.emit(Op::Call(*f)),
-                };
+                self.emit(match h.kind {
+                    HK::CallTrait(d, _) => Op::CallTrait(d, args.len() as u8),
+                    HK::Call(f, _) => match self.natives[f as usize] {
+                        Some(id) => Op::Native(id, args.len() as u8, any_mut),
+                        None => Op::Call(f),
+                    },
+                    _ => unreachable!("matched above"),
+                });
                 // Results: the value, then the changed `mut` arguments in order.
                 let back: Vec<_> = places.into_iter().flatten().collect();
                 self.depth = d0 + 1 + back.len() as u32;

@@ -1,0 +1,37 @@
+// For games and samples. Never for passwords or tokens: use std.crypto for those.
+
+native fn bits() -> Int
+/// Makes the numbers that follow the same on every run, for tests.
+pub native fn seed(number: Int)
+
+/// A whole number from `low` up to and including `high`.
+pub fn int(low: Int, high: Int) -> Int {
+    if high < low { panic("random.int: {high} is less than {low}") }
+    let size = high - low + 1
+    // Numbers above the last full round would make small results more likely.
+    let limit = 9223372036854775807 - 9223372036854775807 % size
+    var n = bits()
+    while n >= limit { n = bits() }
+    low + n % size
+}
+
+/// From 0.0 up to, but not including, 1.0.
+pub fn float() -> Float { bits().shift_right(10).to_float() / 9007199254740992.0 }
+
+/// `none` for an empty list.
+pub fn choice[T](items: List[T]) -> T? {
+    if items.is_empty() { none } else { some(items[int(0, items.len() - 1)]) }
+}
+
+pub fn shuffled[T](items: List[T]) -> List[T] {
+    var out = items
+    var i = out.len() - 1
+    while i > 0 {
+        let j = int(0, i)
+        let kept = out[i]
+        out[i] = out[j]
+        out[j] = kept
+        i -= 1
+    }
+    out
+}

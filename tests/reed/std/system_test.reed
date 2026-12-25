@@ -1,0 +1,158 @@
+import std.crypto
+import std.env
+import std.fs
+import std.http
+import std.json
+import std.path
+import std.random
+import std.server
+import std.sqlite
+import std.task
+import std.time
+
+test "tasks keep the order and copy their values" {
+    let base = [10, 20]
+    assert_eq(task.map([1, 2, 3], fn(n) { base[0] * n }), [10, 20, 30])
+    assert_eq(task.all([fn() { ["a": some(1.5)] }, fn() { [:] }]), [["a": some(1.5)], [:]])
+    // Tasks inside tasks run in order.
+    assert_eq(task.map([1, 2], fn(n) { task.map([n, n + 1], fn(m) { m * 2 }) }), [[2, 4], [4, 6]])
+    let none_at_all: List[fn() -> Int] = []
+    assert_eq(task.all(none_at_all), [])
+}
+
+test "dates" {
+    let t = time.parse("2024-02-29T23:59:58Z").expect("valid")
+    assert_eq(t.text(), "2024-02-29T23:59:58Z")
+    assert_eq([t.year(), t.month(), t.day(), t.hour(), t.minute(), t.second(), t.weekday()], [2024, 2, 29, 23, 59, 58, 4])
+    assert_eq(t.add_days(1).date_text(), "2024-03-01")
+    assert_eq(t.add_months(12).date_text(), "2025-02-28")
+    assert_eq(t.add_months(-1).date_text(), "2024-01-29")
+    assert_eq(time.from_ms(0).text(), "1970-01-01T00:00:00Z")
+    assert_eq(time.from_ms(-1).text(), "1969-12-31T23:59:59Z")
+    assert_eq(time.date(2026, 12, 25).expect("valid").to_ms(), 1798156800000)
+    assert_eq(time.parse("2026-01-01T05:00:00+05:00").expect("valid").text(), "2026-01-01T00:00:00Z")
+    assert_eq(time.parse("2026-01-01T00:00:00.123").expect("valid").second(), 0)
+    assert_eq(time.date(2026, 3, 1).expect("ok").days_since(time.date(2026, 2, 1).expect("ok")), 28)
+    for bad in ["", "2026", "2026-13-01", "2026-02-29", "2026-1-01", "2026-01-01T24:00:00Z", "2026-01-01x", "+026-01-01", "2026-01-01T00:00:00+5:00"] {
+        assert(not time.parse(bad).is_ok())
+    }
+    // Every day of 800 years: forward and back.
+    var n = time.date(1600, 1, 1).expect("ok").to_ms()
+    var day = 1
+    var month = 1
+    var year = 1600
+    while year < 2400 {
+        let d = time.from_ms(n)
+        assert(d.year() == year and d.month() == month and d.day() == day)
+        assert(time.date(year, month, day).expect("ok").to_ms() == n)
+        n += 86400000
+        day += 1
+        if day > time.days_in_month(year, month) {
+            day = 1
+            month += 1
+        }
+        if month > 12 {
+            month = 1
+            year += 1
+        }
+    }
+}
+
+test "paths" {
+    assert_eq(path.join("a", "b.txt"), "a/b.txt")
+    assert_eq(path.join("a/", "b"), "a/b")
+    assert_eq([path.name("a/b.txt"), path.folder("a/b.txt"), path.extension("a.b/c"), path.stem("x/c.tar.gz")], ["b.txt", "a", "", "c.tar"])
+    assert_eq([path.name("C:\\x\\y.md"), path.folder("/a"), path.folder("a"), path.extension(".git")], ["y.md", "/", ".", ""])
+}
+
+test "random numbers" {
+    random.seed(7)
+    let a = [random.int(1, 6), random.int(1, 6), random.int(1, 6)]
+    random.seed(7)
+    assert_eq([random.int(1, 6), random.int(1, 6), random.int(1, 6)], a)
+    var seen: Set[Int] = Set.from([])
+    for _ in 0..1000 {
+        _ = seen.add(random.int(-1, 2))
+        let f = random.float()
+        assert(f >= 0.0 and f < 1.0)
+    }
+    assert_eq(seen.to_list(), [-1, 0, 1, 2])
+    assert_eq(random.shuffled([3, 1, 2]).sorted(), [1, 2, 3])
+    let empty: List[Int] = []
+    assert_eq(random.choice(empty), none)
+}
+
+test "passwords are stored as slow hashes" {
+    let stored = crypto.hash_password("correct horse").expect("hash")
+    assert(stored.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"))
+    assert(not stored.contains("horse"))
+    assert(stored != crypto.hash_password("correct horse").expect("hash"))
+    assert(crypto.verify_password("correct horse", stored))
+    assert(not crypto.verify_password("correct horsE", stored))
+    assert(not crypto.verify_password("x", "not a hash"))
+    assert(not crypto.hash_password("").is_ok())
+    assert_eq(crypto.random_token().len(), 64)
+    assert(crypto.random_token() != crypto.random_token())
+    assert_eq(crypto.sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    assert(crypto.same("a", "a") and not crypto.same("a", "b"))
+}
+
+test "a database keeps every kind of cell" {
+    let db = sqlite.open(":memory:").expect("open")
+    db.script("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, x REAL, note TEXT)")?
+    let r = db.execute("INSERT INTO t (name, x, note) VALUES (?, ?, ?)", [sqlite.text("Sana 'x'; DROP TABLE t"), sqlite.real(1.5), sqlite.Cell.Null])?
+    assert_eq([r.rows, r.id], [1, 1])
+    let row = db.first("SELECT * FROM t WHERE id = ?", [sqlite.int(1)])?.expect("a row")
+    assert_eq(row.text("name"), some("Sana 'x'; DROP TABLE t"))
+    assert_eq(row.real("x"), some(1.5))
+    assert_eq(row.text("note"), none)
+    assert(not db.execute("INSERT INTO t (name) VALUES (?)", [row.cell("name")]).is_ok())
+    assert(not db.execute("SELECT 1", []).is_ok())
+    assert(not db.query("SELEKT", []).is_ok())
+    assert(not db.query("SELECT ?", []).is_ok())
+    // Nothing of a failed transaction stays.
+    let failed: Result[Int] = db.transaction(fn() {
+        _ = db.execute("DELETE FROM t", [])?
+        fail("no")
+    })
+    assert(not failed.is_ok())
+    assert_eq(db.query("SELECT id FROM t", [])?.len(), 1)
+    // SQL cannot reach other files.
+    assert(not db.script("ATTACH DATABASE '/tmp/softreed-x.db' AS x").is_ok())
+    assert(not db.script("VACUUM INTO '/tmp/softreed-y.db'").is_ok())
+    let other = sqlite.open(":memory:").expect("open")
+    assert(not other.query("SELECT * FROM t", []).is_ok())
+}
+
+fn show(r: server.Request) -> server.Response { server.text("note {r.params["id"]} {r.query.get("q") ?? "-"}") }
+
+test "routes" {
+    let routes = [
+        server.get("/", fn(_) { server.html("<p>" + server.escape("<b>&'\"")) }),
+        server.get("/notes/:id", show),
+        server.get("/files/*", fn(r) { server.text(r.params["*"]) }),
+        server.delete("/notes/:id", fn(_) { server.empty(204) }),
+    ]
+    let ask = fn(method: Str, target: Str) { server.dispatch(routes, server.request(method, target, "")) }
+    assert_eq(ask("GET", "/").body(), "<p>&lt;b&gt;&amp;&#39;&quot;")
+    assert_eq(ask("GET", "/notes/7?q=a+b%26").body(), "note 7 a b&")
+    assert_eq(ask("GET", "/files/a/b").body(), "a/b")
+    assert_eq(ask("DELETE", "/notes/7").status, 204)
+    assert_eq(ask("GET", "/notes/").status, 404)
+    assert_eq(ask("GET", "/notes/7/8").status, 404)
+    assert_eq(ask("POST", "/notes/7").status, 405)
+    assert_eq(ask("POST", "/notes/7").header("Allow"), some("GET, DELETE"))
+    for bad in ["../x", "a/../../x", ".env", "a\\b", "C:/x", "", "/"] { assert_eq(server.file("public", bad).status, 404) }
+    var r = server.request("POST", "/", "\{\"a\": 1\}")
+    assert(not r.json().is_ok())
+    r.headers["content-type"] = "application/json; charset=utf-8"
+    assert_eq(r.json()?.get("a"), some(json.Json.Int(1)))
+    r.headers["cookie"] = "x=1; session=abc"
+    assert_eq(r.cookie("session"), some("abc"))
+    r.headers["authorization"] = "Bearer t0"
+    assert_eq(r.bearer(), some("t0"))
+    let c = server.text("").with_cookie("session", "abc", 60, true).header("set-cookie") ?? ""
+    assert(c.contains("HttpOnly") and c.contains("SameSite=Lax") and c.contains("Secure"))
+}
+
+test "addresses" { assert_eq(http.encode("a b&ü€😀"), "a%20b%26%C3%BC%E2%82%AC%F0%9F%98%80") }

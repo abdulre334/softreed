@@ -1,0 +1,88 @@
+// An SQLite database in one file. Needs --allow-read and --allow-write for that file.
+
+pub enum Cell {
+    Null
+    Int(Int)
+    Real(Float)
+    Text(Str)
+}
+
+pub fn int(n: Int) -> Cell { Cell.Int(n) }
+pub fn real(f: Float) -> Cell { Cell.Real(f) }
+pub fn text(s: Str) -> Cell { Cell.Text(s) }
+
+native fn connect(path: Str) -> Result[Str]
+native fn run(path: Str, sql: Str, values: List[Cell], empty: Cell, rows: Bool) -> Result[List[List[Cell]]]
+native fn script(path: Str, sql: Str) -> Result[()]
+
+pub struct Row {
+    names: List[Str]
+    cells: List[Cell]
+
+    /// Stops the program if there is no such column.
+    pub fn cell(self, column: Str) -> Cell {
+        match self.names.index_of(column) {
+            some(i) => self.cells[i]
+            none => panic("this row has no column \"{column}\"; it has {", ".join(self.names)}")
+        }
+    }
+    /// `none` for NULL and for values of another kind; the same for the next two.
+    pub fn int(self, column: Str) -> Int? {
+        match self.cell(column) { Cell.Int(n) => some(n), _ => none }
+    }
+    pub fn real(self, column: Str) -> Float? {
+        match self.cell(column) { Cell.Real(f) => some(f), Cell.Int(n) => some(n.to_float()), _ => none }
+    }
+    pub fn text(self, column: Str) -> Str? {
+        match self.cell(column) { Cell.Text(s) => some(s), _ => none }
+    }
+}
+
+pub struct Changed {
+    /// Number of rows that were changed.
+    pub rows: Int
+    /// Number of the row that was added last.
+    pub id: Int
+}
+
+pub struct Db {
+    path: Str
+
+    /// Changes data. Write `?` for each value and give the values in `values`; never build
+    /// SQL out of text from outside.
+    pub fn execute(self, sql: Str, values: List[Cell]) -> Result[Changed] {
+        let row = run(self.path, sql, values, Cell.Null, false)?[0]
+        match row[0] {
+            Cell.Int(n) => ok(Changed { rows: n, id: match row[1] { Cell.Int(i) => i, _ => 0 } })
+            _ => fail("no result")
+        }
+    }
+    /// Reads rows.
+    pub fn query(self, sql: Str, values: List[Cell]) -> Result[List[Row]] {
+        let all = run(self.path, sql, values, Cell.Null, true)?
+        let names = all[0].map(fn(c) { match c { Cell.Text(s) => s, _ => "" } })
+        ok(all.slice(1, all.len()).map(fn(cells) { Row { names: names, cells: cells } }))
+    }
+    /// The first row, if there is one.
+    pub fn first(self, sql: Str, values: List[Cell]) -> Result[Row?] { ok(self.query(sql, values)?.first()) }
+    /// Several statements without values, for example to create tables.
+    pub fn script(self, sql: Str) -> Result[()] { script(self.path, sql) }
+    /// Everything that `work` changes, or nothing if it returns an error.
+    pub fn transaction[T](self, work: fn() -> Result[T]) -> Result[T] {
+        self.script("BEGIN IMMEDIATE")?
+        match work() {
+            ok(value) => {
+                self.script("COMMIT")?
+                ok(value)
+            }
+            err(e) => {
+                _ = self.script("ROLLBACK")
+                err(e)
+            }
+        }
+    }
+}
+
+/// Opens or creates a database. `:memory:` is a new, empty one that is gone at the end;
+/// it cannot be shared with tasks or a server.
+pub fn open(path: Str) -> Result[Db] { ok(Db { path: connect(path)? }) }

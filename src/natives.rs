@@ -1,5 +1,7 @@
 //! Functions the library declares as `native fn`. Types are already checked, so a wrong
 //! argument type here is a bug in the language and reported as such.
+use crate::codegen::Code;
+use crate::diag::{Sources, Span};
 use crate::hir::TypeInfo;
 use crate::value::Value;
 use crate::vm::Stop;
@@ -7,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// What a running program may touch. Nothing by default.
 #[derive(Clone, Debug, Default)]
@@ -14,6 +17,60 @@ pub struct Perms {
     pub read: Access,
     pub write: Access,
     pub env: bool,
+    /// Listening for connections
+    pub serve: bool,
+    /// Hosts to connect to
+    pub net: Names,
+    /// Programs to start
+    pub run: Names,
+}
+
+#[derive(Clone, Debug, Default)]
+pub enum Names {
+    #[default]
+    None,
+    Only(Vec<String>),
+    All,
+}
+
+impl Names {
+    pub fn has(&self, any: &[&str]) -> bool {
+        match self {
+            Names::None => false,
+            Names::Only(v) => v.iter().any(|x| any.contains(&x.as_str())),
+            Names::All => true,
+        }
+    }
+    pub fn add(&mut self, name: Option<&str>) {
+        match (name, &mut *self) {
+            (None, _) => *self = Names::All,
+            (Some(_), Names::All) => {}
+            (Some(n), Names::Only(v)) => v.push(n.into()),
+            (Some(n), Names::None) => *self = Names::Only(vec![n.into()]),
+        }
+    }
+}
+
+/// A compiled program with its texts, shared by all threads.
+pub struct Program {
+    pub src: Sources,
+    pub code: Code,
+}
+
+impl Program {
+    pub fn new(src: Sources, code: Code) -> Arc<Program> {
+        Arc::new(Program { src, code })
+    }
+}
+
+/// The part of a host that another thread may start from.
+pub struct Settings {
+    perms: Perms,
+    args: Vec<String>,
+    sink: bool,
+    start: Option<std::time::Instant>,
+    fuel: u64,
+    program: Option<Arc<Program>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -48,9 +105,35 @@ pub struct Host {
     pub saved: BTreeSet<String>,
     /// Jumps and calls left before the program is stopped; practically endless by default.
     pub fuel: u64,
+    /// Lets tasks and the server run functions on other threads.
+    pub program: Option<Arc<Program>>,
+    /// This host already belongs to a task; tasks inside run one after the other.
+    pub in_task: bool,
+    /// The calls inside a task that panicked, innermost first.
+    pub deeper: Vec<(String, Span)>,
+    /// State of the random numbers; 0 means: not started.
+    pub random: u64,
+    #[cfg(feature = "native")]
+    pub dbs: Vec<(String, rusqlite::Connection)>,
 }
 
 impl Host {
+    pub fn child(&self) -> Settings {
+        Settings {
+            perms: self.perms.clone(),
+            args: self.args.clone(),
+            sink: self.sink,
+            start: self.start,
+            fuel: self.fuel,
+            program: self.program.clone(),
+        }
+    }
+    pub fn from_settings(s: Settings) -> Host {
+        let mut h = Host::new(s.perms, s.args, s.sink);
+        (h.start, h.fuel, h.program, h.in_task) = (s.start, s.fuel, s.program, true);
+        h.lines = Some(VecDeque::new());
+        h
+    }
     pub fn new(perms: Perms, args: Vec<String>, sink: bool) -> Host {
         use std::io::IsTerminal;
         let line_mode = sink && std::io::stdout().is_terminal();
@@ -69,6 +152,12 @@ impl Host {
             storage: BTreeMap::new(),
             saved: BTreeSet::new(),
             fuel: u64::MAX,
+            program: None,
+            in_task: false,
+            deeper: vec![],
+            random: 0,
+            #[cfg(feature = "native")]
+            dbs: vec![],
         }
     }
     pub fn flush(&mut self) -> std::io::Result<()> {
@@ -115,10 +204,10 @@ impl Host {
             }
         }
     }
-    fn read_path(&self, p: &str) -> Result<PathBuf, Stop> {
+    pub fn read_path(&self, p: &str) -> Result<PathBuf, Stop> {
         self.allow(&self.perms.read, "read", p)
     }
-    fn write_path(&self, p: &str) -> Result<PathBuf, Stop> {
+    pub fn write_path(&self, p: &str) -> Result<PathBuf, Stop> {
         self.allow(&self.perms.write, "write", p)
     }
 }
@@ -140,18 +229,19 @@ pub fn resolve(p: &Path) -> Option<PathBuf> {
     Some(resolve(parent)?.join(name))
 }
 
-type R = Result<Value, Stop>;
+pub type R = Result<Value, Stop>;
 pub type NativeFn = fn(&mut Host, &[TypeInfo], &mut [Value]) -> R;
 
-fn wrong() -> Stop {
+pub fn wrong() -> Stop {
     "internal error: wrong argument type (please report this as a bug in the language)".into()
 }
 
+#[macro_export]
 macro_rules! get {
     ($a:expr, $i:expr, $k:ident) => {
         match &$a[$i] {
-            Value::$k(v) => v,
-            _ => return Err(wrong()),
+            $crate::value::Value::$k(v) => v,
+            _ => return Err($crate::natives::wrong()),
         }
     };
 }
@@ -213,7 +303,8 @@ fn slice_bounds(from: i64, to: i64, len: usize) -> Result<(usize, usize), Stop> 
 }
 
 /// (name, function, number of parameters)
-pub const TABLE: &[(&str, NativeFn, u8)] = &[
+pub type Native = (&'static str, NativeFn, u8);
+pub static TABLE: &[Native] = &[
     ("print", |h, t, a| h.write_line(&a[0].show(t)).map(|()| Value::Unit), 1),
     (
         "eprint",
@@ -578,6 +669,49 @@ pub const TABLE: &[(&str, NativeFn, u8)] = &[
         },
         1,
     ),
+    ("std.fs.is_dir", |h, _, a| Ok(Value::Bool(h.read_path(get!(a, 0, Str))?.is_dir())), 1),
+    (
+        "std.fs.is_link",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            h.read_path(p)?;
+            Ok(Value::Bool(Path::new(p.as_str()).is_symlink()))
+        },
+        1,
+    ),
+    (
+        "std.fs.size",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            io(std::fs::metadata(h.read_path(p)?).map(|m| Value::Int(m.len() as i64)), "read", p)
+        },
+        1,
+    ),
+    (
+        "std.fs.rename",
+        |h, _, a| {
+            let (p, q) = (get!(a, 0, Str), get!(a, 1, Str));
+            h.read_path(p)?;
+            io(std::fs::rename(h.write_path(p)?, h.write_path(q)?).map(|()| Value::Unit), "rename", p)
+        },
+        2,
+    ),
+    (
+        "std.fs.copy",
+        |h, _, a| {
+            let (p, q) = (get!(a, 0, Str), get!(a, 1, Str));
+            io(std::fs::copy(h.read_path(p)?, h.write_path(q)?).map(|_| Value::Unit), "copy", p)
+        },
+        2,
+    ),
+    (
+        "std.fs.remove_dir",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            io(std::fs::remove_dir(h.write_path(p)?).map(|()| Value::Unit), "remove", p)
+        },
+        1,
+    ),
     // ---- std.env, std.time ----
     ("std.env.args", |h, _, _| Ok(strs(h.args.iter().map(|s| s.as_str()))), 0),
     (
@@ -605,6 +739,31 @@ pub const TABLE: &[(&str, NativeFn, u8)] = &[
         0,
     ),
     ("std.time.elapsed_ms", |h, _, _| Ok(Value::Float(h.start.map_or(h.clock_ms - h.begin_ms, |s| s.elapsed().as_secs_f64() * 1000.0))), 0),
+    ("std.task.parallel", |h, _, _| Ok(Value::Bool(h.program.is_some() && !h.in_task && !h.browser)), 0),
+    ("std.task.run_all", |h, _, a| crate::task::all(h, &a[0]), 1),
+    (
+        "std.random.bits",
+        |h, _, _| {
+            if h.random == 0 {
+                h.random = crate::system::seed();
+            }
+            // splitmix64: good enough for games and samples, not for secrets.
+            h.random = h.random.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = h.random;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            Ok(Value::Int(((z ^ (z >> 31)) >> 1) as i64))
+        },
+        0,
+    ),
+    (
+        "std.random.seed",
+        |h, _, a| {
+            h.random = (*get!(a, 0, Int) as u64).max(1);
+            Ok(Value::Unit)
+        },
+        1,
+    ),
     // ---- std.web ----
     (
         "std.web.run",
@@ -641,8 +800,17 @@ pub const TABLE: &[(&str, NativeFn, u8)] = &[
 const MAX_STORAGE: usize = 2 << 20;
 
 pub fn find(name: &str) -> Option<u16> {
-    TABLE.iter().position(|t| t.0 == name).map(|i| i as u16)
+    table().position(|t| t.0 == name).map(|i| i as u16)
 }
 pub fn arity(id: u16) -> u8 {
-    TABLE[id as usize].2
+    get(id).2
+}
+
+fn table() -> impl Iterator<Item = &'static Native> {
+    TABLE.iter().chain(crate::system::TABLE)
+}
+#[inline(always)]
+pub fn get(id: u16) -> &'static Native {
+    let i = id as usize;
+    TABLE.get(i).unwrap_or_else(|| &crate::system::TABLE[i - TABLE.len()])
 }

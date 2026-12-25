@@ -1,0 +1,20 @@
+// Starts other programs. Needs permission: --allow-run or --allow-run=PROGRAM.
+
+pub struct Output {
+    /// 0 usually means that all went well.
+    pub code: Int
+    pub text: Str
+    pub errors: Str
+    pub fn is_ok(self) -> Bool { self.code == 0 }
+}
+
+native fn start(program: Str, arguments: List[Str], input: Str) -> Result[List[Str]]
+
+/// Starts a program and waits until it ends. No shell is involved: each argument arrives
+/// exactly as written, so text from outside cannot add commands.
+pub fn run(program: Str, arguments: List[Str]) -> Result[Output] { run_with_input(program, arguments, "") }
+
+pub fn run_with_input(program: Str, arguments: List[Str], input: Str) -> Result[Output] {
+    let parts = start(program, arguments, input)?
+    ok(Output { code: parts[0].to_int() ?? -1, text: parts[1], errors: parts[2] })
+}

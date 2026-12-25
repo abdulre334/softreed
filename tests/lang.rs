@@ -1,7 +1,7 @@
 //! Whole-language tests: source text in, output or error message out.
 use softreed::diag::Sources;
 use softreed::driver::{compile, execute, Root, Unit};
-use softreed::natives::{Host, Perms};
+use softreed::natives::{Host, Perms, Program};
 
 struct Out {
     text: String,
@@ -21,7 +21,7 @@ fn go(text: &str) -> Result<Out, String> {
         match compile(&mut src, &unit) {
             Ok((code, _)) => {
                 let mut host = Host::new(Perms::default(), vec!["one".into(), "two".into()], false);
-                let (status, err) = execute(&src, &code, &mut host);
+                let (status, err) = execute(&Program::new(src, code), &mut host);
                 Ok(Out { text: String::from_utf8(host.out).unwrap(), status, err })
             }
             Err(d) => Err(d.iter().filter(|d| !d.warning).map(|d| src.render(d)).collect()),
@@ -385,7 +385,7 @@ fn generics_and_bounds() {
     rejects("print([1.5: 1])", "cannot be used as a Map key");
     rejects("struct S { f: Float }\nlet m: Map[S, Int] = [:]", "Map key");
     rejects("var x = [[1], [0]]\nx.sort()", "only Int, Float and Str have an order");
-    rejects("fn f[T: Big](a: T) { print(a) }", "unknown bound");
+    rejects("fn f[T: Big](a: T) { print(a) }", "unknown trait `Big`");
     rejects("let x = []", "cannot work out the type of `x`");
     rejects("let f = fn(x) { x }", "cannot work out the type of");
     prints("var x = []\nx.push(1)\nprint(x)", "[1]");
@@ -512,7 +512,7 @@ fn exit_codes() {
 
 #[test]
 fn modules_are_checked() {
-    rejects("import std.nope", "available: std.env");
+    rejects("import std.nope", "available: std.crypto");
     rejects("import fs", "only `std` modules");
     rejects("print(math.pi)", "unknown name `math`");
     rejects("import std.math\nprint(math.pie)", "did you mean `pi`?");
@@ -525,4 +525,97 @@ fn modules_are_checked() {
 fn traces_name_the_caller() {
     let o = go("fn inner(xs: List[Int]) -> Int { xs[3] }\nfn outer() -> Int { inner([1]) }\nprint(outer())").unwrap();
     assert!(o.err.contains("t.reed:1:34 in inner") && o.err.contains("t.reed:2:21 in outer") && o.err.contains("t.reed:3:7"), "{}", o.err);
+}
+
+#[test]
+fn traits() {
+    let shapes = "trait Shape {
+    fn area(self) -> Float
+    fn name(self) -> Str { \"shape\" }
+    fn show(self) -> Str { \"{self.name()} {self.area()}\" }
+}
+struct Circle { r: Float }
+impl Shape for Circle {
+    fn area(self) -> Float { 3.0 * self.r * self.r }
+    fn name(self) -> Str { \"circle\" }
+}
+impl Shape for Int { fn area(self) -> Float { self.to_float() } }
+impl[T: Shape] Shape for List[T] { fn area(self) -> Float { self.fold(0.0, fn(t, s) { t + s.area() }) } }
+fn show_all[T: Shape](xs: List[T]) { for x in xs { print(x.show()) } }
+";
+    prints(&format!("{shapes}show_all([Circle {{ r: 1.0 }}])\nshow_all([[1, 2], []])\nprint(5.name())"), "circle 3.0\nshape 3.0\nshape 0.0\nshape");
+    // `mut self`, more than one trait, and an extra type parameter on the function.
+    prints(
+        "trait Grow { fn grow(mut self, by: Int) }
+trait Pair { fn with[U](self, other: U) -> List[U] }
+impl Grow for Int { fn grow(mut self, by: Int) { self += by } }
+impl Pair for Int { fn with[U](self, other: U) -> List[U] { [other].concat([other]) } }
+fn go[T: Grow + Pair](x: T) -> T {
+    var y = x
+    y.grow(2)
+    print(y.with(true))
+    y
+}
+print(go(1))",
+        "[true, true]\n3",
+    );
+    prints("trait Same { fn same(self, other: Self) -> Bool }\nimpl Same for Str { fn same(self, other: Str) -> Bool { self.lower() == other.lower() } }\nfn f[T: Same](a: T, b: T) -> Bool { a.same(b) }\nprint(f(\"A\", \"a\"))", "true");
+    let no = |more: &str, want: &str| rejects(&format!("{shapes}{more}"), want);
+    no("show_all([\"a\"])", "Str does not implement `Shape`");
+    no("show_all([[\"a\"]])", "does not implement `Shape`");
+    no("fn f[T](x: T) -> Float { x.area() }", "values of type T have no");
+    no("impl Shape for Int { fn area(self) -> Float { 1.0 } }", "already implemented for Int");
+    no("impl Shape for Str { fn name(self) -> Str { self } }", "missing `area`");
+    no("impl Shape for Str { fn area(self) -> Int { 1 } }", "announces `fn area(self) -> Float`");
+    no("impl Shape for Str { fn area(self) -> Float { 1.0 }\nfn other(self) { } }", "has no function `other`");
+    no("impl Shape for List[Int] { fn area(self) -> Float { 1.0 } }", "must cover the whole type");
+    no("impl Nope for Int { }", "unknown trait `Nope`");
+    no("trait Bad { fn make() -> Int }", "must start with `self`");
+    no("trait Eq { }", "already in use");
+    no("trait Shape { }", "defined twice");
+    no("trait Two { fn area(self) -> Int }\nimpl Two for Int { fn area(self) -> Int { 1 } }\nprint(1.area())", "several traits");
+    no("fn f[T: Shape](x: T) { g(x) }\nfn g[T: Shape + Key](x: T) { }", "add the bound: `[T: Key]`");
+}
+
+#[test]
+fn patterns_with_alternatives_and_conditions() {
+    prints(
+        "fn kind(n: Int) -> Str {
+    match n {
+        0 => \"zero\"
+        1 | 2 => \"few\"
+        x if x < 0 => \"below {x}\"
+        x if x > 100 and x != 200 => \"many\"
+        _ => \"some\"
+    }
+}
+print([0, 2, -3, 101, 200].map(kind))
+print(match some(3) { some(1 | 3) => \"a\", some(_) | none => \"b\" })
+if let some(1 | 2) = some(2) { print(\"yes\") }",
+        "[\"zero\", \"few\", \"below -3\", \"many\", \"some\"]\na\nyes",
+    );
+    rejects("match 1 { x if x > 0 => {} }", "does not cover");
+    rejects("match true { true => {}, false if 1 > 2 => {} }", "does not cover `false`");
+    prints("match true { true | false => print(1) }", "1");
+    rejects("match some(1) { some(x) | none => {} }", "cannot give names");
+    rejects("match 1 { _ if 1 => {} }", "expected Bool");
+}
+
+#[test]
+fn several_mistakes_are_reported_at_once() {
+    let e = go("let a = = 1\nfn f() {\n    let b 2\n    let c = \n}\nlet d: = 3\nprint(1)").err().unwrap();
+    assert_eq!(e.matches("error:").count(), 4, "{e}");
+    rejects("let a = (1\nlet b = ]", "opened on line 1");
+}
+
+#[test]
+fn list_helpers() {
+    prints(
+        "let n = [3, 1, 3, 2]
+print([n.take(2), n.skip(3), n.skip(9), n.unique(), n.flat_map(fn(x) { [x, x] }).take(3)])
+print(n.chunks(3))
+print(n.count(fn(x) { x == 3 }))
+print(n.group_by(fn(x) { x % 2 == 0 }))",
+        "[[3, 1], [2], [], [3, 1, 2], [3, 3, 1]]\n[[3, 1, 3], [2]]\n2\n[false: [3, 1, 3], true: [2]]",
+    );
 }

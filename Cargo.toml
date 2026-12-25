@@ -1,6 +1,6 @@
 [package]
 name = "softreed"
-version = "0.2.0"
+version = "1.0.0-rc.1"
 edition = "2021"
 rust-version = "1.80"
 description = "SoftReed: a small, statically typed, memory-safe general-purpose language"
@@ -15,8 +15,19 @@ path = "src/main.rs"
 name = "softreed"
 path = "src/lib.rs"
 
-# No dependencies on purpose. See docs/adr/0009-zero-dependencies.md.
+[features]
+default = ["native"]
+# Everything that needs an operating system. The browser build leaves it out and has no
+# dependencies at all. Why these crates: docs/adr/0015-dependencies.md.
+native = ["dep:argon2", "dep:getrandom", "dep:rusqlite", "dep:serde_json", "dep:sha2", "dep:ureq"]
+
 [dependencies]
+argon2 = { version = "0.5", optional = true }
+getrandom = { version = "0.3", optional = true }
+rusqlite = { version = "0.37", features = ["bundled", "limits"], optional = true }
+serde_json = { version = "1", optional = true }
+sha2 = { version = "0.10", optional = true }
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"

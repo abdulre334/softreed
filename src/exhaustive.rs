@@ -14,6 +14,17 @@ pub fn missing(types: &[TypeDef], head: &dyn Fn(&Ty) -> Ty, rows: &[Vec<&HPat>],
     if *fuel == 0 {
         return Some(vec!["_".into(); tys.len()]);
     }
+    if rows.iter().any(|r| matches!(r[0], HPat::Or(_))) {
+        // One row for each alternative.
+        let mut all: Vec<Vec<&HPat>> = vec![];
+        for r in rows {
+            match r[0] {
+                HPat::Or(ps) => all.extend(ps.iter().map(|p| std::iter::once(p).chain(r[1..].iter().copied()).collect())),
+                _ => all.push(r.clone()),
+            }
+        }
+        return missing(types, head, &all, tys, fuel);
+    }
     let ty = head(first);
     let is_wild = |p: &HPat| matches!(p, HPat::Wild | HPat::Bind(_));
     let default = |fuel: &mut u32| {

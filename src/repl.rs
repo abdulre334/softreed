@@ -78,8 +78,8 @@ impl Session {
         let mut own = Sources::default();
         let ast = match parse(&mut own, "input", input) {
             Ok(a) => a,
-            Err(d) if d.msg.starts_with("this `") && d.msg.ends_with("is never closed") => return Reply::More,
-            Err(d) => return Reply::Error(own.render(&d)),
+            Err(d) if d[0].msg.starts_with("this `") && d[0].msg.ends_with("is never closed") => return Reply::More,
+            Err(d) => return Reply::Error(d.iter().map(|d| own.render(d)).collect()),
         };
         if ast.fns.iter().any(|f| f.name.name == "main") {
             return Reply::Error("error: `main` has no meaning here; just call your functions\n".into());

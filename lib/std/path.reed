@@ -1,0 +1,44 @@
+// Paths as text. `/` works on every system; on Windows `\` is understood too.
+
+fn cut(path: Str) -> Int? {
+    let chars = path.chars()
+    var i = chars.len() - 1
+    while i >= 0 {
+        if chars[i] == "/" or chars[i] == "\\" { return some(i) }
+        i -= 1
+    }
+    none
+}
+
+/// Joins two parts with one `/`.
+pub fn join(folder: Str, name: Str) -> Str {
+    if folder == "" or folder.ends_with("/") or folder.ends_with("\\") { folder + name } else { "{folder}/{name}" }
+}
+
+/// The last part: `name("a/b.txt")` is `b.txt`.
+pub fn name(path: Str) -> Str {
+    match cut(path) { some(i) => path.slice(i + 1, path.len()), none => path }
+}
+
+/// Everything before the last part, or `.`.
+pub fn folder(path: Str) -> Str {
+    match cut(path) { some(0) => "/", some(i) => path.slice(0, i), none => "." }
+}
+
+fn dot(file: Str) -> Int? {
+    let parts = file.split(".")
+    if parts.len() < 2 or parts[0] == "" and parts.len() == 2 { return none }
+    some(file.len() - parts[parts.len() - 1].len() - 1)
+}
+
+/// Without the dot, or "": `extension("a/b.txt")` is `txt`.
+pub fn extension(path: Str) -> Str {
+    let file = name(path)
+    match dot(file) { some(i) => file.slice(i + 1, file.len()), none => "" }
+}
+
+/// The name without its extension.
+pub fn stem(path: Str) -> Str {
+    let file = name(path)
+    match dot(file) { some(i) => file.slice(0, i), none => file }
+}

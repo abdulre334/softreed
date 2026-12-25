@@ -71,7 +71,7 @@ fn space(before: Option<&Item>, a: &Item, b: &Item) -> bool {
 
 pub fn format(src: &str) -> Result<String, Diag> {
     let (its, tokens) = items(src)?;
-    parser::parse(tokens.clone())?;
+    parser::parse(tokens.clone()).map_err(|mut d| d.remove(0))?;
     let mut out = String::with_capacity(src.len());
     // For each open bracket: the indentation of the line that opened it.
     let mut open: Vec<usize> = vec![];

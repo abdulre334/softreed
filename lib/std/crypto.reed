@@ -1,0 +1,12 @@
+// Secrets. Not available in a browser app: what a page checks, its visitor can change.
+
+/// A text to store instead of the password. It cannot be turned back (Argon2id, own salt).
+pub native fn hash_password(password: Str) -> Result[Str]
+/// Is this the password that `stored` was made from?
+pub native fn verify_password(password: Str, stored: Str) -> Bool
+/// 64 characters that nobody can guess, for sessions and links.
+pub native fn random_token() -> Str
+/// SHA-256 as 64 hex digits. For comparing data and for storing tokens; never for passwords.
+pub native fn sha256(text: Str) -> Str
+/// Compares two secrets without showing through its time where they differ.
+pub native fn same(a: Str, b: Str) -> Bool

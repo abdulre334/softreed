@@ -1,0 +1,225 @@
+// Answers HTTP requests. Needs permission: --allow-serve.
+// Speaks plain HTTP: put a reverse proxy with HTTPS in front before others use it.
+import std.json
+
+native fn listen(address: Str, port: Int, max_body: Int, answer: fn(List[Str]) -> List[Str]) -> Result[()]
+/// Turns `%20` and the like back into text; `none` if it is damaged.
+native fn percent_decode(text: Str) -> Str?
+
+pub struct Request {
+    pub method: Str
+    /// Already decoded, for example `/notes/7`.
+    pub path: Str
+    /// What the address holds after `?`.
+    pub query: Map[Str, Str]
+    /// Names are in lower case.
+    pub headers: Map[Str, Str]
+    pub body: Str
+    /// The other side. Behind a proxy this is the proxy.
+    pub address: Str
+    /// The parts of the path that the route names with `:`.
+    pub params: Map[Str, Str]
+
+    /// The body as JSON. Refuses other content types, so that a form on a foreign page
+    /// cannot pretend to be your app.
+    pub fn json(self) -> Result[json.Json] {
+        let kind = (self.headers.get("content-type") ?? "").split(";")[0].trim().lower()
+        if kind != "application/json" { return fail("the content type must be application/json") }
+        json.parse(self.body)
+    }
+    /// The fields of an HTML form.
+    pub fn form(self) -> Map[Str, Str] { read_form(self.body) }
+    pub fn cookie(self, name: Str) -> Str? {
+        for part in (self.headers.get("cookie") ?? "").split(";") {
+            let text = part.trim()
+            if text.starts_with(name + "=") { return some(text.slice(name.len() + 1, text.len())) }
+        }
+        none
+    }
+    /// The token of an `authorization: Bearer ...` header.
+    pub fn bearer(self) -> Str? {
+        let text = self.headers.get("authorization")?
+        if text.lower().starts_with("bearer ") { some(text.slice(7, text.len()).trim()) } else { none }
+    }
+}
+
+pub struct Response {
+    pub status: Int
+    headers: List[Str]
+    kind: Str
+    content: Str
+
+    pub fn with_status(self, status: Int) -> Response {
+        var r = self
+        r.status = status
+        r
+    }
+    pub fn with_header(self, name: Str, value: Str) -> Response {
+        var r = self
+        r.headers.push(name)
+        r.headers.push(value)
+        r
+    }
+    /// A cookie that scripts cannot read and that other sites cannot send along.
+    /// `secure: true` keeps it off plain HTTP; use it everywhere but on your own computer.
+    pub fn with_cookie(self, name: Str, value: Str, seconds: Int, secure: Bool) -> Response {
+        for c in value {
+            if " \",;\\".contains(c) or (c.code() ?? 0) < 33 or (c.code() ?? 0) > 126 { panic("this cookie value has a character that is not allowed") }
+        }
+        self.with_header("set-cookie", "{name}={value}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Lax" + (if secure { "; Secure" } else { "" }))
+    }
+    /// The text of the answer, for tests.
+    pub fn body(self) -> Str { self.content }
+    /// The first header with this name, for tests.
+    pub fn header(self, name: Str) -> Str? {
+        var i = 0
+        while i < self.headers.len() {
+            if self.headers[i].lower() == name.lower() { return some(self.headers[i + 1]) }
+            i += 2
+        }
+        none
+    }
+}
+
+fn respond(kind: Str, content: Str) -> Response {
+    Response { status: 200, headers: ["content-type", kind], kind: "text", content: content }
+}
+
+pub fn text(content: Str) -> Response { respond("text/plain; charset=utf-8", content) }
+/// Put text from outside through `escape` first.
+pub fn html(content: Str) -> Response { respond("text/html; charset=utf-8", content) }
+/// A JSON answer.
+pub fn reply(value: json.Json) -> Response { respond("application/json", value.encode()) }
+/// A status with a message as JSON: `\{"error":"..."\}`.
+pub fn problem(status: Int, message: Str) -> Response {
+    reply(json.Json.Object(["error": json.Json.Text(message)])).with_status(status)
+}
+pub fn empty(status: Int) -> Response { Response { status: status, headers: [], kind: "text", content: "" } }
+pub fn redirect(to: Str) -> Response { empty(303).with_header("location", to) }
+
+const kinds = [
+    "css": "text/css; charset=utf-8", "csv": "text/csv; charset=utf-8", "gif": "image/gif", "html": "text/html; charset=utf-8",
+    "ico": "image/x-icon", "jpg": "image/jpeg", "jpeg": "image/jpeg", "js": "text/javascript; charset=utf-8", "json": "application/json",
+    "pdf": "application/pdf", "png": "image/png", "svg": "image/svg+xml", "txt": "text/plain; charset=utf-8", "wasm": "application/wasm",
+    "webp": "image/webp", "woff2": "font/woff2",
+]
+
+/// A file below `folder`, of any kind. Needs --allow-read. `path` may come from outside:
+/// names that lead out of the folder, and names that start with a dot, are not found.
+pub fn file(folder: Str, path: Str) -> Response {
+    let parts = path.split("/").filter(fn(p) { p != "" })
+    if parts.is_empty() or parts.any(fn(p) { p.starts_with(".") or p.contains("\\") or p.contains(":") }) { return problem(404, "not found") }
+    let name = parts[parts.len() - 1]
+    let kind = if name.contains(".") { kinds.get(name.split(".").last() ?? "") } else { none }
+    Response {
+        status: 200, headers: ["content-type", kind ?? "application/octet-stream"], kind: "file", content: "{folder}/" + "/".join(parts)
+    }
+}
+
+/// Makes text safe inside HTML.
+pub fn escape(text: Str) -> Str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+}
+
+fn read_form(text: Str) -> Map[Str, Str] {
+    var out: Map[Str, Str] = [:]
+    for pair in text.split("&") {
+        if pair == "" { continue }
+        let at = pair.find("=") ?? pair.len()
+        let name = percent_decode(pair.slice(0, at).replace("+", " "))
+        let value = percent_decode(pair.slice((at + 1).min(pair.len()), pair.len()).replace("+", " "))
+        if let some(n) = name { out[n] = value ?? "" }
+    }
+    out
+}
+
+pub struct Route {
+    method: Str
+    pattern: Str
+    handler: fn(Request) -> Response
+}
+
+/// `path` may name parts with `:`, as in `/notes/:id`; a last part `*` takes the rest.
+pub fn route(method: Str, path: Str, handler: fn(Request) -> Response) -> Route {
+    Route { method: method, pattern: path, handler: handler }
+}
+pub fn get(path: Str, handler: fn(Request) -> Response) -> Route { route("GET", path, handler) }
+pub fn post(path: Str, handler: fn(Request) -> Response) -> Route { route("POST", path, handler) }
+pub fn put(path: Str, handler: fn(Request) -> Response) -> Route { route("PUT", path, handler) }
+pub fn delete(path: Str, handler: fn(Request) -> Response) -> Route { route("DELETE", path, handler) }
+
+fn matches(pattern: Str, path: Str) -> Map[Str, Str]? {
+    let want = pattern.split("/")
+    let have = path.split("/")
+    var out: Map[Str, Str] = [:]
+    for i in 0..want.len() {
+        if want[i] == "*" and i == want.len() - 1 and i <= have.len() {
+            out["*"] = "/".join(have.slice(i, have.len()))
+            return some(out)
+        }
+        let part = have.get(i)?
+        if want[i].starts_with(":") {
+            if part == "" { return none }
+            out[want[i].slice(1, want[i].len())] = part
+        } else if want[i] != part {
+            return none
+        }
+    }
+    if want.len() == have.len() { some(out) } else { none }
+}
+
+/// Finds the first route that fits and calls it: 404 without one, 405 if only the method differs.
+/// `HEAD` uses the route for `GET`. Call this from tests; no network is involved.
+pub fn dispatch(routes: List[Route], request: Request) -> Response {
+    let method = if request.method == "HEAD" { "GET" } else { request.method }
+    var allowed: List[Str] = []
+    for r in routes {
+        if let some(params) = matches(r.pattern, request.path) {
+            if r.method == method {
+                var q = request
+                q.params = params
+                return (r.handler)(q)
+            }
+            allowed.push(r.method)
+        }
+    }
+    if allowed.is_empty() { return problem(404, "not found") }
+    problem(405, "method not allowed").with_header("allow", ", ".join(allowed))
+}
+
+/// A request for tests: `server.request("GET", "/notes?page=2", "")`.
+pub fn request(method: Str, target: Str, body: Str) -> Request {
+    let at = target.find("?") ?? target.len()
+    let query = read_form(target.slice((at + 1).min(target.len()), target.len()))
+    Request { method: method, path: target.slice(0, at), query: query, headers: [:], body: body, address: "127.0.0.1", params: [:] }
+}
+
+pub struct Options {
+    /// `127.0.0.1` can only be reached from this computer; `0.0.0.0` from the network.
+    pub address: Str
+    pub port: Int
+    /// Longer bodies are refused.
+    pub max_body: Int
+}
+
+/// Serves the routes on this computer until the program is stopped.
+pub fn serve(port: Int, routes: List[Route]) -> Result[()] {
+    serve_with(Options { address: "127.0.0.1", port: port, max_body: 1048576 }, fn(r) { dispatch(routes, r) })
+}
+
+/// `answer` runs on several threads, each with its own copy of all values: keep what
+/// requests share in a database. A panic answers 500 and is written to the error output.
+pub fn serve_with(options: Options, answer: fn(Request) -> Response) -> Result[()] {
+    listen(options.address, options.port, options.max_body, fn(p: List[Str]) {
+        var headers: Map[Str, Str] = [:]
+        var i = 5
+        while i < p.len() {
+            headers[p[i]] = p[i + 1]
+            i += 2
+        }
+        let r = answer(Request {
+            method: p[0], path: p[1], query: read_form(p[2]), headers: headers, body: p[3], address: p[4], params: [:]
+        })
+        ["{r.status}", r.kind, r.content].concat(r.headers)
+    })
+}

@@ -91,12 +91,19 @@ pub enum ExprKind {
     /// `a?`
     Try(Box<Expr>),
     If(Box<Cond>, Block, Option<Box<Expr>>),
-    Match(Box<Expr>, Vec<(Pattern, Expr)>),
+    Match(Box<Expr>, Vec<Arm>),
     Block(Block),
     Lambda(Rc<Lambda>),
     Return(Option<Box<Expr>>),
     Break,
     Continue,
+}
+
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pattern: Pattern,
+    pub guard: Option<Expr>,
+    pub body: Expr,
 }
 
 #[derive(Clone, Debug)]
@@ -109,6 +116,8 @@ pub struct Lambda {
 #[derive(Clone, Debug)]
 pub enum PatKind {
     Wild,
+    /// `a | b`
+    Or(Vec<Pattern>),
     Bind(String),
     Int(i64),
     Float(f64),
@@ -183,7 +192,7 @@ pub struct FnDecl {
     pub wheres: Vec<TypeParam>,
     pub params: Vec<Param>,
     pub ret: Option<TypeExpr>,
-    /// `None` for `native fn`.
+    /// `None` for `native fn` and for functions a trait only asks for.
     pub body: Option<Block>,
 }
 
@@ -206,6 +215,22 @@ pub struct TypeDecl {
 }
 
 #[derive(Clone, Debug)]
+pub struct TraitDecl {
+    pub name: Ident,
+    pub public: bool,
+    pub methods: Vec<Rc<FnDecl>>,
+}
+
+/// `impl Trait for Type { ... }`
+#[derive(Clone, Debug)]
+pub struct ImplDecl {
+    pub tparams: Vec<TypeParam>,
+    pub of: Ident,
+    pub target: TypeExpr,
+    pub methods: Vec<Rc<FnDecl>>,
+}
+
+#[derive(Clone, Debug)]
 pub struct ConstDecl {
     pub name: Ident,
     pub public: bool,
@@ -218,6 +243,8 @@ pub struct Module {
     pub imports: Vec<Vec<Ident>>,
     pub types: Vec<Rc<TypeDecl>>,
     pub fns: Vec<Rc<FnDecl>>,
+    pub traits: Vec<Rc<TraitDecl>>,
+    pub impls: Vec<Rc<ImplDecl>>,
     pub consts: Vec<Rc<ConstDecl>>,
     pub tests: Vec<(String, Block)>,
     /// Statements outside any function: a script.

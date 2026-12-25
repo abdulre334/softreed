@@ -2,24 +2,34 @@
 use crate::check::{check, LoadedModule};
 use crate::codegen::{generate, Code};
 use crate::diag::{Diag, Sources, Span};
-use crate::natives::{resolve, Access, Host, Perms};
+use crate::natives::{resolve, Access, Host, Perms, Program};
 use crate::vm::{Trap, Vm};
 use crate::{ast, lexer, parser, EXT};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const CORE: &str = include_str!("../lib/core.reed");
-const STD: &[(&str, &str)] = &[
+pub const STD: &[(&str, &str)] = &[
+    ("std.crypto", include_str!("../lib/std/crypto.reed")),
     ("std.env", include_str!("../lib/std/env.reed")),
     ("std.fs", include_str!("../lib/std/fs.reed")),
+    ("std.http", include_str!("../lib/std/http.reed")),
     ("std.json", include_str!("../lib/std/json.reed")),
+    ("std.log", include_str!("../lib/std/log.reed")),
     ("std.math", include_str!("../lib/std/math.reed")),
+    ("std.path", include_str!("../lib/std/path.reed")),
+    ("std.process", include_str!("../lib/std/process.reed")),
+    ("std.random", include_str!("../lib/std/random.reed")),
+    ("std.server", include_str!("../lib/std/server.reed")),
+    ("std.sqlite", include_str!("../lib/std/sqlite.reed")),
+    ("std.task", include_str!("../lib/std/task.reed")),
     ("std.time", include_str!("../lib/std/time.reed")),
     ("std.web", include_str!("../lib/std/web.reed")),
 ];
 
-pub fn parse(src: &mut Sources, name: &str, text: &str) -> Result<ast::Module, Diag> {
+pub fn parse(src: &mut Sources, name: &str, text: &str) -> Result<ast::Module, Vec<Diag>> {
     let file = src.add(name, text);
-    parser::parse(lexer::lex(text, file)?.tokens)
+    parser::parse(lexer::lex(text, file).map_err(|d| vec![d])?.tokens)
 }
 
 /// Reads `path` only if every part is spelled exactly like this on disk: Windows would
@@ -77,7 +87,7 @@ pub fn compile_with(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>, 
     for (name, mod_name, text, trusted) in [("core", "core", CORE, true), (unit.name, unit.module, unit.text, false)] {
         match parse(src, name, text) {
             Ok(ast) => mods.push(LoadedModule { name: mod_name.into(), ast, imports: vec![], trusted }),
-            Err(d) => return Err(vec![d]),
+            Err(d) => return Err(d),
         }
     }
     let mut at = 1;
@@ -95,7 +105,7 @@ pub fn compile_with(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>, 
                         mods.len() - 1
                     }
                     Err(d) => {
-                        diags.push(d);
+                        diags.extend(d);
                         continue;
                     }
                 },
@@ -110,7 +120,7 @@ pub fn compile_with(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>, 
     if !diags.is_empty() {
         return Err(diags);
     }
-    let c = check(&mods, 1, unit.repl);
+    let c = check(&mods, 1, unit.repl, false);
     match c.program {
         // Files are added in the same order as modules.
         Some(p) => {
@@ -121,18 +131,18 @@ pub fn compile_with(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>, 
     }
 }
 
-fn load(src: &mut Sources, full: &str, parts: &[&str], span: Span, root: Root) -> Result<LoadedModule, Diag> {
+fn load(src: &mut Sources, full: &str, parts: &[&str], span: Span, root: Root) -> Result<LoadedModule, Vec<Diag>> {
     let (name, text, trusted) = if parts[0] == "std" {
         match STD.iter().find(|s| s.0 == full) {
             Some(s) => (s.0.to_string(), s.1.to_string(), true),
             None => {
                 let known = STD.iter().map(|s| s.0).collect::<Vec<_>>().join(", ");
-                return Err(Diag::error(span, format!("there is no standard module `{full}`")).hint(format!("available: {known}")));
+                return Err(vec![Diag::error(span, format!("there is no standard module `{full}`")).hint(format!("available: {known}"))]);
             }
         }
     } else {
         let found = match root {
-            Root::None => return Err(Diag::error(span, "only `std` modules can be imported here")),
+            Root::None => return Err(vec![Diag::error(span, "only `std` modules can be imported here")]),
             Root::Dir(d) => read_module(d, parts),
             Root::Memory(m) => {
                 let file = format!("{}.{EXT}", parts.join("/"));
@@ -150,7 +160,7 @@ fn load(src: &mut Sources, full: &str, parts: &[&str], span: Span, root: Root) -
                 if STD.iter().any(|s| s.0 == std) {
                     d = d.hint(format!("did you mean `import {std}`?"));
                 }
-                return Err(d);
+                return Err(vec![d]);
             }
         }
     };
@@ -173,7 +183,9 @@ pub fn render_trap(src: &Sources, msg: &str, trace: &[(String, Span)]) -> String
 }
 
 /// Runs the entry of a program. Returns the exit code and what to print on the error output.
-pub fn execute(src: &Sources, code: &Code, host: &mut Host) -> (i32, String) {
+pub fn execute(program: &Arc<Program>, host: &mut Host) -> (i32, String) {
+    let Program { src, code } = &**program;
+    host.program = Some(program.clone());
     let Some(entry) = code.entry else { return (0, String::new()) };
     let mut vm = Vm::new(code, host);
     let r = vm.init().and_then(|()| vm.call(entry));
@@ -243,7 +255,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     Ok(m)
 }
 
-/// Adds one permission: `read`, `read=folder`, `write`, `write=folder` or `env`.
+/// Adds one permission, for example `read` or `read=folder`.
 /// Folders are relative to `base`.
 pub fn grant(perms: &mut Perms, what: &str, base: &Path) -> Result<(), String> {
     let (kind, folder) = match what.split_once('=') {
@@ -253,11 +265,23 @@ pub fn grant(perms: &mut Perms, what: &str, base: &Path) -> Result<(), String> {
     let slot = match kind {
         "read" => &mut perms.read,
         "write" => &mut perms.write,
-        "env" if folder.is_none() => {
-            perms.env = true;
+        "env" | "serve" if folder.is_none() => {
+            *(if kind == "env" { &mut perms.env } else { &mut perms.serve }) = true;
             return Ok(());
         }
-        _ => return Err(format!("unknown permission `{what}`; use read, write, env, read=FOLDER or write=FOLDER")),
+        "net" => {
+            perms.net.add(folder.map(str::to_lowercase).as_deref());
+            return Ok(());
+        }
+        "run" => {
+            perms.run.add(folder);
+            return Ok(());
+        }
+        _ => {
+            return Err(format!(
+                "unknown permission `{what}`; use read, read=FOLDER, write, write=FOLDER, env, net, net=HOST, serve, run or run=PROGRAM"
+            ))
+        }
     };
     match (folder, &mut *slot) {
         (None, _) => *slot = Access::All,

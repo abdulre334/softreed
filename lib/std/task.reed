@@ -1,0 +1,17 @@
+// Several things at the same time. A task gets a copy of everything it uses and gives back
+// its result; two tasks can never change the same value, so there are no locks to forget.
+
+native fn parallel() -> Bool
+native fn run_all[T](jobs: List[fn() -> T]) -> List[T]
+
+/// Calls every function, several at the same time, and waits for all of them.
+/// The results are in the order of `jobs`. If one stops with a panic, so does the caller.
+/// In a browser app, and inside another task, they run one after the other.
+pub fn all[T](jobs: List[fn() -> T]) -> List[T] {
+    if parallel() { run_all(jobs) } else { jobs.map(fn(job) { job() }) }
+}
+
+/// Like `items.map(change)`, but several at the same time.
+pub fn map[T, U](items: List[T], change: fn(T) -> U) -> List[U] {
+    all(items.map(fn(item) { fn() { change(item) } }))
+}

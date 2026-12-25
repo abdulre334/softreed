@@ -20,6 +20,10 @@ pub struct LoadedModule {
     pub trusted: bool,
 }
 
+fn local_names(cx: &FnCtx) -> Vec<String> {
+    cx.locals.iter().map(|l| if l.captured || l.span.is_some() { l.name.clone() } else { String::new() }).collect()
+}
+
 struct Local {
     name: String,
     ty: Ty,
@@ -50,6 +54,20 @@ struct Names {
     types: HashMap<String, TypeId>,
     fns: HashMap<String, FnId>,
     consts: HashMap<String, u32>,
+    traits: HashMap<String, u32>,
+}
+
+/// What an editor wants to know about a program.
+#[derive(Default)]
+pub struct Index {
+    /// (where a name is used, where it is defined, its declaration in words)
+    pub uses: Vec<(Span, Span, String)>,
+    /// (expression, its type in words, the type's number)
+    pub exprs: Vec<(Span, String, Option<TypeId>)>,
+    /// For each type: (field or method, declaration in words)
+    pub members: Vec<Vec<(String, String)>>,
+    /// For each module: its public functions, constants and types
+    pub modules: Vec<(String, Vec<(String, String)>)>,
 }
 
 /// What the surrounding code does with a value.
@@ -78,9 +96,19 @@ struct Checker<'a> {
     wheres: Vec<(u32, Bound)>,
     m: u32,
     repl: bool,
+    traits: Vec<TraitDef>,
+    impls: Vec<ImplDef>,
+    /// For each trait function used through a type parameter: (trait, name)
+    dispatch: Vec<(u32, String)>,
+    /// What `Self` means here.
+    self_ty: Option<Ty>,
+    /// `Some` when an editor asks.
+    index: Option<Index>,
+    seen: Vec<(Span, Ty)>,
 }
 
 pub struct Checked {
+    pub index: Option<Index>,
     pub program: Option<Program>,
     pub diags: Vec<Diag>,
 }
@@ -120,7 +148,7 @@ fn suggest<'x>(name: &str, options: impl Iterator<Item = &'x str>) -> Option<Str
         .map(|(_, o)| format!("did you mean `{o}`?"))
 }
 
-pub fn check(mods: &[LoadedModule], entry: u32, repl: bool) -> Checked {
+pub fn check(mods: &[LoadedModule], entry: u32, repl: bool, index: bool) -> Checked {
     let mut c = Checker {
         mods,
         names: mods.iter().map(|_| Names::default()).collect(),
@@ -137,15 +165,22 @@ pub fn check(mods: &[LoadedModule], entry: u32, repl: bool) -> Checked {
         wheres: vec![],
         m: 0,
         repl,
+        traits: vec![],
+        impls: vec![],
+        dispatch: vec![],
+        self_ty: None,
+        index: index.then(Index::default),
+        seen: vec![],
     };
     let program = c.program(entry);
+    let index = c.finish_index();
     let failed = c.diags.iter().any(|d| !d.warning);
     let mut diags = c.diags;
     if failed {
         diags.retain(|d| !d.warning); // Mistakes first; warnings can wait.
     }
     diags.sort_by_key(|d| (d.span.file, d.span.start));
-    Checked { program: if failed { None } else { Some(program) }, diags }
+    Checked { index, program: if failed { None } else { Some(program) }, diags }
 }
 
 impl Checker<'_> {
@@ -238,6 +273,21 @@ impl Checker<'_> {
             }
         }
         debug_assert!(ids::CORE_NAMES.iter().zip(&self.types).all(|(n, t)| **n == t.name));
+        for (mi, m) in self.mods.iter().enumerate() {
+            for d in &m.ast.traits {
+                let n = &d.name;
+                if ["Eq", "Ord", "Key", "Self"].contains(&n.name.as_str()) || self.names[mi].types.contains_key(&n.name) || self.names[0].types.contains_key(&n.name) {
+                    self.report(Diag::error(n.span, format!("the name `{}` is already in use", n.name)));
+                }
+                let id = self.traits.len() as u32;
+                if self.names[mi].traits.insert(n.name.clone(), id).is_some() {
+                    self.report(Diag::error(n.span, format!("trait `{}` is defined twice", n.name)));
+                }
+                let self_param = self.tparams.len() as u32;
+                self.tparams.push(TParam { name: "Self".into(), bounds: vec![Bound::Trait(id)] });
+                self.traits.push(TraitDef { name: n.name.clone(), module: mi as u32, public: d.public, self_param, methods: vec![] });
+            }
+        }
         let mut scopes = vec![];
         for (id, mi, d) in &decls {
             self.m = *mi;
@@ -279,6 +329,7 @@ impl Checker<'_> {
                 }
             }
         }
+        self.trait_signatures();
         for (mi, m) in self.mods.iter().enumerate() {
             self.m = mi as u32;
             for f in &m.ast.fns {
@@ -293,6 +344,7 @@ impl Checker<'_> {
                 self.consts.push(ConstInfo { module: mi as u32, decl: d.clone(), ty: None });
             }
         }
+        self.impl_signatures();
         // 3. Bodies.
         let mut consts = vec![];
         for i in 0..self.consts.len() {
@@ -344,7 +396,7 @@ impl Checker<'_> {
                 );
             }
             let body = H { kind: HK::Call(main, vec![]), span };
-            Some(HFn { name: "main".into(), core: true, nparams: 0, mut_params: vec![], captures: vec![], nlocals: 0, body })
+            Some(HFn { name: "main".into(), core: true, nparams: 0, mut_params: vec![], captures: vec![], nlocals: 0, names: vec![], body })
         } else if em.ast.script.is_empty() && !self.repl {
             None
         } else {
@@ -361,7 +413,14 @@ impl Checker<'_> {
                 variants: t.variants.iter().flatten().map(|v| v.0.clone()).collect(),
             })
             .collect();
-        Program { fns, lambdas: std::mem::take(&mut self.lambdas), consts, types, entry: entry_fn, tests }
+        let dispatch = std::mem::take(&mut self.dispatch)
+            .iter()
+            .map(|(t, name)| {
+                let default = self.traits[*t as usize].methods.iter().find(|m| m.0 == *name).map_or(0, |m| m.1);
+                self.impls.iter().filter(|i| i.of == *t).map(|i| (i.target, i.methods.get(name).copied().unwrap_or(default))).collect()
+            })
+            .collect();
+        Program { fns, lambdas: std::mem::take(&mut self.lambdas), consts, types, dispatch, entry: entry_fn, tests }
     }
 
     fn new_name(&mut self, mi: usize, n: &Ident) {
@@ -394,12 +453,168 @@ impl Checker<'_> {
         for b in bs {
             match Bound::parse(&b.name) {
                 Some(b) => out.push(b),
-                None => {
-                    self.report(Diag::error(b.span, format!("unknown bound `{}`", b.name)).hint("the bounds are `Eq`, `Ord` and `Key`"))
-                }
+                None => out.extend(self.find_trait(b).map(Bound::Trait)),
             }
         }
         out
+    }
+
+    fn find_trait(&mut self, n: &Ident) -> Option<u32> {
+        let (m, name) = match n.name.split_once('.') {
+            None => (self.m, n.name.as_str()),
+            Some((alias, t)) => match self.module_alias(alias) {
+                Some(m) => (m, t),
+                None => {
+                    self.unknown_module(&Ident { name: alias.into(), span: n.span });
+                    return None;
+                }
+            },
+        };
+        let found = self.names[m as usize].traits.get(name).or_else(|| self.names[0].traits.get(name)).copied();
+        match found {
+            Some(t) if self.traits[t as usize].public || self.traits[t as usize].module == self.m => Some(t),
+            Some(_) => {
+                self.report(Diag::error(n.span, format!("trait `{}` is private to its module", n.name)).hint("mark it `pub` there"));
+                None
+            }
+            None => {
+                self.report(
+                    Diag::error(n.span, format!("unknown trait `{}`", n.name))
+                        .hint("built in are `Eq`, `Ord` and `Key`; define your own with `trait Name { ... }`"),
+                );
+                None
+            }
+        }
+    }
+
+    fn trait_signatures(&mut self) {
+        let mods = self.mods;
+        let mut t = 0;
+        for (mi, m) in mods.iter().enumerate() {
+            self.m = mi as u32;
+            for d in &m.ast.traits {
+                let me = self.traits[t].self_param;
+                for f in &d.methods {
+                    self.scope = vec![("Self".into(), me)];
+                    self.self_ty = Some(Ty::Param(me));
+                    let id = self.signature(f, mi as u32, None);
+                    self.self_ty = None;
+                    if !self.fns[id as usize].has_self {
+                        self.report(Diag::error(f.name.span, "a function of a trait must start with `self` or `mut self`"));
+                    }
+                    self.fns[id as usize].full = format!("{}.{}", d.name.name, f.name.name);
+                    self.fns[id as usize].impl_self = Some(Ty::Param(me));
+                    self.fns[id as usize].tparams.insert(0, me);
+                    if self.traits[t].methods.iter().any(|x| x.0 == f.name.name) {
+                        self.report(Diag::error(f.name.span, format!("`{}` is defined twice", f.name.name)));
+                    }
+                    self.traits[t].methods.push((f.name.name.clone(), id));
+                }
+                t += 1;
+            }
+        }
+    }
+
+    fn impl_signatures(&mut self) {
+        let mods = self.mods;
+        for (mi, m) in mods.iter().enumerate() {
+            self.m = mi as u32;
+            for d in &m.ast.impls {
+                self.scope.clear();
+                let params = self.declare_tparams(&d.tparams);
+                let Some(of) = self.find_trait(&d.of) else { continue };
+                let target = self.ty(&d.target);
+                let at = d.target.span();
+                let Ty::Named(id, args) = &target else {
+                    if target != Ty::Error {
+                        self.report(Diag::error(at, "a trait can only be given to a struct, an enum or a built-in type"));
+                    }
+                    continue;
+                };
+                // Each parameter exactly once, so that one impl covers the whole type.
+                let mut order = vec![];
+                for a in args {
+                    match a {
+                        Ty::Param(p) if params.contains(p) && !order.contains(p) => order.push(*p),
+                        _ => {}
+                    }
+                }
+                if order.len() != args.len() || order.len() != params.len() {
+                    self.report(Diag::error(at, "an impl must cover the whole type").hint("write it like `impl[T] Trait for List[T]`"));
+                    continue;
+                }
+                let (tm, ty_m) = (self.traits[of as usize].module, self.types[*id as usize].module);
+                if tm != mi as u32 && ty_m != mi as u32 {
+                    self.report(Diag::error(d.of.span, "an impl belongs in the module of the trait or of the type"));
+                }
+                if self.impls.iter().any(|i| i.of == of && i.target == *id) {
+                    let (a, b) = (self.traits[of as usize].name.clone(), self.types[*id as usize].name.clone());
+                    self.report(Diag::error(d.of.span, format!("`{a}` is already implemented for {b}")));
+                    continue;
+                }
+                let scope = self.scope.clone();
+                let mut methods = HashMap::new();
+                for f in &d.methods {
+                    self.scope = scope.clone();
+                    self.self_ty = Some(target.clone());
+                    let fid = self.signature(f, mi as u32, None);
+                    self.self_ty = None;
+                    let own = std::mem::take(&mut self.fns[fid as usize].tparams);
+                    self.fns[fid as usize].full = format!("{}.{}", self.types[*id as usize].name, f.name.name);
+                    self.fns[fid as usize].impl_self = Some(target.clone());
+                    self.matches_trait(of, fid, &own, &target, f);
+                    self.fns[fid as usize].tparams = params.iter().copied().chain(own).collect();
+                    if methods.insert(f.name.name.clone(), fid).is_some() {
+                        self.report(Diag::error(f.name.span, format!("method `{}` is defined twice", f.name.name)));
+                    }
+                }
+                let missing: Vec<String> = self.traits[of as usize]
+                    .methods
+                    .iter()
+                    .filter(|(n, f)| !methods.contains_key(n) && self.fns[*f as usize].decl.body.is_none())
+                    .map(|(n, _)| format!("`{n}`"))
+                    .collect();
+                if !missing.is_empty() {
+                    let (a, b) = (self.traits[of as usize].name.clone(), self.show(&target));
+                    self.report(Diag::error(at, format!("{b} is missing {} of `{a}`", missing.join(", "))));
+                }
+                self.impls.push(ImplDef { of, target: *id, params: order, methods });
+            }
+        }
+    }
+
+    /// An impl function must look exactly as the trait announces it.
+    fn matches_trait(&mut self, of: u32, fid: FnId, own: &[u32], target: &Ty, f: &ast::FnDecl) {
+        let t = &self.traits[of as usize];
+        let (tn, sp) = (t.name.clone(), t.self_param);
+        let Some(want) = t.methods.iter().find(|m| m.0 == f.name.name).map(|m| m.1) else {
+            self.report(Diag::error(f.name.span, format!("trait `{tn}` has no function `{}`", f.name.name)));
+            return;
+        };
+        let (w, g) = (&self.fns[want as usize], &self.fns[fid as usize]);
+        let mut map = vec![(sp, target.clone())];
+        map.extend(w.tparams[1..].iter().copied().zip(own.iter().map(|p| Ty::Param(*p))));
+        let same = w.tparams.len() - 1 == own.len()
+            && w.params.len() == g.params.len()
+            && w.params.iter().zip(&g.params).all(|(a, b)| a.2 == b.2 && a.1.subst(&map) == b.1)
+            && w.ret.subst(&map) == g.ret
+            && w.wheres.is_empty()
+            && g.wheres.is_empty()
+            && w.tparams[1..].iter().zip(own).all(|(a, b)| self.tparams[*a as usize].bounds == self.tparams[*b as usize].bounds);
+        if !same {
+            let ps: Vec<String> = w
+                .params
+                .iter()
+                .map(|p| {
+                    let m = if p.2 { "mut " } else { "" };
+                    if p.0 == "self" { format!("{m}self") } else { format!("{m}{}: {}", p.0, self.show(&p.1.subst(&map))) }
+                })
+                .collect();
+            let r = w.ret.subst(&map);
+            let ret = if r == Ty::Unit { String::new() } else { format!(" -> {}", self.show(&r)) };
+            let hint = format!("trait `{tn}` announces `fn {}({}){ret}`", w.name, ps.join(", "));
+            self.report(Diag::error(f.name.span, format!("`{}` does not match its trait", f.name.name)).hint(hint));
+        }
     }
 
     fn signature(&mut self, f: &Rc<ast::FnDecl>, module: u32, owner: Option<TypeId>) -> FnId {
@@ -425,6 +640,10 @@ impl Checker<'_> {
                     self.report(Diag::error(p.name.span, "`self` must be the first parameter"));
                     Ty::Error
                 }
+                (None, None) if i == 0 && self.self_ty.is_some() => {
+                    has_self = true;
+                    self.self_ty.clone().unwrap_or(Ty::Error)
+                }
                 (None, None) => {
                     self.report(Diag::error(p.name.span, "`self` is only allowed in functions inside a struct or enum"));
                     Ty::Error
@@ -438,7 +657,7 @@ impl Checker<'_> {
         if f.params.len() > 100 {
             self.report(Diag::error(f.name.span, "a function can have at most 100 parameters"));
         }
-        if f.body.is_none() && !self.mods[module as usize].trusted {
+        if f.body.is_none() && self.self_ty.is_none() && !self.mods[module as usize].trusted {
             self.report(Diag::error(f.name.span, "`native fn` is reserved for the standard library"));
         }
         let ret = f.ret.as_ref().map_or(Ty::Unit, |t| self.ty(t));
@@ -459,6 +678,7 @@ impl Checker<'_> {
             ret,
             decl: f.clone(),
             scope: self.scope.clone(),
+            impl_self: None,
         });
         self.fns.len() as u32 - 1
     }
@@ -509,7 +729,8 @@ impl Checker<'_> {
     }
 
     fn unknown_module(&mut self, m: &Ident) {
-        let std = ["env", "fs", "json", "math", "time", "web"].contains(&m.name.as_str());
+        let full = format!("std.{}", m.name);
+        let std = crate::driver::STD.iter().any(|s| s.0 == full);
         let mut d = Diag::error(m.span, format!("unknown module `{}`", m.name));
         if std {
             d = d.hint(format!("add `import std.{}` at the top", m.name));
@@ -529,6 +750,9 @@ impl Checker<'_> {
                             self.report(Diag::error(n.span, format!("type parameter `{}` takes no arguments", n.name)));
                         }
                         return Ty::Param(p);
+                    }
+                    if let ("Self", Some(t)) = (n.name.as_str(), &self.self_ty) {
+                        return t.clone();
                     }
                     if n.name == "Never" && self.mods[self.m as usize].trusted {
                         return Ty::Never;
@@ -554,15 +778,73 @@ impl Checker<'_> {
         }
     }
 
+    // ---- for editors ----
+
+    fn use_of(&mut self, at: Span, def: Span, words: String) {
+        if let Some(i) = &mut self.index {
+            i.uses.push((at, def, words));
+        }
+    }
+
+    fn fn_words(&self, f: FnId) -> String {
+        let s = &self.fns[f as usize];
+        let ps: Vec<String> = s
+            .params
+            .iter()
+            .map(|p| {
+                let m = if p.2 { "mut " } else { "" };
+                if p.0 == "self" { format!("{m}self") } else { format!("{m}{}: {}", p.0, self.show(&p.1)) }
+            })
+            .collect();
+        let ret = if s.ret == Ty::Unit { String::new() } else { format!(" -> {}", self.show(&s.ret)) };
+        format!("fn {}({}){ret}", s.full, ps.join(", "))
+    }
+
+    fn finish_index(&mut self) -> Option<Index> {
+        let mut out = self.index.take()?;
+        for (span, t) in std::mem::take(&mut self.seen) {
+            let t = self.infer.full(&t);
+            out.exprs.push((span, self.show(&t), t.id()));
+        }
+        for (id, t) in self.types.iter().enumerate() {
+            let mut m: Vec<(String, String)> = t.fields.iter().map(|f| (f.name.clone(), format!("{}: {}", f.name, self.show(&f.ty)))).collect();
+            m.extend(t.methods.iter().map(|(n, f)| (n.clone(), self.fn_words(*f))));
+            m.extend(t.variants.iter().flatten().map(|v| (v.0.clone(), format!("{}.{}", t.name, v.0))));
+            for i in self.impls.iter().filter(|i| i.target == id as u32) {
+                m.extend(self.traits[i.of as usize].methods.iter().map(|(n, f)| (n.clone(), self.fn_words(*f))));
+            }
+            m.sort();
+            out.members.push(m);
+        }
+        for (mi, m) in self.mods.iter().enumerate() {
+            let names = &self.names[mi];
+            let fns = names.fns.iter().filter(|f| mi == 1 || self.fns[*f.1 as usize].public);
+            let mut v: Vec<(String, String)> = fns.map(|(n, f)| (n.clone(), self.fn_words(*f))).collect();
+            let consts = names.consts.iter().filter(|c| mi == 1 || self.consts[*c.1 as usize].decl.public);
+            v.extend(consts.map(|(n, _)| (n.clone(), format!("const {n}"))));
+            let types = names.types.iter().filter(|t| mi == 1 || self.types[*t.1 as usize].public);
+            v.extend(types.map(|(n, _)| (n.clone(), format!("type {n}"))));
+            v.sort();
+            out.modules.push((m.name.clone(), v));
+        }
+        Some(out)
+    }
+
     // ---- bounds ----
 
     fn satisfies(&self, t: &Ty, b: Bound, seen: &mut Vec<TypeId>) -> bool {
         match self.infer.head(t) {
             Ty::Error | Ty::Never | Ty::Var(_) => true,
-            Ty::Unit => b != Bound::Ord,
+            Ty::Unit => matches!(b, Bound::Eq | Bound::Key),
             Ty::Fn(..) => false,
             Ty::Param(p) => {
                 self.tparams[p as usize].bounds.iter().any(|x| x.implies(b)) || self.wheres.iter().any(|(q, x)| *q == p && x.implies(b))
+            }
+            Ty::Named(i, a) if matches!(b, Bound::Trait(_)) => {
+                let Bound::Trait(t) = b else { return false };
+                self.impls.iter().find(|d| d.of == t && d.target == i).is_some_and(|d| {
+                    d.params.iter().zip(&a).all(|(p, t)| self.tparams[*p as usize].bounds.iter().all(|b| self.satisfies(t, *b, seen)))
+                })
             }
             Ty::Named(ids::INT | ids::STR, _) => true,
             Ty::Named(ids::BOOL, _) => b != Bound::Ord,
@@ -597,7 +879,18 @@ impl Checker<'_> {
                 }
                 Some(b) if !self.satisfies(&p.ty, b, &mut vec![]) => {
                     let t = self.show(&p.ty);
+                    if let Bound::Trait(tr) = b {
+                        let n = self.traits[tr as usize].name.clone();
+                        let hint = match self.infer.head(&p.ty) {
+                            Ty::Param(_) => format!("add the bound: `[{t}: {n}]`"),
+                            Ty::Named(..) => format!("write `impl {n} for {t} {{ ... }}`"),
+                            _ => "only structs, enums and built-in types can have traits".into(),
+                        };
+                        self.report(Diag::error(p.span, format!("{t} does not implement `{n}`")).hint(hint));
+                        continue;
+                    }
                     let (what, why) = match b {
+                        Bound::Trait(_) => ("", ""),
                         Bound::Eq => ("compared with `==`", "functions cannot be compared"),
                         Bound::Ord => ("ordered", "only Int, Float and Str have an order"),
                         Bound::Key => ("used as a Map key or Set item", "Float and functions cannot be keys, alone or inside another type"),
@@ -668,6 +961,7 @@ impl Checker<'_> {
             mut_params: vec![],
             captures: vec![],
             nlocals: 0,
+            names: vec![],
             body: h,
         }
     }
@@ -679,6 +973,10 @@ impl Checker<'_> {
         let trusted = self.mods[s.module as usize].trusted;
         let full = s.full.clone();
         let Some(body) = &decl.body else {
+            if s.impl_self.is_some() {
+                self.settle();
+                return HFnKind::Abstract;
+            }
             let name = if s.module == 0 || s.owner.is_some() { full } else { format!("{}.{full}", self.mods[s.module as usize].name) };
             self.settle();
             return HFnKind::Native(name);
@@ -686,6 +984,7 @@ impl Checker<'_> {
         self.scope = s.scope.clone();
         self.wheres = s.wheres.clone();
         let (params, ret) = (s.params.clone(), s.ret.clone());
+        self.self_ty = s.impl_self.clone();
         self.open(ret.clone(), false);
         for ((name, ty, mutable), p) in params.iter().zip(&decl.params) {
             self.declare(&Ident { name: name.clone(), span: p.name.span }, ty.clone(), *mutable);
@@ -693,6 +992,7 @@ impl Checker<'_> {
         }
         let body = self.body(body, &ret);
         self.settle();
+        self.self_ty = None;
         let cx = self.close();
         HFnKind::Reed(HFn {
             name: full,
@@ -701,6 +1001,7 @@ impl Checker<'_> {
             mut_params: params.iter().enumerate().filter(|(_, p)| p.2).map(|(i, _)| i as u32).collect(),
             captures: vec![],
             nlocals: cx.locals.len() as u32,
+            names: local_names(&cx),
             body,
         })
     }
@@ -739,7 +1040,7 @@ impl Checker<'_> {
         let cx = self.close();
         let done = H { kind: HK::Make(ids::RESULT, 0, vec![unit(b.span)]), span: b.span };
         let body = H { kind: HK::Block(vec![h, done]), span: b.span };
-        HFn { name, core: false, nparams: 0, mut_params: vec![], captures: vec![], nlocals: cx.locals.len() as u32, body }
+        HFn { name, core: false, nparams: 0, mut_params: vec![], captures: vec![], nlocals: cx.locals.len() as u32, names: local_names(&cx), body }
     }
 
     fn pop_scope(&mut self) {
@@ -972,6 +1273,14 @@ impl Checker<'_> {
         };
         match &p.kind {
             PatKind::Wild => HPat::Wild,
+            PatKind::Or(all) => {
+                let before = self.cx().locals.len();
+                let out = all.iter().map(|p| self.pattern(p, ty)).collect();
+                if self.cx().locals.len() > before {
+                    self.report(Diag::error(p.span, "a pattern with `|` cannot give names to values").hint("use `_`, or write separate cases"));
+                }
+                HPat::Or(out)
+            }
             PatKind::Bind(n) => HPat::Bind(self.declare(&Ident { name: n.clone(), span: p.span }, ty.clone(), false)),
             PatKind::Int(n) => lit(self, Ty::INT, Lit::Int(*n)),
             PatKind::Float(f) => lit(self, Ty::FLOAT, Lit::Float(*f)),
@@ -1025,6 +1334,14 @@ impl Checker<'_> {
     }
 
     fn expr(&mut self, e: &Expr, want: Want) -> Typed {
+        let r = self.expr_inner(e, want);
+        if self.index.is_some() {
+            self.seen.push((e.span, r.1.clone()));
+        }
+        r
+    }
+
+    fn expr_inner(&mut self, e: &Expr, want: Want) -> Typed {
         let (h, t) = match (&e.kind, want) {
             (ExprKind::If(c, a, b), _) => return self.if_expr(c, a, b.as_deref(), want, e.span),
             (ExprKind::Match(s, arms), _) => return self.match_expr(s, arms, want, e.span),
@@ -1042,7 +1359,7 @@ impl Checker<'_> {
                         .hint("add `?` to pass the error on, handle it with `match`, or write `_ = ...` to ignore it on purpose"),
                 );
             }
-            _ if !matches!(h.kind, HK::Call(..) | HK::CallValue(..) | HK::Try(_)) => {
+            _ if !matches!(h.kind, HK::Call(..) | HK::CallTrait(..) | HK::CallValue(..) | HK::Try(_)) => {
                 self.report(Diag::error(e.span, "this value is never used").hint("store it with `let`, or remove it"));
             }
             _ => {}
@@ -1083,17 +1400,18 @@ impl Checker<'_> {
         (H { kind: HK::If(Box::new(c), Box::new(ah), bh), span }, ty)
     }
 
-    fn match_expr(&mut self, s: &Expr, arms: &[(Pattern, Expr)], want: Want, span: Span) -> Typed {
+    fn match_expr(&mut self, s: &Expr, arms: &[ast::Arm], want: Want, span: Span) -> Typed {
         let (sh, st) = self.expr(s, Want::Any);
-        let mut out: Vec<(HPat, H)> = vec![];
+        let mut out: Vec<HArm> = vec![];
         let mut ty = Ty::Never;
-        for (p, body) in arms {
+        for arm in arms {
             self.cx().scopes.push(vec![]);
-            let hp = self.pattern(p, &st);
-            let (h, t) = self.expr(body, want);
+            let pattern = self.pattern(&arm.pattern, &st);
+            let guard = arm.guard.as_ref().map(|g| self.coerce(g, &Ty::BOOL));
+            let (body, t) = self.expr(&arm.body, want);
             self.pop_scope();
-            ty = self.join(ty, t, body.span);
-            out.push((hp, h));
+            ty = self.join(ty, t, arm.body.span);
+            out.push(HArm { pattern, guard, body });
         }
         let st = self.infer.full(&st);
         if st == Ty::Error
@@ -1106,11 +1424,14 @@ impl Checker<'_> {
         {
             let head = |t: &Ty| self.infer.head(t);
             let gap = |rows: &[Vec<&HPat>]| exhaustive::missing(&self.types, &head, rows, std::slice::from_ref(&st), &mut 20_000);
-            for ((hp, _), (p, _)) in out.iter().zip(arms) {
+            for (h, arm) in out.iter().zip(arms) {
                 if !rows.is_empty() && gap(&rows).is_none() {
-                    warns.push(Diag::warn(p.span, "this case can never be reached"));
+                    warns.push(Diag::warn(arm.pattern.span, "this case can never be reached"));
                 }
-                rows.push(vec![hp]);
+                // A case with a condition may not apply, so it covers nothing for sure.
+                if h.guard.is_none() {
+                    rows.push(vec![&h.pattern]);
+                }
             }
             if let Some(w) = gap(&rows) {
                 let what = w.join("");
@@ -1264,6 +1585,12 @@ impl Checker<'_> {
     fn name(&mut self, n: &str, span: Span) -> Typed {
         if let Some(id) = self.lookup(n) {
             let ty = self.cx().locals[id as usize].ty.clone();
+            if self.index.is_some() {
+                let place = |l: &Local| l.span.filter(|_| l.name == n);
+                let def = self.ctx.iter().rev().find_map(|c| c.scopes.iter().rev().flatten().rev().find_map(|i| place(&c.locals[*i as usize])));
+                let words = format!("{n}: {}", self.show(&ty));
+                self.use_of(span, def.unwrap_or(span), words);
+            }
             return (H { kind: HK::Local(id), span }, ty);
         }
         for m in [self.m, 0] {
@@ -1319,7 +1646,14 @@ impl Checker<'_> {
 
     fn const_ref(&mut self, c: u32, span: Span) -> Typed {
         match self.consts[c as usize].ty.clone() {
-            Some(t) => (H { kind: HK::Const(c), span }, t),
+            Some(t) => {
+                if self.index.is_some() {
+                    let d = self.consts[c as usize].decl.name.clone();
+                    let words = format!("const {}: {}", d.name, self.show(&t));
+                    self.use_of(span, d.span, words);
+                }
+                (H { kind: HK::Const(c), span }, t)
+            }
             None => self.fail(Diag::error(span, "this constant is used before it is defined")),
         }
     }
@@ -1329,6 +1663,10 @@ impl Checker<'_> {
         if s.params.iter().any(|p| p.2) {
             let n = s.name.clone();
             return self.fail(Diag::error(span, format!("`{n}` has a `mut` parameter, so it can only be called directly")));
+        }
+        if self.index.is_some() {
+            let words = self.fn_words(f);
+            self.use_of(span, self.fns[f as usize].decl.name.span, words);
         }
         let (map, params, ret) = self.instantiate(f, None, span);
         let params = params.into_iter().map(|p| p.subst(&map)).collect();
@@ -1340,7 +1678,7 @@ impl Checker<'_> {
         let s = &self.fns[f as usize];
         let mut ps = s.owner.map_or(vec![], |o| self.types[o as usize].params.clone());
         let given: Vec<Ty> = match recv {
-            Some(Ty::Named(_, a)) => a.clone(),
+            Some(Ty::Named(_, a)) if s.owner.is_some() => a.clone(),
             _ => vec![],
         };
         ps.extend(&s.tparams);
@@ -1509,7 +1847,7 @@ impl Checker<'_> {
         let body = H { kind: HK::Make(id, tag, vals), span };
         let name =
             format!("{}.{}", self.types[id as usize].name, self.types[id as usize].variants.as_ref().map_or("", |v| &v[tag as usize].0));
-        self.lambdas.push(HFn { name, core: true, nparams: n, mut_params: vec![], captures: vec![], nlocals: n, body });
+        self.lambdas.push(HFn { name, core: true, nparams: n, mut_params: vec![], captures: vec![], nlocals: n, names: vec![], body });
         let l = self.lambdas.len() as u32 - 1;
         (H { kind: HK::Lambda(l), span }, Ty::Fn(params, Box::new(Ty::Named(id, tys))))
     }
@@ -1603,6 +1941,11 @@ impl Checker<'_> {
                 } else {
                     let recv = self.expr(b, Want::Any);
                     let head = self.infer.head(&recv.1);
+                    if let Ty::Param(p) = head {
+                        if let Some((t, fid)) = self.bound_method(p, &f.name) {
+                            return self.call_trait(t, fid, (recv.0, head), args, f, span);
+                        }
+                    }
                     let Ty::Named(id, _) = head else {
                         return if head == Ty::Error { bad(span) } else { self.no_members(&head, b.span) };
                     };
@@ -1619,6 +1962,21 @@ impl Checker<'_> {
                         return self.call_fn(fid, Some((recv.0, head)), args, f.span, span);
                     }
                     if !d.fields.iter().any(|x| x.name == f.name) {
+                        let found: Vec<FnId> = (self.impls.iter().filter(|i| i.target == id))
+                            .filter_map(|i| {
+                                let default = self.traits[i.of as usize].methods.iter().find(|m| m.0 == f.name)?;
+                                Some(i.methods.get(&f.name).copied().unwrap_or(default.1))
+                            })
+                            .collect();
+                        match found.as_slice() {
+                            [] => {}
+                            [fid] => return self.call_fn(*fid, Some((recv.0, head)), args, f.span, span),
+                            _ => {
+                                return self.fail(
+                                    Diag::error(f.span, format!("several traits of this type have a function `{}`", f.name)).hint("rename one of them"),
+                                )
+                            }
+                        }
                         let tn = self.show(&head);
                         let mut e = Diag::error(f.span, format!("{tn} has no method `{}`", f.name));
                         let known = d.methods.keys().map(|s| s.as_str());
@@ -1652,7 +2010,33 @@ impl Checker<'_> {
         (H { kind: HK::CallValue(Box::new(fh), hs), span }, ret)
     }
 
+    /// Finds a trait function through the bounds of a type parameter.
+    fn bound_method(&self, p: u32, name: &str) -> Option<(u32, FnId)> {
+        let bounds = self.tparams[p as usize].bounds.iter().chain(self.wheres.iter().filter(|w| w.0 == p).map(|w| &w.1));
+        bounds.into_iter().find_map(|b| match b {
+            Bound::Trait(t) => self.traits[*t as usize].methods.iter().find(|m| m.0 == name).map(|m| (*t, m.1)),
+            _ => None,
+        })
+    }
+
+    fn call_trait(&mut self, t: u32, fid: FnId, recv: (H, Ty), args: &[ast::Arg], f: &Ident, span: Span) -> Typed {
+        let key = (t, f.name.clone());
+        let d = self.dispatch.iter().position(|x| *x == key).unwrap_or_else(|| {
+            self.dispatch.push(key);
+            self.dispatch.len() - 1
+        });
+        let (h, ty) = self.call_fn(fid, Some(recv), args, f.span, span);
+        match h.kind {
+            HK::Call(_, args) => (H { kind: HK::CallTrait(d as u32, args), span }, ty),
+            _ => (h, ty),
+        }
+    }
+
     fn call_fn(&mut self, f: FnId, recv: Option<(H, Ty)>, args: &[ast::Arg], at: Span, span: Span) -> Typed {
+        if self.index.is_some() {
+            let words = self.fn_words(f);
+            self.use_of(at, self.fns[f as usize].decl.name.span, words);
+        }
         let (map, params, ret) = self.instantiate(f, recv.as_ref().map(|r| &r.1), at);
         let skip = usize::from(recv.is_some());
         let s = &self.fns[f as usize];
@@ -1663,7 +2047,11 @@ impl Checker<'_> {
             return self.fail(Diag::error(span, msg).hint(format!("it is declared as `{}({sig})`", s.name)));
         }
         let mut out: Vec<(bool, H)> = vec![];
-        if let Some((h, _)) = recv {
+        if let Some((h, t)) = recv {
+            // Functions of an impl find their type parameters through `self`.
+            if self.fns[f as usize].owner.is_none() {
+                self.infer.unify(&params[0].subst(&map), &t);
+            }
             if muts[0] {
                 let what = format!("call `{}` on", self.fns[f as usize].name);
                 self.require_place(&h, &what);
@@ -1871,8 +2259,9 @@ impl Checker<'_> {
             core: self.mods[self.m as usize].trusted,
             nparams: tys.len() as u32,
             mut_params: vec![],
-            captures: cx.captures,
             nlocals: cx.locals.len() as u32,
+            names: local_names(&cx),
+            captures: cx.captures,
             body,
         });
         (H { kind: HK::Lambda(id), span }, Ty::Fn(tys, Box::new(ret)))

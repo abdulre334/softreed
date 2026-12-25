@@ -41,7 +41,7 @@ pub const KEYWORDS: &[&str] = &[
 // Longest first.
 const PUNCT: &[&str] = &[
     "...", "->", "=>", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "??", "..", "(", ")", "[", "]", "{", "}", ",", ":", ".", "?",
-    "+", "-", "*", "/", "%", "<", ">", "=",
+    "+", "-", "*", "/", "%", "<", ">", "=", "|",
 ];
 
 /// After one of these a line break never ends the statement.
@@ -159,6 +159,9 @@ impl Lexer<'_> {
                     None if c.is_ascii_uppercase() => Tok::Type(w.into()),
                     None => Tok::Ident(w.into()),
                 }
+            } else if self.starts("||") {
+                self.pos += 2;
+                return Err(Diag::error(self.span(start), "unexpected `||`").hint("use `or` for logic"));
             } else if let Some(p) = PUNCT.iter().find(|p| self.starts(p)) {
                 self.pos += p.len();
                 let sp = self.span(start);
@@ -184,7 +187,7 @@ impl Lexer<'_> {
                             Some((b, _)) if b == want => {}
                             Some((b, s)) => {
                                 return Err(Diag::error(sp, format!("this `{p}` does not match the open `{b}`"))
-                                    .hint(format!("the `{b}` was opened at byte {}", s.start)))
+                                    .hint(format!("the `{b}` was opened on line {}", self.src[..s.start as usize].matches('\n').count() + 1)))
                             }
                             None => return Err(Diag::error(sp, format!("this `{p}` has no matching `{want}`"))),
                         }
@@ -198,7 +201,6 @@ impl Lexer<'_> {
                 return Err(match c {
                     ';' => d.hint("statements end at the end of the line; no `;` is needed"),
                     '&' => d.hint("use `and` for logic, or `a.bit_and(b)` for bits"),
-                    '|' => d.hint("use `or` for logic, or `a.bit_or(b)` for bits"),
                     '!' => d.hint("use `not`"),
                     '\'' => d.hint("text uses double quotes: \"like this\""),
                     '#' => d.hint("comments start with `//`"),

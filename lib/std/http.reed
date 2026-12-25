@@ -1,0 +1,83 @@
+// Asks other servers over HTTP and HTTPS. Needs permission: --allow-net or --allow-net=HOST.
+// Certificates are checked against those of the system.
+import std.json
+
+native fn exchange(method: Str, url: Str, headers: List[Str], body: Str, timeout_ms: Int, redirects: Int) -> Result[List[Str]]
+
+pub struct Response {
+    pub status: Int
+    /// Names are in lower case.
+    pub headers: Map[Str, Str]
+    pub body: Str
+
+    /// Is the status 200 to 299?
+    pub fn is_ok(self) -> Bool { self.status >= 200 and self.status < 300 }
+    pub fn json(self) -> Result[json.Json] { json.parse(self.body) }
+}
+
+pub struct Request {
+    pub method: Str
+    pub url: Str
+    pub headers: Map[Str, Str]
+    pub body: Str
+    /// The whole exchange must be done in this time.
+    pub timeout_ms: Int
+    /// Follow at most this many redirects.
+    pub redirects: Int
+
+    /// An error means that no answer came. An answer like 404 is a `Response`.
+    pub fn send(self) -> Result[Response] {
+        var pairs: List[Str] = []
+        for name, value in self.headers {
+            pairs.push(name)
+            pairs.push(value)
+        }
+        let parts = exchange(self.method, self.url, pairs, self.body, self.timeout_ms, self.redirects)?
+        var headers: Map[Str, Str] = [:]
+        var i = 2
+        while i < parts.len() {
+            headers[parts[i]] = match headers.get(parts[i]) { some(old) => "{old}, {parts[i + 1]}", none => parts[i + 1] }
+            i += 2
+        }
+        ok(Response { status: parts[0].to_int() ?? 0, headers: headers, body: parts[1] })
+    }
+}
+
+/// A request to change before sending: `var r = http.request("PUT", url)`.
+pub fn request(method: Str, url: Str) -> Request {
+    Request { method: method, url: url, headers: [:], body: "", timeout_ms: 30000, redirects: 5 }
+}
+
+pub fn get(url: Str) -> Result[Response] { request("GET", url).send() }
+
+pub fn post_json(url: Str, value: json.Json) -> Result[Response] {
+    var r = request("POST", url)
+    r.headers["content-type"] = "application/json"
+    r.body = value.encode()
+    r.send()
+}
+
+/// Makes text safe inside an address: `"a b&c"` becomes `a%20b%26c`.
+pub fn encode(text: Str) -> Str {
+    var out = ""
+    for c in text {
+        let code = c.code() ?? 0
+        if "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~".contains(c) {
+            out += c
+        } else if code < 0x80 {
+            out += byte(code)
+        } else if code < 0x800 {
+            out += byte(0xC0 + code / 64) + byte(0x80 + code % 64)
+        } else if code < 0x10000 {
+            out += byte(0xE0 + code / 4096) + byte(0x80 + code / 64 % 64) + byte(0x80 + code % 64)
+        } else {
+            out += byte(0xF0 + code / 262144) + byte(0x80 + code / 4096 % 64) + byte(0x80 + code / 64 % 64) + byte(0x80 + code % 64)
+        }
+    }
+    out
+}
+
+fn byte(n: Int) -> Str {
+    let digits = "0123456789ABCDEF"
+    "%" + digits.slice(n / 16, n / 16 + 1) + digits.slice(n % 16, n % 16 + 1)
+}

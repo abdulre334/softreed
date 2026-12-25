@@ -1,0 +1,268 @@
+//! Server, client, processes, tasks and permissions, through the real `reed` command.
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+
+const REED: &str = env!("CARGO_BIN_EXE_reed");
+
+fn folder(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("softreed-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn reed(dir: &Path, text: &str, args: &[&str]) -> (i32, String, String) {
+    std::fs::write(dir.join("t.reed"), text).unwrap();
+    let o = Command::new(REED).arg("run").args(args).arg("t.reed").current_dir(dir).output().unwrap();
+    let s = |b: Vec<u8>| String::from_utf8(b).unwrap().replace("\r\n", "\n");
+    (o.status.code().unwrap(), s(o.stdout), s(o.stderr))
+}
+
+struct Server(Child, String);
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.0.kill().ok();
+        self.0.wait().ok();
+    }
+}
+
+impl Server {
+    fn start(dir: &Path, text: &str, args: &[&str]) -> Server {
+        std::fs::write(dir.join("s.reed"), text).unwrap();
+        let mut c = Command::new(REED);
+        c.arg("run").args(args).arg("s.reed").current_dir(dir).stderr(Stdio::piped()).stdin(Stdio::null());
+        let mut child = c.spawn().unwrap();
+        let mut err = BufReader::new(child.stderr.take().unwrap());
+        let mut line = String::new();
+        err.read_line(&mut line).unwrap();
+        let Some(rest) = line.strip_prefix("listening on http://") else { panic!("{line}") };
+        let at = rest.split(' ').next().unwrap().to_string();
+        std::thread::spawn(move || std::io::copy(&mut err, &mut std::io::sink()));
+        Server(child, at)
+    }
+    fn raw(&self, text: &str) -> String {
+        let mut s = TcpStream::connect(&self.1).unwrap();
+        s.write_all(text.as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    }
+    fn get(&self, target: &str) -> String {
+        self.raw(&format!("GET {target} HTTP/1.1\r\nHost: x\r\n\r\n"))
+    }
+}
+
+const APP: &str = r#"
+import std.server
+import std.sqlite
+
+fn db() -> Result[sqlite.Db] { sqlite.open("data/app.db") }
+
+fn add(r: server.Request) -> server.Response {
+    match db() {
+        ok(d) => {
+            let done = d.execute("UPDATE n SET x = x + ?", [sqlite.int(1)])
+            if done.is_ok() { server.text("added") } else { server.problem(500, "busy") }
+        }
+        err(e) => server.problem(500, e.message)
+    }
+}
+
+fn total(r: server.Request) -> server.Response {
+    let d = db().expect("open")
+    let row = d.first("SELECT x FROM n", []).expect("read").expect("a row")
+    server.text("{row.int("x") ?? 0}")
+}
+
+fn broken(r: server.Request) -> server.Response {
+    let d = db().expect("open")
+    _ = d.transaction(fn() {
+        _ = d.execute("UPDATE n SET x = 1000", [])?
+        panic("secret detail")
+        ok(1)
+    })
+    server.text("")
+}
+
+fn endless(r: server.Request) -> server.Response {
+    while true { }
+    server.text("")
+}
+
+let d = db()?
+d.script("CREATE TABLE n (x INTEGER); INSERT INTO n VALUES (0)")?
+server.serve(0, [
+    server.get("/", fn(r) { server.text("hi {r.address}") }),
+    server.post("/add", add),
+    server.get("/total", total),
+    server.get("/broken", broken),
+    server.get("/bad-header", fn(r) { server.text("").with_header("x", r.query["v"]) }),
+    server.get("/files/*", fn(r) { server.file("public", r.params["*"]) }),
+    server.get("/endless", endless),
+    server.post("/echo", fn(r) { server.text(r.body) }),
+])?
+"#;
+
+#[test]
+fn a_server_answers_and_survives() {
+    let dir = folder("server");
+    std::fs::create_dir(dir.join("data")).unwrap();
+    std::fs::create_dir(dir.join("public")).unwrap();
+    std::fs::write(dir.join("public/a.png"), [0u8, 255, 1]).unwrap();
+    std::fs::write(dir.join("secret.txt"), "secret").unwrap();
+    let s = Server::start(&dir, APP, &["--allow-serve", "--allow-read=data", "--allow-read=public", "--allow-write=data"]);
+    let r = s.get("/");
+    assert!(r.starts_with("HTTP/1.1 200 OK\r\n") && r.ends_with("\r\n\r\nhi 127.0.0.1"), "{r}");
+    assert!(r.contains("x-content-type-options: nosniff"));
+    let head = s.raw("HEAD / HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert!(head.contains("content-length: 12") && head.ends_with("\r\n\r\n"), "{head}");
+    // Many at once, on several threads, lose no update.
+    std::thread::scope(|t| {
+        for _ in 0..8 {
+            t.spawn(|| {
+                for _ in 0..10 {
+                    let r = s.raw("POST /add HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n");
+                    assert!(r.ends_with("added"), "{r}");
+                }
+            });
+        }
+    });
+    assert!(s.get("/total").ends_with("\r\n\r\n80"));
+    // A panic is a 500 without details, and its transaction is undone.
+    let r = s.get("/broken");
+    assert!(r.starts_with("HTTP/1.1 500") && !r.contains("secret"), "{r}");
+    assert!(s.get("/total").ends_with("\r\n\r\n80"));
+    assert!(s.get("/bad-header?v=a%0d%0aset-cookie:%20x=1").starts_with("HTTP/1.1 500"));
+    // Endless work is stopped; others are answered meanwhile.
+    std::thread::scope(|t| {
+        let slow = t.spawn(|| s.get("/endless"));
+        assert!(s.get("/").contains("hi"));
+        assert!(slow.join().unwrap().starts_with("HTTP/1.1 500"));
+    });
+    // Files: bytes as they are, nothing outside.
+    let mut c = TcpStream::connect(&s.1).unwrap();
+    c.write_all(b"GET /files/a.png HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+    let mut bytes = vec![];
+    c.read_to_end(&mut bytes).unwrap();
+    assert!(bytes.ends_with(&[b'\n', 0, 255, 1]) && bytes.windows(9).any(|w| w == b"image/png"));
+    for t in ["/files/../secret.txt", "/files/..%2fsecret.txt", "/files/%2e%2e/secret.txt", "/files/..%5csecret.txt", "/files/none", "/files/"] {
+        assert!(s.get(t).starts_with("HTTP/1.1 404"), "{t}");
+    }
+    // Limits and nonsense.
+    assert!(s.raw("POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\nhi").ends_with("\r\n\r\nhi"));
+    assert!(s.raw("POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 9999999\r\n\r\n").starts_with("HTTP/1.1 413"));
+    assert!(s.raw("nonsense\r\n\r\n").starts_with("HTTP/1.1 400"));
+    assert!(s.get("/none").starts_with("HTTP/1.1 404"));
+    assert!(s.get("/").contains("hi"));
+    drop(s);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_client_talks_to_a_server() {
+    let dir = folder("client");
+    let s = Server::start(
+        &dir,
+        r#"
+import std.json
+import std.server
+server.serve(0, [
+    server.get("/hello", fn(r) { server.text("{r.query["name"]} {r.headers["x-one"]}") }),
+    server.get("/old", fn(r) { server.redirect("/hello?name=moved") }),
+    server.get("/away", fn(r) { server.redirect("http://example.invalid/") }),
+    server.get("/loop", fn(r) { server.redirect("/loop") }),
+    server.post("/json", fn(r) { match r.json() { ok(v) => server.reply(v), err(e) => server.problem(400, e.message) } }),
+])?
+"#,
+        &["--allow-serve"],
+    );
+    let text = format!(
+        r#"
+import std.http
+import std.json
+let base = "http://{}"
+var r = http.request("GET", "{{base}}/hello?name={{http.encode("a&b ü")}}")
+r.headers["X-One"] = "1"
+let a = r.send()?
+print("{{a.status}} {{a.is_ok()}} {{a.body}} {{a.headers["content-type"]}}")
+r.url = "{{base}}/old"
+print(r.send()?.body)
+print(http.get("{{base}}/none")?.status)
+print(http.post_json("{{base}}/json", json.parse("[1, null]")?)?.body)
+print(http.get("{{base}}/loop")?.status)
+print(http.get("http://127.0.0.1:1/").is_ok())
+print(http.get("ftp://x/"))
+print(http.get("nonsense").is_ok())
+print(http.get("{{base}}/away").is_ok())
+"#,
+        s.1
+    );
+    let (code, out, err) = reed(&dir, &text, &["--allow-net=127.0.0.1"]);
+    let want = "200 true a&b ü 1 text/plain; charset=utf-8\nmoved 1\n404\n[1,null]\n303\nfalse\nerr(Error { message: \"\\\"ftp://x/\\\" is not a web address; it must start with http:// or https://\" })\nfalse\n";
+    assert_eq!(out, want, "{err}");
+    // The last one leads to a host that was not allowed.
+    assert!(code == 101 && err.contains("not allowed to connect to \"example.invalid\"") && err.contains("--allow-net=example.invalid"), "{err}");
+    let (code, _, err) = reed(&dir, &text, &[]);
+    assert!(code == 101 && err.contains("--allow-net"), "{err}");
+    drop(s);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn every_new_power_needs_permission() {
+    let dir = folder("perms");
+    let no = |text: &str, flag: &str| {
+        let (code, _, err) = reed(&dir, text, &[]);
+        assert!(code == 101 && err.contains(&format!("--allow-{flag}")), "{text}: {err}");
+    };
+    no("import std.server\nserver.serve(0, [])?", "serve");
+    no("import std.process\n_ = process.run(\"x\", [])?", "run");
+    no("import std.sqlite\n_ = sqlite.open(\"x.db\")?", "read");
+    no("import std.fs\n_ = fs.copy(\"a\", \"b\")?", "read");
+    no("import std.fs\nfs.rename(\"a\", \"b\")?", "read");
+    no("import std.fs\nprint(fs.is_dir(\"a\"))", "read");
+    no("import std.env\nprint(env.load(\".env\"))", "read");
+    // Tasks have no more rights than the program.
+    no("import std.fs\nimport std.task\nprint(task.map([\"a\"], fn(p) { fs.exists(p) }))", "read");
+    let (code, _, err) = reed(&dir, "import std.sqlite\n_ = sqlite.open(\"../x.db\")?", &["--allow-read=.", "--allow-write=."]);
+    assert!(code == 101 && err.contains("not allowed"), "{err}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn processes_tasks_files_and_settings() {
+    let dir = folder("misc");
+    std::fs::write(dir.join(".env"), "# settings\nPORT = 8080\nNAME=\"a=b\"\n\n").unwrap();
+    std::fs::write(dir.join("echo.reed"), "import std.env\nprint(env.args())\nprint(input(\"\"))\neprint(\"e\")\nenv.exit(3)").unwrap();
+    let text = format!(
+        r#"
+import std.env
+import std.fs
+import std.log
+import std.process
+import std.task
+let s = env.load(".env")?
+print("{{s["PORT"]}} {{s["NAME"]}} {{s.len()}}")
+let program = "{}"
+let o = process.run_with_input(program, ["run", "echo.reed", "a b", "\"; rm"], "line\n")?
+print("{{o.code}} {{o.text.trim()}} {{o.errors.trim()}}")
+print(process.run("softreed-no-such-program", []).is_ok())
+fs.create_dir("d/e")?
+fs.write_text("d/e/x.txt", "123")?
+fs.copy("d/e/x.txt", "d/y.txt")?
+fs.rename("d/y.txt", "d/z.txt")?
+print(fs.walk("d")?)
+print("{{fs.size("d/z.txt")?}} {{fs.is_dir("d")}} {{fs.remove_dir("d").is_ok()}}")
+log.warn("a\nb")
+print(task.map([1, 2], fn(n) {{ if n == 2 {{ panic("in task {{n}}") }} else {{ n }} }}))
+"#,
+        REED.replace('\\', "\\\\")
+    );
+    let (code, out, err) = reed(&dir, &text, &["--allow-read", "--allow-write=.", "--allow-run"]);
+    let want = "8080 a=b 2\n3 [\"a b\", \"\\\"; rm\"]\nsome(\"line\") e\nfalse\n[\"d/e/x.txt\", \"d/z.txt\"]\n3 true false\n";
+    assert_eq!(out, want, "{err}");
+    assert!(code == 101 && err.contains("warn  a\\nb") && err.contains("panic: in task 2\n  at t.reed:21"), "{err}");
+    std::fs::remove_dir_all(dir).ok();
+}

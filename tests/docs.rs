@@ -1,7 +1,7 @@
 //! Code in the documentation must be true: ```reed blocks run, ```reed reject blocks do not compile.
 use softreed::diag::Sources;
 use softreed::driver::{compile, execute, Root, Unit};
-use softreed::natives::{Host, Perms};
+use softreed::natives::{Host, Perms, Program};
 use softreed::web::{start, Start};
 
 #[test]
@@ -29,7 +29,7 @@ fn documentation_examples_work() {
                 match (kind.trim(), r) {
                     ("reject", r) => assert!(r.is_err(), "{}: should be rejected:\n{code}", f.display()),
                     ("", Ok((c, _))) => {
-                        let (status, err) = execute(&src, &c, &mut Host::new(Perms::default(), vec![], false));
+                        let (status, err) = execute(&Program::new(src, c), &mut Host::new(Perms::default(), vec![], false));
                         assert_eq!(status, 0, "{}: {err}\n{code}", f.display());
                     }
                     ("", Err(e)) => panic!("{}: {e}", f.display()),

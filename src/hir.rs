@@ -42,6 +42,8 @@ pub enum HK {
     /// The flags mark `mut` arguments; those are always places.
     Call(FnId, Vec<(bool, H)>),
     CallValue(Box<H>, Vec<H>),
+    /// A trait function on a type parameter: the value decides at run time.
+    CallTrait(u32, Vec<(bool, H)>),
     Interp(Vec<H>),
     Concat(Box<H>, Box<H>),
     List(Vec<H>),
@@ -62,7 +64,7 @@ pub enum HK {
     Coalesce(Box<H>, Box<H>),
     Try(Box<H>),
     If(Box<HCond>, Box<H>, Option<Box<H>>),
-    Match(Box<H>, Vec<(HPat, H)>),
+    Match(Box<H>, Vec<HArm>),
     /// All but the last are statements.
     Block(Vec<H>),
     Let(u32, Box<H>),
@@ -96,6 +98,14 @@ pub enum HPat {
     Bind(u32),
     Lit(Lit),
     Variant(TypeId, u32, Vec<HPat>),
+    Or(Vec<HPat>),
+}
+
+#[derive(Debug)]
+pub struct HArm {
+    pub pattern: HPat,
+    pub guard: Option<H>,
+    pub body: H,
 }
 
 #[derive(Debug)]
@@ -107,6 +117,8 @@ pub struct HFn {
     /// (local in the enclosing function, local in this one)
     pub captures: Vec<(u32, u32)>,
     pub nlocals: u32,
+    /// For the debugger; empty for hidden ones.
+    pub names: Vec<String>,
     pub body: H,
 }
 
@@ -120,6 +132,8 @@ pub struct TypeInfo {
 pub enum HFnKind {
     Reed(HFn),
     Native(String),
+    /// Announced by a trait, without a body.
+    Abstract,
 }
 
 pub struct Program {
@@ -127,6 +141,8 @@ pub struct Program {
     pub lambdas: Vec<HFn>,
     pub consts: Vec<HFn>,
     pub types: Vec<TypeInfo>,
+    /// For each trait function: which function to call for which type.
+    pub dispatch: Vec<Vec<(TypeId, FnId)>>,
     pub entry: Option<HFn>,
     pub tests: Vec<(String, HFn)>,
 }

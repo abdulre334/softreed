@@ -1,0 +1,12 @@
+// Lines with a time and a level on the error output: `2026-01-31T09:00:00Z warn  slow answer`.
+import std.time
+
+fn write(level: Str, message: Str) {
+    // A line break in text from outside must not look like another entry.
+    let line = message.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+    eprint("{time.now()} {level.pad_right(5, " ")} {line}")
+}
+
+pub fn info(message: Str) { write("info", message) }
+pub fn warn(message: Str) { write("warn", message) }
+pub fn error(message: Str) { write("error", message) }

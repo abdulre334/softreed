@@ -1,0 +1,380 @@
+//! Functions that need the operating system: network, database, processes, secrets.
+//! The browser build has none of them; there each one stops with a clear message.
+use crate::natives::Native;
+#[cfg(not(feature = "native"))]
+use crate::{hir::TypeInfo, natives::Host, value::Value, vm::Stop};
+
+macro_rules! natives {
+    ($($name:literal $f:ident $n:literal,)*) => {
+        #[cfg(feature = "native")]
+        pub static TABLE: &[Native] = &[$(($name, imp::$f, $n),)*];
+        #[cfg(not(feature = "native"))]
+        pub static TABLE: &[Native] = &[$(($name, unavailable, $n),)*];
+    };
+}
+
+natives! {
+    "std.http.exchange" exchange 6,
+    "std.server.listen" listen 4,
+    "std.server.percent_decode" percent_decode 1,
+    "std.sqlite.connect" db_connect 1,
+    "std.sqlite.run" db_run 5,
+    "std.sqlite.script" db_script 2,
+    "std.process.start" process 3,
+    "std.crypto.hash_password" hash_password 1,
+    "std.crypto.verify_password" verify_password 2,
+    "std.crypto.random_token" random_token 0,
+    "std.crypto.sha256" sha256 1,
+    "std.crypto.same" same 2,
+}
+
+#[cfg(not(feature = "native"))]
+fn unavailable(_: &mut Host, _: &[TypeInfo], _: &mut [Value]) -> Result<Value, Stop> {
+    Err("this function is not available in a browser app".into())
+}
+
+/// A start for random numbers. In a page the browser gives one instead.
+#[cfg(not(feature = "native"))]
+pub fn seed() -> u64 {
+    1
+}
+#[cfg(feature = "native")]
+pub fn seed() -> u64 {
+    let mut b = [0; 8];
+    // Not for secrets, so the clock is an acceptable replacement.
+    match getrandom::fill(&mut b) {
+        Ok(()) => u64::from_le_bytes(b) | 1,
+        Err(_) => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64 | 1),
+    }
+}
+
+#[cfg(feature = "native")]
+mod imp {
+    use crate::get;
+    use crate::hir::TypeInfo;
+    use crate::natives::{Host, R};
+    use crate::value::{Obj, Value};
+    use crate::vm::Stop;
+    use rusqlite::{limits::Limit, types::ValueRef, Connection, OpenFlags};
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    const MAX_BODY: u64 = 64 << 20;
+
+    fn strs(v: Vec<String>) -> Value {
+        Value::list(v.into_iter().map(Value::str).collect())
+    }
+    fn texts(v: &Value) -> Result<Vec<&str>, Stop> {
+        let Value::List(l) = v else { return Err(crate::natives::wrong()) };
+        l.iter().map(|x| if let Value::Str(s) = x { Ok(s.as_str()) } else { Err(crate::natives::wrong()) }).collect()
+    }
+
+    // ---- HTTP client ----
+
+    /// (method, address, [name, value, ...], body, milliseconds, redirects) -> [status, body, name, value, ...]
+    pub fn exchange(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        let (method, mut url) = (get!(a, 0, Str).to_uppercase(), get!(a, 1, Str).to_string());
+        let mut headers: Vec<(String, String)> = texts(&a[2])?.chunks(2).map(|c| (c[0].into(), c[1].into())).collect();
+        let (mut body, ms, redirects) = (get!(a, 3, Str).to_string(), *get!(a, 4, Int), *get!(a, 5, Int));
+        let mut method = match ureq::http::Method::from_bytes(method.as_bytes()) {
+            Ok(m) => m,
+            Err(_) => return Ok(Value::fail(format!("\"{method}\" is not a request method"))),
+        };
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .allow_non_standard_methods(true)
+            .timeout_global(Some(Duration::from_millis(ms.clamp(1, 3_600_000) as u64)))
+            .user_agent(concat!("SoftReed/", env!("CARGO_PKG_VERSION")))
+            .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+            .build()
+            .into();
+        for hop in 0.. {
+            let uri: ureq::http::Uri = match url.parse() {
+                Ok(u) => u,
+                Err(_) => return Ok(Value::fail(format!("\"{url}\" is not a web address"))),
+            };
+            let (Some(scheme @ ("http" | "https")), Some(host)) = (uri.scheme_str(), uri.host()) else {
+                return Ok(Value::fail(format!("\"{url}\" is not a web address; it must start with http:// or https://")));
+            };
+            let host = host.to_lowercase();
+            let port = uri.port_u16().unwrap_or(if scheme == "https" { 443 } else { 80 });
+            // Checked again for every redirect.
+            if !h.perms.net.has(&[&host, &format!("{host}:{port}")]) {
+                return Err(format!(
+                    "this program is not allowed to connect to \"{host}\"\n  to allow it, run with --allow-net or --allow-net={host}"
+                )
+                .into());
+            }
+            let mut b = ureq::http::Request::builder().method(method.clone()).uri(&uri);
+            for (k, v) in &headers {
+                b = b.header(k, v);
+            }
+            let req = match b.body(body.clone()) {
+                Ok(r) => r,
+                Err(e) => return Ok(Value::fail(format!("cannot send this request: {e}"))),
+            };
+            let shown = format!("{scheme}://{host}");
+            let mut res = match agent.run(req) {
+                Ok(r) => r,
+                Err(e) => return Ok(Value::fail(format!("cannot reach {shown}: {e}"))),
+            };
+            let status = res.status().as_u16();
+            let to = res.headers().get("location").and_then(|l| l.to_str().ok()).map(String::from);
+            if let (301 | 302 | 303 | 307 | 308, Some(to)) = (status, to.filter(|_| hop < redirects)) {
+                let next = join_url(scheme, uri.authority().map_or("", |a| a.as_str()), uri.path(), &to);
+                let same = next.parse::<ureq::http::Uri>().is_ok_and(|n| n.scheme() == uri.scheme() && n.authority() == uri.authority());
+                if !same {
+                    // Secrets for one site are not for another.
+                    headers.retain(|(k, _)| !["authorization", "cookie", "proxy-authorization"].contains(&k.to_lowercase().as_str()));
+                }
+                if status == 303 || status < 303 && method == "POST" {
+                    method = ureq::http::Method::GET;
+                    body.clear();
+                    headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type") && !k.eq_ignore_ascii_case("content-length"));
+                }
+                url = next;
+                continue;
+            }
+            let mut out = vec![status.to_string(), String::new()];
+            for (k, v) in res.headers() {
+                out.extend([k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()]);
+            }
+            let mut bytes = vec![];
+            if let Err(e) = res.body_mut().as_reader().take(MAX_BODY + 1).read_to_end(&mut bytes) {
+                return Ok(Value::fail(format!("the answer of {shown} broke off: {e}")));
+            }
+            if bytes.len() as u64 > MAX_BODY {
+                return Ok(Value::fail(format!("the answer of {shown} is larger than 64 MB")));
+            }
+            match String::from_utf8(bytes) {
+                Ok(t) => out[1] = t,
+                Err(_) => return Ok(Value::fail(format!("the answer of {shown} is not UTF-8 text"))),
+            }
+            return Ok(Value::ok(strs(out)));
+        }
+        Ok(Value::fail("too many redirects"))
+    }
+
+    fn join_url(scheme: &str, authority: &str, path: &str, to: &str) -> String {
+        if to.contains("://") {
+            to.into()
+        } else if let Some(rest) = to.strip_prefix("//") {
+            format!("{scheme}://{rest}")
+        } else if to.starts_with('/') {
+            format!("{scheme}://{authority}{to}")
+        } else {
+            let folder = path.rfind('/').map_or("/", |i| &path[..=i]);
+            format!("{scheme}://{authority}{folder}{to}")
+        }
+    }
+
+    pub fn percent_decode(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        Ok(Value::option(crate::server::percent(get!(a, 0, Str)).map(Value::str)))
+    }
+
+    pub fn listen(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        if !h.perms.serve {
+            return Err("this program is not allowed to listen for connections\n  to allow it, run with --allow-serve".into());
+        }
+        let limit = (*get!(a, 2, Int)).clamp(0, MAX_BODY as i64) as usize;
+        crate::server::listen(h, get!(a, 0, Str), *get!(a, 1, Int), limit, &a[3])
+    }
+
+    // ---- SQLite ----
+
+    /// Every thread has its own connection to a file.
+    fn connection<'h>(h: &'h mut Host, path: &str) -> Result<&'h Connection, Result<Value, Stop>> {
+        if let Some(i) = h.dbs.iter().position(|d| d.0 == path) {
+            return Ok(&h.dbs[i].1);
+        }
+        let memory = path.starts_with(":memory:");
+        let full = if memory {
+            path.into()
+        } else {
+            h.read_path(path).map_err(Err)?;
+            h.write_path(path).map_err(Err)?
+        };
+        // Without OPEN_URI a path cannot carry options.
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let open = || -> rusqlite::Result<Connection> {
+            let c = if memory { Connection::open_in_memory()? } else { Connection::open_with_flags(full, flags)? };
+            use rusqlite::config::DbConfig;
+            c.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+            c.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+            c.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DML, false)?;
+            c.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DDL, false)?;
+            c.busy_timeout(Duration::from_secs(5))?;
+            c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
+            // SQL cannot open other files: that would go around the permissions.
+            c.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+            Ok(c)
+        };
+        match open() {
+            Ok(c) => {
+                h.dbs.push((path.into(), c));
+                Ok(&h.dbs[h.dbs.len() - 1].1)
+            }
+            Err(e) => Err(Ok(Value::fail(format!("cannot open the database \"{path}\": {e}")))),
+        }
+    }
+
+    pub fn db_connect(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        let mut path = get!(a, 0, Str).to_string();
+        if path.trim().is_empty() {
+            return Ok(Value::fail("a database needs a file name"));
+        }
+        if path == ":memory:" {
+            // Each one is new and separate.
+            path = format!(":memory:{}", h.dbs.len());
+        }
+        match connection(h, &path) {
+            Ok(_) => Ok(Value::ok(Value::str(path))),
+            Err(r) => r,
+        }
+    }
+
+    /// (path, sql, values, a `Null` cell, want rows?) -> [[columns], [cells], ...] or [[changed]]
+    pub fn db_run(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        let (path, sql) = (get!(a, 0, Str).clone(), get!(a, 1, Str).clone());
+        let (values, want) = (get!(a, 2, List).clone(), *get!(a, 4, Bool));
+        let Value::Tag(ty, _) = a[3] else { return Err(crate::natives::wrong()) };
+        let cell = |tag: u32, v: Value| Value::Obj(Rc::new(Obj { ty, tag, fields: vec![v] }));
+        let c = match connection(h, &path) {
+            Ok(c) => c,
+            Err(r) => return r,
+        };
+        use rusqlite::types::Value as Sql;
+        let params = values.iter().map(|v| match v {
+            Value::Obj(o) => match &o.fields[0] {
+                Value::Int(n) => Sql::Integer(*n),
+                Value::Float(f) => Sql::Real(*f),
+                Value::Str(s) => Sql::Text(s.to_string()),
+                _ => Sql::Null,
+            },
+            _ => Sql::Null,
+        });
+        let params: Vec<Sql> = params.collect();
+        let go = || -> rusqlite::Result<Vec<Value>> {
+            let mut s = c.prepare_cached(&sql)?;
+            if !want {
+                let n = if s.column_count() == 0 { s.execute(rusqlite::params_from_iter(params))? } else { return Err(rusqlite::Error::ExecuteReturnedResults) };
+                let id = c.last_insert_rowid();
+                return Ok(vec![Value::list(vec![cell(1, Value::Int(n as i64)), cell(1, Value::Int(id))])]);
+            }
+            let names = s.column_names().iter().map(|n| cell(3, Value::str(*n))).collect::<Vec<_>>();
+            let width = names.len();
+            let mut out = vec![Value::list(names)];
+            let mut rows = s.query(rusqlite::params_from_iter(params))?;
+            while let Some(r) = rows.next()? {
+                let mut row = Vec::with_capacity(width);
+                for i in 0..width {
+                    row.push(match r.get_ref(i)? {
+                        ValueRef::Null => Value::Tag(ty, 0),
+                        ValueRef::Integer(n) => cell(1, Value::Int(n)),
+                        ValueRef::Real(f) => cell(2, Value::Float(f)),
+                        ValueRef::Text(t) | ValueRef::Blob(t) => cell(3, Value::str(String::from_utf8_lossy(t))),
+                    });
+                }
+                out.push(Value::list(row));
+            }
+            Ok(out)
+        };
+        Ok(match go() {
+            Ok(v) => Value::ok(Value::list(v)),
+            Err(rusqlite::Error::ExecuteReturnedResults) => Value::fail("this statement gives rows; use `query` for it"),
+            Err(e) => Value::fail(format!("database: {e}")),
+        })
+    }
+
+    pub fn db_script(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        let (path, sql) = (get!(a, 0, Str).clone(), get!(a, 1, Str).clone());
+        Ok(match connection(h, &path) {
+            Ok(c) => match c.execute_batch(&sql) {
+                Ok(()) => Value::ok(Value::Unit),
+                Err(e) => Value::fail(format!("database: {e}")),
+            },
+            Err(r) => return r,
+        })
+    }
+
+    // ---- processes ----
+
+    /// (program, arguments, input) -> [exit code, output, error output]
+    pub fn process(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        let (program, args, input) = (get!(a, 0, Str).to_string(), texts(&a[1])?, get!(a, 2, Str).to_string());
+        if !h.perms.run.has(&[&program]) {
+            return Err(format!("this program is not allowed to start \"{program}\"\n  to allow it, run with --allow-run or --allow-run={program}").into());
+        }
+        h.flush().map_err(|_| Stop::Exit(1))?;
+        use std::process::{Command, Stdio};
+        let child = Command::new(&program).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => return Ok(Value::fail(format!("cannot start \"{program}\": {e}"))),
+        };
+        let stdin = child.stdin.take();
+        let writer = std::thread::spawn(move || {
+            // The program may end without reading everything; that is not a mistake.
+            stdin.map(|mut s| s.write_all(input.as_bytes()).ok())
+        });
+        let out = child.wait_with_output();
+        writer.join().ok();
+        let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
+        Ok(match out {
+            Ok(o) => Value::ok(strs(vec![o.status.code().unwrap_or(-1).to_string(), text(o.stdout), text(o.stderr)])),
+            Err(e) => Value::fail(format!("\"{program}\" failed: {e}")),
+        })
+    }
+
+    // ---- secrets ----
+
+    fn random<const N: usize>() -> Result<[u8; N], Stop> {
+        let mut b = [0; N];
+        getrandom::fill(&mut b).map_err(|e| Stop::Panic(format!("the system has no secure random numbers: {e}")))?;
+        Ok(b)
+    }
+    fn hex(b: &[u8]) -> String {
+        b.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Longer passwords only cost time, which an attacker could use against a server.
+    const MAX_PASSWORD: usize = 1024;
+
+    /// Argon2id with 19 MB of memory, 2 passes, 1 lane: the OWASP minimum.
+    pub fn hash_password(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        use argon2::password_hash::{PasswordHasher, SaltString};
+        let p = get!(a, 0, Str);
+        if p.is_empty() || p.len() > MAX_PASSWORD {
+            return Ok(Value::fail(format!("a password needs 1 to {MAX_PASSWORD} bytes")));
+        }
+        let salt = SaltString::encode_b64(&random::<16>()?).map_err(|e| Stop::Panic(format!("cannot make a salt: {e}")))?;
+        Ok(match argon2::Argon2::default().hash_password(p.as_bytes(), &salt) {
+            Ok(h) => Value::ok(Value::str(h.to_string())),
+            Err(e) => Value::fail(format!("cannot hash the password: {e}")),
+        })
+    }
+
+    pub fn verify_password(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        use argon2::password_hash::{PasswordHash, PasswordVerifier};
+        let (p, h) = (get!(a, 0, Str), get!(a, 1, Str));
+        let ok = p.len() <= MAX_PASSWORD
+            && PasswordHash::new(h).is_ok_and(|h| argon2::Argon2::default().verify_password(p.as_bytes(), &h).is_ok());
+        Ok(Value::Bool(ok))
+    }
+
+    pub fn random_token(_: &mut Host, _: &[TypeInfo], _: &mut [Value]) -> R {
+        Ok(Value::str(hex(&random::<32>()?)))
+    }
+    pub fn sha256(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        Ok(Value::str(hex(&Sha256::digest(get!(a, 0, Str).as_bytes()))))
+    }
+    /// Takes the same time wherever the two differ.
+    pub fn same(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        let (x, y) = (Sha256::digest(get!(a, 0, Str).as_bytes()), Sha256::digest(get!(a, 1, Str).as_bytes()));
+        Ok(Value::Bool(x.iter().zip(y.iter()).fold(0, |d, (a, b)| d | (a ^ b)) == 0))
+    }
+}

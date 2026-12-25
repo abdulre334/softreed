@@ -14,10 +14,28 @@ pub struct Parser {
     toks: Vec<Token>,
     at: usize,
     depth: usize,
+    errors: Vec<Diag>,
+    /// `false` inside a trait, where a function may be only announced.
+    wants_body: bool,
 }
 
-pub fn parse(tokens: Vec<Token>) -> R<Module> {
-    Parser { toks: tokens, at: 0, depth: 0 }.module()
+const MAX_ERRORS: usize = 20;
+
+/// Reports several mistakes at once: after one, reading goes on with the next statement.
+pub fn parse(tokens: Vec<Token>) -> Result<Module, Vec<Diag>> {
+    let (m, errors) = parse_partly(tokens);
+    if errors.is_empty() {
+        Ok(m)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Everything that could be read, for editors.
+pub fn parse_partly(tokens: Vec<Token>) -> (Module, Vec<Diag>) {
+    let mut p = Parser { toks: tokens, at: 0, depth: 0, errors: vec![], wants_body: true };
+    let m = p.module();
+    (m, p.errors)
 }
 
 fn bin_op(t: &Tok) -> Option<(BinOp, u8)> {
@@ -172,15 +190,58 @@ impl Parser {
         Ok(out)
     }
 
+    /// Keeps the mistake and moves behind the statement that began at token `start`.
+    /// The lexer made sure that brackets match, so counting them finds its end.
+    fn recover(&mut self, d: Diag, start: usize, depth: usize) {
+        if self.errors.len() < MAX_ERRORS {
+            self.errors.push(d);
+        }
+        self.depth = depth;
+        let stop = self.at;
+        self.at = start;
+        let mut open = 0;
+        loop {
+            match self.peek() {
+                Tok::Eof => return,
+                Tok::P("(" | "[" | "{") => open += 1,
+                Tok::P("}") if open == 0 => return,
+                Tok::P(")" | "]" | "}") => open -= 1,
+                Tok::Newline if open == 0 && self.at >= stop => {
+                    self.next();
+                    return;
+                }
+                _ => {}
+            }
+            self.next();
+        }
+    }
+
     // ---- top level ----
 
-    fn module(&mut self) -> R<Module> {
+    fn module(&mut self) -> Module {
         let mut m = Module::default();
         loop {
+            let start = self.at;
+            match self.item(&mut m) {
+                Ok(true) => {}
+                Ok(false) => return m,
+                Err(d) => {
+                    self.recover(d, start, 0);
+                    if self.is("}") {
+                        self.next(); // cannot happen: the lexer matched the brackets
+                    }
+                }
+            }
+        }
+    }
+
+    /// `false` at the end of the file.
+    fn item(&mut self, m: &mut Module) -> R<bool> {
+        {
             self.skip_lines();
             let public = self.eat_kw("pub");
             match self.peek().clone() {
-                Tok::Eof if !public => return Ok(m),
+                Tok::Eof if !public => return Ok(false),
                 Tok::Kw("import") if !public => {
                     self.next();
                     let mut path = vec![self.ident("a module name")?];
@@ -194,6 +255,16 @@ impl Parser {
                 Tok::Kw("native") => {
                     self.next();
                     m.fns.push(self.fn_decl(public, true)?)
+                }
+                Tok::Ident(w) if w == "trait" && matches!(self.peek_n(1), Tok::Type(_)) => m.traits.push(self.trait_decl(public)?),
+                Tok::Ident(w)
+                    if w == "impl"
+                        && !public
+                        && (matches!(self.peek_n(1), Tok::Type(_))
+                            || matches!((self.peek_n(1), self.peek_n(2)), (Tok::P("["), Tok::Type(_)))
+                            || matches!((self.peek_n(1), self.peek_n(2), self.peek_n(3)), (Tok::Ident(_), Tok::P("."), Tok::Type(_)))) =>
+                {
+                    m.impls.push(self.impl_decl()?)
                 }
                 Tok::Kw("struct") => m.types.push(self.type_decl(public, false)?),
                 Tok::Kw("enum") => m.types.push(self.type_decl(public, true)?),
@@ -223,6 +294,7 @@ impl Parser {
                 _ => m.script.push(self.stmt()?),
             }
         }
+        Ok(true)
     }
 
     fn tparams(&mut self) -> R<Vec<TypeParam>> {
@@ -235,12 +307,60 @@ impl Parser {
         let name = self.type_ident("a type parameter")?;
         let mut bounds = vec![];
         if self.eat(":") {
-            bounds.push(self.type_ident("a bound")?);
+            bounds.push(self.trait_name()?);
             while self.eat("+") {
-                bounds.push(self.type_ident("a bound")?);
+                bounds.push(self.trait_name()?);
             }
         }
         Ok(TypeParam { name, bounds })
+    }
+
+    /// `Name` or `module.Name`, kept as one name.
+    fn trait_name(&mut self) -> R<Ident> {
+        if matches!((self.peek(), self.peek_n(1)), (Tok::Ident(_), Tok::P("."))) {
+            let m = self.ident("a module name")?;
+            self.next();
+            let t = self.type_ident("a trait")?;
+            return Ok(Ident { name: format!("{}.{}", m.name, t.name), span: m.span.to(t.span) });
+        }
+        self.type_ident("a trait")
+    }
+
+    fn trait_decl(&mut self, public: bool) -> R<Rc<TraitDecl>> {
+        self.next();
+        let name = self.type_ident("a trait name")?;
+        self.expect("{")?;
+        let mut methods = vec![];
+        loop {
+            self.skip_lines();
+            if self.eat("}") {
+                return Ok(Rc::new(TraitDecl { name, public, methods }));
+            }
+            self.wants_body = false;
+            let f = self.fn_decl(true, false);
+            self.wants_body = true;
+            methods.push(f?);
+        }
+    }
+
+    fn impl_decl(&mut self) -> R<Rc<ImplDecl>> {
+        self.next();
+        let tparams = self.tparams()?;
+        let of = self.trait_name()?;
+        if !self.eat_kw("for") {
+            return Err(self.unexpected("`for`").hint("write `impl Trait for Type { ... }`; methods of your own type go inside its `struct` or `enum`"));
+        }
+        let target = self.ty()?;
+        self.expect("{")?;
+        let mut methods = vec![];
+        loop {
+            self.skip_lines();
+            if self.eat("}") {
+                return Ok(Rc::new(ImplDecl { tparams, of, target, methods }));
+            }
+            let _ = self.eat_kw("pub");
+            methods.push(self.fn_decl(true, false)?);
+        }
     }
 
     fn fn_decl(&mut self, public: bool, native: bool) -> R<Rc<FnDecl>> {
@@ -272,7 +392,7 @@ impl Parser {
                 wheres.push(self.tparam()?);
             }
         }
-        let body = if native {
+        let body = if native || !self.wants_body && !self.is("{") {
             self.end_of_stmt()?;
             None
         } else {
@@ -357,8 +477,15 @@ impl Parser {
             let mut stmts = vec![];
             p.skip_lines();
             while !p.eat("}") {
-                stmts.push(p.stmt()?);
+                let (start, depth) = (p.at, p.depth);
+                match p.stmt() {
+                    Ok(s) => stmts.push(s),
+                    Err(d) => p.recover(d, start, depth),
+                }
                 p.skip_lines();
+                if matches!(p.peek(), Tok::Eof) {
+                    break;
+                }
             }
             Ok(Block { stmts, span: start.to(p.prev()) })
         })
@@ -366,7 +493,7 @@ impl Parser {
 
     fn cond(&mut self) -> R<Cond> {
         if self.eat_kw("let") {
-            let pat = self.pattern()?;
+            let pat = self.alternatives()?;
             self.expect("=")?;
             return Ok(Cond::Let(pat, self.expr()?));
         }
@@ -445,6 +572,19 @@ impl Parser {
 
     // ---- patterns ----
 
+    fn alternatives(&mut self) -> R<Pattern> {
+        let first = self.pattern()?;
+        if !self.is("|") {
+            return Ok(first);
+        }
+        let start = first.span;
+        let mut all = vec![first];
+        while self.eat("|") {
+            all.push(self.pattern()?);
+        }
+        Ok(Pattern { kind: PatKind::Or(all), span: start.to(self.prev()) })
+    }
+
     fn pattern(&mut self) -> R<Pattern> {
         self.deeper(|p| {
             let start = p.span();
@@ -466,7 +606,7 @@ impl Parser {
                 Tok::Kw("none") => PatKind::Wrap("none", vec![]),
                 Tok::Kw(k @ ("some" | "ok" | "err")) => {
                     p.expect("(")?;
-                    let mut v = p.list(")", |p| p.pattern())?;
+                    let mut v = p.list(")", |p| p.alternatives())?;
                     if k == "ok" && v.is_empty() {
                         v.push(Pattern { kind: PatKind::Wild, span: start });
                     }
@@ -494,7 +634,7 @@ impl Parser {
         }
         self.next();
         let v = self.type_ident("a variant name")?;
-        let subs = if self.eat("(") { self.list(")", |p| p.pattern())? } else { vec![] };
+        let subs = if self.eat("(") { self.list(")", |p| p.alternatives())? } else { vec![] };
         Ok(PatKind::Variant(module, ty, v, subs))
     }
 
@@ -659,7 +799,7 @@ impl Parser {
                     out.push(match p {
                         Part::Lit(s) => StrPart::Lit(s),
                         Part::Expr(toks) => {
-                            let mut sub = Parser { toks, at: 0, depth: self.depth + 1 };
+                            let mut sub = Parser { toks, at: 0, depth: self.depth + 1, errors: vec![], wants_body: true };
                             let e = sub.expr()?;
                             sub.skip_lines();
                             if !matches!(sub.peek(), Tok::Eof) {
@@ -784,7 +924,8 @@ impl Parser {
         let mut arms = vec![];
         self.skip_lines();
         while !self.eat("}") {
-            let pat = self.pattern()?;
+            let pat = self.alternatives()?;
+            let guard = if self.eat_kw("if") { Some(self.expr()?) } else { None };
             self.expect("=>")?;
             let start = self.span();
             // An arm may also be an assignment: `some(x) => total += x`
@@ -795,7 +936,7 @@ impl Parser {
                     Expr { kind: ExprKind::Block(Block { stmts: vec![s], span }), span }
                 }
             };
-            arms.push((pat, body));
+            arms.push(Arm { pattern: pat, guard, body });
             if !self.eat(",") {
                 self.end_of_stmt()?;
             }

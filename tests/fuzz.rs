@@ -5,7 +5,7 @@
 use softreed::diag::Sources;
 use softreed::driver::{compile, execute, Root, Unit};
 use softreed::fmt;
-use softreed::natives::{Host, Perms};
+use softreed::natives::{Host, Perms, Program};
 
 struct Rng(u64);
 impl Rng {
@@ -48,7 +48,7 @@ fn check_one(text: &str) {
         Ok((code, _)) => {
             let mut host = Host::new(Perms::default(), vec![], false);
             host.fuel = 20_000;
-            let (_, err) = execute(&src, &code, &mut host);
+            let (_, err) = execute(&Program::new(src, code), &mut host);
             assert!(!err.contains("internal error"), "{err}\n{text}");
         }
         Err(ds) => {

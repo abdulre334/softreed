@@ -74,6 +74,8 @@ pub enum Bound {
     Ord,
     /// can be a Map key or Set item
     Key,
+    /// has an `impl` of this trait
+    Trait(u32),
 }
 
 impl Bound {
@@ -86,7 +88,7 @@ impl Bound {
         })
     }
     pub fn implies(self, other: Bound) -> bool {
-        self == other || other == Bound::Eq
+        self == other || other == Bound::Eq && matches!(self, Bound::Ord | Bound::Key)
     }
 }
 
@@ -103,6 +105,23 @@ pub struct TypeDef {
     pub params: Vec<u32>,
     pub fields: Vec<Field>,
     pub variants: Option<Vec<(String, Vec<Ty>)>>,
+    pub methods: HashMap<String, FnId>,
+}
+
+pub struct TraitDef {
+    pub name: String,
+    pub module: u32,
+    pub public: bool,
+    /// The type parameter that stands for the type behind `self`.
+    pub self_param: u32,
+    pub methods: Vec<(String, FnId)>,
+}
+
+pub struct ImplDef {
+    pub of: u32,
+    pub target: TypeId,
+    /// Type parameters of the impl, in the order of the type's own.
+    pub params: Vec<u32>,
     pub methods: HashMap<String, FnId>,
 }
 
@@ -125,6 +144,8 @@ pub struct FnSig {
     pub ret: Ty,
     pub decl: Rc<ast::FnDecl>,
     pub scope: Vec<(String, u32)>,
+    /// The type an `impl` is for.
+    pub impl_self: Option<Ty>,
 }
 
 #[derive(Default)]

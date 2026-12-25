@@ -1,4 +1,5 @@
 // Every function needs permission: --allow-read, --allow-write, or `allow` in reed.toml.
+// Text is always UTF-8.
 pub native fn read_text(path: Str) -> Result[Str]
 /// Creates the file, or replaces its contents.
 pub native fn write_text(path: Str, text: Str) -> Result[()]
@@ -9,3 +10,28 @@ pub native fn list_dir(path: Str) -> Result[List[Str]]
 /// Also creates missing parent folders.
 pub native fn create_dir(path: Str) -> Result[()]
 pub native fn remove_file(path: Str) -> Result[()]
+pub native fn is_dir(path: Str) -> Bool
+/// Size in bytes.
+pub native fn size(path: Str) -> Result[Int]
+/// Moves or renames. Replaces a file that is already there.
+pub native fn rename(from: Str, to: Str) -> Result[()]
+/// Copies one file, of any kind, not only text.
+pub native fn copy(from: Str, to: Str) -> Result[()]
+/// Only an empty folder.
+pub native fn remove_dir(path: Str) -> Result[()]
+
+/// Every file below a folder, as paths, sorted. Does not follow links to folders.
+pub fn walk(path: Str) -> Result[List[Str]] {
+    var out: List[Str] = []
+    for name in list_dir(path)? {
+        let full = if path.ends_with("/") { path + name } else { "{path}/{name}" }
+        if not is_dir(full) {
+            out.push(full)
+        } else if not is_link(full) {
+            out = out.concat(walk(full)?)
+        }
+    }
+    ok(out)
+}
+
+native fn is_link(path: Str) -> Bool

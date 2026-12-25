@@ -3,8 +3,9 @@
 use crate::ast::BinOp;
 use crate::codegen::{Code, Op, Path, Step};
 use crate::diag::Span;
-use crate::hir::Each;
+use crate::hir::{Each, Lit};
 use crate::natives::{self, Host};
+use crate::types::ids;
 use crate::value::{Obj, Value};
 use std::cmp::Ordering;
 use std::mem::ManuallyDrop;
@@ -44,11 +45,17 @@ struct Frame {
     by_value: bool,
 }
 
+/// Literals and constants, computed once.
+#[derive(Clone)]
+pub struct Ready(Rc<Vec<Value>>, Vec<Value>);
+
 pub struct Vm<'a> {
     pub code: &'a Code,
     pub host: &'a mut Host,
     stack: Vec<Value>,
     frames: Vec<Frame>,
+    /// The literals of the program, made once for each VM: threads share no values.
+    consts: Rc<Vec<Value>>,
     globals: Vec<Value>,
 }
 
@@ -107,7 +114,26 @@ fn internal() -> Stop {
 
 impl<'a> Vm<'a> {
     pub fn new(code: &'a Code, host: &'a mut Host) -> Vm<'a> {
-        Vm { code, host, stack: vec![], frames: vec![], globals: vec![] }
+        let consts = code
+            .consts
+            .iter()
+            .map(|l| match l {
+                Lit::Unit => Value::Unit,
+                Lit::Bool(b) => Value::Bool(*b),
+                Lit::Int(n) => Value::Int(*n),
+                Lit::Float(f) => Value::Float(*f),
+                Lit::Str(s) => Value::str(s.clone()),
+            })
+            .collect();
+        Vm { code, host, stack: vec![], frames: vec![], consts: Rc::new(consts), globals: vec![] }
+    }
+
+    /// Goes on with the literals and constants of an earlier VM of the same program.
+    pub fn with(code: &'a Code, host: &'a mut Host, ready: Ready) -> Vm<'a> {
+        Vm { code, host, stack: vec![], frames: vec![], consts: ready.0, globals: ready.1 }
+    }
+    pub fn ready(self) -> Ready {
+        Ready(self.consts, self.globals)
     }
 
     /// Computes the constants. Call once before anything else.
@@ -160,8 +186,8 @@ impl<'a> Vm<'a> {
         }
     }
 
-    fn trace(&self) -> Vec<(String, Span)> {
-        let mut out = vec![];
+    fn trace(&mut self) -> Vec<(String, Span)> {
+        let mut out = std::mem::take(&mut self.host.deeper);
         for f in self.frames.iter().rev() {
             let func = &self.code.funcs[f.func as usize];
             // The library is not where the mistake is; show the caller.
@@ -339,7 +365,7 @@ impl<'a> Vm<'a> {
             let op = ops[ip];
             ip += 1;
             match op {
-                Op::Const(i) => self.stack.push(code.consts[i as usize].clone()),
+                Op::Const(i) => self.stack.push(self.consts[i as usize].clone()),
                 Op::Int(n) => self.stack.push(Value::Int(i64::from(n))),
                 Op::Unit => self.stack.push(Value::Unit),
                 Op::Load(i) => {
@@ -380,9 +406,27 @@ impl<'a> Vm<'a> {
                         self.stack[base + *inner as usize] = v.clone();
                     }
                 }
+                Op::CallTrait(row, argc) => {
+                    save!();
+                    let ty = match &self.stack[self.stack.len() - argc as usize] {
+                        Value::Int(_) => ids::INT,
+                        Value::Float(_) => ids::FLOAT,
+                        Value::Bool(_) => ids::BOOL,
+                        Value::Str(_) => ids::STR,
+                        Value::List(_) => ids::LIST,
+                        Value::Map(_) => ids::MAP,
+                        Value::Set(_) => ids::SET,
+                        Value::Obj(o) => o.ty,
+                        Value::Tag(t, _) => *t,
+                        Value::Unit | Value::Fn(_) => return Err(internal()),
+                    };
+                    let Some((_, f)) = code.dispatch[row as usize].iter().find(|d| d.0 == ty) else { return Err(internal()) };
+                    self.enter(*f, false)?;
+                    load_frame!();
+                }
                 Op::Native(id, argc, any_mut) => {
                     let at = self.stack.len() - argc as usize;
-                    let r = natives::TABLE[id as usize].1(self.host, &code.types, &mut self.stack[at..]);
+                    let r = natives::get(id).1(self.host, &code.types, &mut self.stack[at..]);
                     let v = check!(r);
                     if any_mut {
                         // Natives change only their first argument.

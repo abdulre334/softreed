@@ -3,7 +3,7 @@ mod page;
 
 use softreed::diag::{Diag, Sources};
 use softreed::driver::{compile, compile_with, execute, grant, parse_manifest, read_source, render_trap, Manifest, Root, Unit};
-use softreed::natives::{Host, Perms};
+use softreed::natives::{Host, Perms, Program};
 use softreed::vm::{Trap, Vm};
 use softreed::{fmt, repl, EXT, LANG};
 use std::path::{Path, PathBuf};
@@ -23,6 +23,7 @@ Usage: reed <command> [options]
 
 Permissions for `run` and `test` (nothing is allowed by default):
   --allow-read[=FOLDER]  --allow-write[=FOLDER]  --allow-env
+  --allow-net[=HOST]     --allow-run[=PROGRAM]   --allow-serve
 ";
 
 fn main() {
@@ -225,7 +226,7 @@ fn run(args: &[String]) -> i32 {
         return fail(&format!("`{}` has no `fn main()` and no statements to run", file.display()));
     }
     let mut host = Host::new(perms, args.to_vec(), true);
-    let (status, err) = execute(&src, &code, &mut host);
+    let (status, err) = execute(&Program::new(src, code), &mut host);
     eprint!("{err}");
     status
 }
@@ -310,15 +311,18 @@ fn test(args: &[String]) -> i32 {
             failed += 1;
             continue;
         };
+        let program = Program::new(src, code);
+        let Program { src, code } = &*program;
         for (name, func) in &code.tests {
             // Every test starts fresh; its output is shown only if it fails.
             let mut host = Host::new(perms.clone(), vec![], false);
-            let mut vm = Vm::new(&code, &mut host);
+            host.program = Some(program.clone());
+            let mut vm = Vm::new(code, &mut host);
             let problem = match vm.init().and_then(|()| vm.call(*func)) {
                 Ok(v) if v.tag() == 1 => Some(format!("stopped by an error: {}\n", v.show(&code.types))),
                 Ok(_) => None,
                 Err(Trap::Exit(c)) => Some(format!("the test ended the program with exit({c})\n")),
-                Err(Trap::Panic(m, t)) => Some(render_trap(&src, &m, &t)),
+                Err(Trap::Panic(m, t)) => Some(render_trap(src, &m, &t)),
             };
             match problem {
                 None => {
