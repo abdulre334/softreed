@@ -269,7 +269,7 @@ mod imp {
                 let id = c.last_insert_rowid();
                 return Ok(vec![Value::list(vec![cell(1, Value::Int(n as i64)), cell(1, Value::Int(id))])]);
             }
-            let names = s.column_names().iter().map(|n| cell(3, Value::str(*n))).collect::<Vec<_>>();
+            let names = s.column_names().map(|n| cell(3, Value::str(n))).collect::<Vec<_>>();
             let width = names.len();
             let mut out = vec![Value::list(names)];
             let mut rows = s.query(rusqlite::params_from_iter(params))?;

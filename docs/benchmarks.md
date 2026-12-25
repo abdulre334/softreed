@@ -4,15 +4,15 @@
 
 Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39, 2 CPU(s), 15 rounds, median
 
-SoftReed 0.1.0; Python 3.13.18; Lua 5.4.6 
+SoftReed 1.0.0-rc.1; Python 3.13.18; Lua 5.4.6 
 
 | Program | SoftReed | Python | Lua |
 |---|---:|---:|---:|
-| hello | 2 ms | 13 ms | 1 ms |
-| fib | 208 ms | 236 ms | 130 ms |
-| sieve | 548 ms, 50 MB | 383 ms, 34 MB | 298 ms, 99 MB |
-| words | 382 ms | 155 ms | 70 ms |
-| nbody | 317 ms | 191 ms | - |
+| hello | 3 ms | 14 ms | 1 ms |
+| fib | 209 ms | 235 ms | 129 ms |
+| sieve | 572 ms, 52 MB | 411 ms, 34 MB | 305 ms, 99 MB |
+| words | 415 ms | 153 ms | 71 ms |
+| nbody | 326 ms | 197 ms | - |
 
 Processor: Intel Xeon at 2.10 GHz, shared virtual machine, so expect some noise. 25 December 2026. Release build with Rust 1.100.1. Python is CPython without its experimental JIT; Lua is the plain interpreter.
 
@@ -30,6 +30,8 @@ Processor: Intel Xeon at 2.10 GHz, shared virtual machine, so expect some noise.
 python bench/run.py target/release/reed 15
 ```
 
-**Compiler.** A generated file with 90,000 lines (10,000 functions) was read, checked, compiled and started in 0.5 seconds (version 0.1). The program `reed` is 2.2 MB on Windows; 0.8 MB of that is the browser build.
+**Against 0.2.** Measured one after the other on the same machine, 0.2 needed 218, 534, 379 and 353 ms for fib, sieve, words and nbody: no difference beyond noise.
 
-**Not measured yet:** input and output speed, long-running programs, concurrency (does not exist), Windows, and comparisons with compiled languages, which would be much faster.
+**Compiler.** A generated file with 90,000 lines (10,000 functions) was read, checked, compiled and started in 0.5 seconds (version 0.1). The program `reed` is about 9 MB; most of the growth since 0.2 is TLS and SQLite.
+
+**Not measured yet:** input and output speed, long-running programs, tasks, databases, Windows, and comparisons with compiled languages, which would be much faster.

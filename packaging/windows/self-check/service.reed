@@ -1,0 +1,61 @@
+// The server of the self-check.
+import std.crypto
+import std.env
+import std.fs
+import std.server
+import std.sqlite
+import std.time
+
+const file = "self-check-files/check.db"
+
+const done = "self-check-files/done"
+
+// The app runs in a frame; the script around it looks at what a visitor would see.
+const frame = r#"<!doctype html><p id="r"></p><iframe id="f" src="/app#/start" width="600" height="400"></iframe><img src="/hold">
+<script>
+const look = setInterval(() => {
+  const d = document.getElementById("f").contentDocument, main = d && d.querySelector("main");
+  if (!main || !main.innerText.includes("END")) return;
+  clearInterval(look);
+  const i = d.querySelector("img");
+  document.getElementById("r").textContent = "RESULT " + main.innerText.split("LOG ")[1].split(" END")[0] + (i.complete && i.naturalWidth ? ", picture" : "") + (i.clientWidth === 40 ? ", style" : "");
+  fetch("/done");
+}, 50);
+</script>"#
+
+fn work() -> Result[Str] {
+    let db = sqlite.open(file)?
+    db.script("CREATE TABLE IF NOT EXISTS users (name TEXT, password TEXT)")?
+    let stored = crypto.hash_password("a long password")?
+    _ = db.execute("INSERT INTO users VALUES (?, ?)", [sqlite.text("Sana 😀"), sqlite.text(stored)])?
+    let row = db.first("SELECT * FROM users WHERE name = ?", [sqlite.text("Sana 😀")])?.or_fail("the row is gone")?
+    let back = row.text("password") ?? ""
+    if not crypto.verify_password("a long password", back) { return fail("the right password was refused") }
+    if crypto.verify_password("another password", back) { return fail("a wrong password was accepted") }
+    ok("all good")
+}
+
+fn main() -> Result[()] {
+    let port = fs.read_text("self-check-files/port.txt")?.trim().to_int().or_fail("no port")?
+    let page = env.args().first().or_fail("which page?")?
+    server.serve(port, [
+        server.get("/ready", fn(_) { server.text("ready") }),
+        server.get("/work", fn(_) { match work() { ok(t) => server.text(t), err(e) => server.problem(500, e.message) } }),
+        server.get("/", fn(_) { server.html(frame) }),
+        server.get("/app", fn(_) { server.html(fs.read_text(page).expect("the page was built")) }),
+        server.get("/done", fn(_) {
+            fs.write_text(done, "").expect("this folder is ours")
+            server.text("")
+        }),
+        // Chrome prints the page once this has answered.
+        server.get("/hold", fn(_) {
+            var left = 200
+            while left > 0 and not fs.exists(done) {
+                time.sleep(100)
+                left -= 1
+            }
+            server.text("")
+        }),
+        server.get("/stop", fn(_) { env.exit(0) })
+    ])
+}

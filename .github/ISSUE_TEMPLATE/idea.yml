@@ -1,0 +1,19 @@
+name: An idea
+description: For the language, the library or the tools
+labels: [idea]
+body:
+  - type: textarea
+    id: program
+    attributes:
+      label: Which real program is hard to write today?
+      description: Show the code as it is now. This helps more than a proposal.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would make it easier?
+  - type: textarea
+    id: cost
+    attributes:
+      label: What would it make harder?
+      description: Everything added stays for ever, and everybody has to learn it.

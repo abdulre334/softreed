@@ -15,10 +15,14 @@ text --lexer--> tokens --parser--> syntax tree --check--> typed tree (HIR) --cod
 | `hir.rs` | The typed tree: **the interface for every back end** |
 | `codegen.rs` | Typed tree to bytecode |
 | `value.rs`, `vm.rs` | Values and the machine |
-| `natives.rs` | Functions the library declares as `native fn`; the only code that touches the outside world. `Host` holds what a program may use, so a browser can supply its own |
+| `natives.rs` | Functions the library declares as `native fn`. With `system.rs` the only code that touches the outside world. `Host` holds what a program may use, so a browser can supply its own |
 | `driver.rs` | Finds modules, runs the stages, reads `reed.toml` |
 | `fmt.rs`, `repl.rs`, `main.rs` | Formatter, prompt, command |
-
+| `system.rs` | Native functions that need an operating system: HTTP client, SQLite, processes, cryptography. In the browser build each of them stops with a message |
+| `server.rs` | The HTTP server: one thread reads and writes each connection, a few workers with their own VM run the program |
+| `task.rs` | Threads. Copies values into a `Parcel` and back, because `Rc` cannot cross threads |
+| `debug.rs` | The debugger. With `--debug` the checker puts a `Pause` before each statement; without it nothing changes |
+| `doc.rs`, `lsp.rs` | `reed doc` and the language server |
 | `web.rs` | Runs a program for a page: text in, JSON out. Tested without a browser |
 | `page.rs` | Makes the `.html` files |
 
@@ -42,6 +46,12 @@ python tests/browser/chrome.py target/release/reed
 The last line needs `pip install playwright` and Chrome. Settings for the stack and memory of the module are in `.cargo/config.toml`.
 
 ## Things worth knowing
+
+**Traits** are resolved in two ways. If the type is known, the checker picks the function. Inside `fn f[T: Shape](x: T)` it emits `CallTrait`, and the VM looks up the type of the value in a small table. No trait call can fail at run time: the checker has proved that an impl exists.
+
+**Editors** get an `Index` from the checker: where names are used and defined, and the type of every expression. It is only collected when `Mode::index` is set.
+
+**Packages** are modules with a longer name: `shapes:round` is `round.reed` of the package `shapes`. `driver.rs` explains the names.
 
 **The library declares its own types.** `lib/core.reed` contains the signatures of all built-in methods, many with ordinary bodies. The checker has no special table for `List.push`. To add a native function: declare it in `lib/`, add it to `TABLE` in `natives.rs`; a missing one is reported by the first run.
 

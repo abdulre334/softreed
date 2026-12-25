@@ -2,8 +2,9 @@
 //! "internal error" at run time (that would be a hole in the type checker), and the
 //! formatter never changes meaning. Fixed seeds, so a failure can be repeated.
 //! More rounds: `FUZZ=200000 cargo test --release --test fuzz`
+use softreed::check::Mode;
 use softreed::diag::Sources;
-use softreed::driver::{compile, execute, Root, Unit};
+use softreed::driver::{analyze, compile, execute, Root, Unit};
 use softreed::fmt;
 use softreed::natives::{Host, Perms, Program};
 
@@ -24,6 +25,23 @@ const SEEDS: &[&str] = &[
     include_str!("../examples/web/expenses.reed"),
     include_str!("reed/std/library_test.reed"),
     "enum L { End\n Node(Int, L) }\nfn f(mut x: List[Int], l: L) -> Int? {\n match l { L.End => none\n L.Node(n, L.End) => some(n)\n L.Node(_, r) => f(mut x, r) }\n}\nvar xs = [1, 2]\nprint(f(mut xs, L.Node(1, L.End)))\nfor i, x in xs { xs[i] += x\n if x == 2 { break } }\nlet g = fn(a: Int) -> Int { a + xs.len() }\nprint(g(1))\nwhile let some(q) = xs.pop() { print([q, if q > 1 { continue } else { 0 }]) }\nvar m = [\"a\": [1.5]]\nm[\"a\"].push(2.0)\nprint(m)\n",
+    r##"trait Shape { fn area(self) -> Int
+    fn name(self) -> Str { "s{self.area()}" } }
+struct Sq { n: Int }
+impl Shape for Sq { fn area(self) -> Int { self.n * self.n } }
+impl Shape for Int { fn area(self) -> Int { self } }
+impl[T: Shape] Shape for List[T] { fn area(self) -> Int { self.fold(0, fn(t, s) { t + s.area() }) } }
+fn show[T: Shape + Eq](x: T, y: (fn(T) -> Int)?) -> Str { match y { some(f) if f(x) > 1 => x.name(), some(_) | none => "none" } }
+print(show([Sq { n: 2 }], some(fn(l) { l.len() })))
+print(show(3, none))
+"##,
+    r##"import std.task
+import std.time
+fn kind(n: Int) -> Str { match n { 0 | 1 => "a", x if x < 0 => "b{x}", _ => "c" } }
+print(task.map([0, 5, -1], kind))
+print(time.parse("2026-01-31")?.add_months(1).text())
+print([3, 1, 3].unique().chunks(2).flat_map(fn(l) { l }).group_by(fn(x) { x > 1 }))
+"##,
 ];
 
 fn pieces(s: &str) -> Vec<String> {
@@ -42,6 +60,9 @@ fn check_one(text: &str) {
     if let Ok(once) = fmt::format(text) {
         assert_eq!(fmt::format(&once).ok().as_ref(), Some(&once), "formatting twice differs:\n{text}");
     }
+    // What an editor asks for must survive the same texts.
+    let mode = Mode { index: true, ..Mode::default() };
+    analyze(&mut Sources::default(), &Unit { name: "fuzz", module: "fuzz", text, root: Root::None, mode });
     let mut src = Sources::default();
     let unit = Unit { name: "fuzz", module: "fuzz", text, root: Root::None, mode: Default::default() };
     match compile(&mut src, &unit) {

@@ -58,7 +58,7 @@ fn a_bug_in_an_app_stops_it_with_a_message() {
             &[],
             "",
         );
-        assert!(r.contains("already called"), "{r}");
+        assert!(r.contains("already running"), "{r}");
     });
 }
 

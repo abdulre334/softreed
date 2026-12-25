@@ -1,0 +1,45 @@
+// The page of the self-check. It goes through everything by itself and shows the result.
+import std.web
+
+struct State {
+    log: List[Str]
+}
+
+enum Msg {
+    Path(Str)
+    Timer
+    Answer(Result[web.Answer])
+}
+
+fn update(old: State, msg: Msg) -> web.Step[State, Msg] {
+    var s = old
+    match msg {
+        Msg.Path("/start") => {
+            web.save("word", "kept 😀")
+            return web.step_with(s, [web.go("/second")])
+        }
+        Msg.Path("/second") => {
+            s.log.push("address")
+            if web.load("word") == some("kept 😀") { s.log.push("saved data") }
+            return web.step_with(s, [web.after(50, Msg.Timer)])
+        }
+        Msg.Path(_) => {}
+        Msg.Timer => {
+            s.log.push("timer")
+            return web.step_with(s, [web.fetch("/work", Msg.Answer)])
+        }
+        Msg.Answer(ok(a)) => if a.body == "all good" { s.log.push("server") }
+        Msg.Answer(err(e)) => s.log.push(e.message)
+    }
+    web.step(s)
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    web.page("Self-check", [
+        web.heading("Self-check"),
+        web.image("assets/dot.svg", "a dot").class("dot"),
+        web.text("LOG {", ".join(s.log)}{if s.log.len() == 4 { " END" } else { "" }}")
+    ])
+}
+
+fn main() { web.launch(web.step(State { log: [] }), view, update, Msg.Path) }

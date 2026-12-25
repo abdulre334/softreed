@@ -1,5 +1,5 @@
 # 11. The command is `reed`
-**Status:** proposed, waits for approval of the product name
+**Status:** accepted for the command; the product name still needs a trademark search
 
 **Decision.** `reed`, extension `.reed`.
 

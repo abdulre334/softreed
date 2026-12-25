@@ -67,6 +67,13 @@ pub enum Root<'a> {
     Memory(&'a [(String, String)]),
 }
 
+/// The name under which other files of `root` import this one. A file elsewhere gets its
+/// own short name; nothing can import it, and `:` (as in `C:`) has a meaning in names.
+pub fn module_name(file: &Path, root: &Path) -> String {
+    let own = file.strip_prefix(root).ok().filter(|p| !p.is_absolute()).or(file.file_name().map(Path::new)).unwrap_or(file);
+    own.with_extension("").iter().map(|p| p.to_string_lossy().replace(':', "_")).collect::<Vec<_>>().join(".")
+}
+
 pub struct Unit<'a> {
     /// Shown in messages.
     pub name: &'a str,

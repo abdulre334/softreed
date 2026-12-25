@@ -8,18 +8,25 @@
 | Read files | **no** | `--allow-read` or `--allow-read=FOLDER` |
 | Write files | **no** | `--allow-write` or `--allow-write=FOLDER` |
 | Read environment variables | **no** | `--allow-env` |
-| Use the network, start programs, load libraries | **impossible** | Not in the language yet |
+| Connect to servers | **no** | `--allow-net` or `--allow-net=HOST` (also `HOST:PORT`) |
+| Listen for connections | **no** | `--allow-serve` |
+| Start other programs | **no** | `--allow-run` or `--allow-run=PROGRAM` |
+| Open a database file | **no** | reading and writing for its folder |
+| Load native libraries | **impossible** | |
 
 In a project, `allow = ["read=data", "env"]` in `reed.toml` does the same. **Read that line before you run somebody else's project**: whoever wrote the project wrote it. To run unknown code, run its file directly (`reed run src/main.reed`), which ignores `reed.toml`.
+
+`--allow-run` is the widest of them: a program that you let start others can do whatever those can. `--allow-net=HOST` is checked again for every redirect. SQL cannot leave its database file: `ATTACH` and `VACUUM INTO` are refused. [Packages](packages.md) have the rights of the program, never more.
 
 Folder limits resolve links and `..` before comparing. A link that points outside, or to nothing, is refused.
 
 ## In a browser
 
-A page made by `reed build` contains the program and may do three things: show a screen, react to its user, and keep up to 2 MB in that browser.
+A page made by `reed build` contains the program and may do four things: show a screen, react to its user, keep up to 2 MB in that browser, and ask the servers that were named when it was built.
 
-- The page's Content-Security-Policy forbids every network connection. Tested in Chrome.
-- The program describes screens with a fixed set of elements. Text is never read as HTML, and links must start with `http:`, `https:` or `mailto:`.
+- The page's Content-Security-Policy forbids every connection except to those servers; without `net=` there are none. Tested in Chrome.
+- Pictures and fonts are inside the page; a program cannot load others.
+- The program describes screens with a fixed set of elements. Text is never read as HTML, and links must start with `http:`, `https:`, `mailto:` or `#/`.
 - The WebAssembly module has no imports: it cannot reach the page or the network itself.
 - It runs in a worker with at most 1 GB of memory, and can be stopped.
 - **Not protected:** saved data is readable by anyone who uses the browser, and by other pages on the same address. The source code is in the page. The script rule `'unsafe-inline'` is needed for a single file; the protection against injected scripts is therefore that no HTML is ever parsed, not the policy.
@@ -27,14 +34,23 @@ A page made by `reed build` contains the program and may do three things: show a
 
 ## What the language rules out
 
-Use after free, double free, buffer overflow, null, uninitialised variables, data races (there are no threads), silent number overflow, silent conversions, ignored `Result`s, and code that runs when something is imported. The compiler and VM are safe Rust: `unsafe` is forbidden in `Cargo.toml`, and there are no dependencies. The small WebAssembly crate `web/` needs an exception to export function names; it contains no `unsafe` block.
+Use after free, double free, buffer overflow, null, uninitialised variables, data races (threads never share a value), silent number overflow, silent conversions, ignored `Result`s, and code that runs when something is imported. The compiler and VM are safe Rust: `unsafe` is forbidden in `Cargo.toml`. The crates it uses for TLS, cryptography and SQLite do contain unsafe Rust, C and assembly; they are widely used ([why these](adr/0015-dependencies.md)). The browser build has no dependencies. The small WebAssembly crate `web/` needs an exception to export function names; it contains no `unsafe` block.
 
-`reed` sends nothing over the network and collects nothing.
+`reed` itself sends nothing over the network and collects nothing. Only a program that you allowed to can connect to anything.
+
+## A server written in SoftReed
+
+The server is small on purpose. It reads strictly (one `Host`, one length, no folded lines, no chunked bodies), limits headers to 16 KB, bodies to 1 MB unless you ask for more, a request to 20 seconds, connections to 512 and work to some ten seconds. Line breaks in headers are refused, so text from outside cannot add one. `server.file` never leaves its folder. A panic answers 500 without details.
+
+What it does **not** do: HTTPS, limiting how often somebody asks, protection against floods, and deciding who may do what. Put a proxy in front, and see the [backend guide](backend.md#accounts) for accounts.
+
+Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as a minimum (19 MB, 2 passes, 1 lane) and 16 random bytes of salt. Random tokens are 32 bytes from the operating system.
 
 ## What is **not** protected
 
 - **This is not a sandbox for hostile code.** A program can use all memory and processor time. One text or list operation is limited to 1 GB, but a loop is not. For hostile code use a container or virtual machine as well.
 - Between checking a path and using it, another program could swap a folder for a link. Do not give folder permission to a place where untrusted users can write.
+- On Windows, `.bat` and `.cmd` files interpret their arguments themselves. Do not pass text from outside to them.
 - On Windows, device names such as `CON` and alternate data streams (`file.txt:x`) inside an allowed folder are not handled specially.
 - Error messages from the VM can contain data from your program. Do not show them to strangers.
 - Nobody outside the project has reviewed the code.

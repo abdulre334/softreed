@@ -82,6 +82,8 @@ test "searching lists" {
 
 test "time moves forward" {
     let start = time.elapsed_ms()
+    time.sleep(20)
+    assert(time.elapsed_ms() - start >= 20.0)
     assert(time.elapsed_ms() >= start)
     assert(time.now_ms() > 1700000000000)
 }

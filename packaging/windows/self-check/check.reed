@@ -1,0 +1,144 @@
+// Tries SoftReed on this computer and writes self-check.txt. It is a SoftReed program itself.
+import std.crypto
+import std.env
+import std.fs
+import std.http
+import std.process
+import std.task
+import std.time
+
+struct Check {
+    name: Str
+    problem: Str
+}
+
+fn check(name: Str, work: fn() -> Result[()]) -> Check {
+    print("... {name}")
+    let problem = match work() { ok(_) => "", err(e) => e.message }
+    if problem != "" { print("    PROBLEM: {problem}") }
+    Check { name: name, problem: problem }
+}
+
+fn need(condition: Bool, message: Str) -> Result[()] { if condition { ok() } else { fail(message) } }
+
+const folder = "self-check-files"
+const page = "self-check-files/page.html"
+
+fn reed() -> Str {
+    if fs.exists("reed.exe") { "./reed.exe" } else { env.get("REED") ?? "reed" }
+}
+
+/// Runs `reed` and wants success and some text in what it prints.
+fn runs(arguments: List[Str], text: Str) -> Result[()] {
+    let o = process.run(reed(), arguments)?
+    let all = o.text + o.errors
+    need(o.is_ok() and all.contains(text), "`reed {" ".join(arguments)}` ended with {o.code}: {all.trim().slice(0, all.trim().len().min(400))}")
+}
+
+fn chrome() -> Str? {
+    if let some(own) = env.get("CHROME") { return some(own) }
+    for base in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+        if let some(dir) = env.get(base) {
+            let full = "{dir}\\Google\\Chrome\\Application\\chrome.exe"
+            if fs.exists(full) { return some(full) }
+        }
+    }
+    none
+}
+
+/// The finished page, after its program has run.
+fn rendered(address: Str) -> Result[Str] {
+    let program = chrome().or_fail("Google Chrome was not found; set CHROME to its full path")?
+    let profile = env.get("SELF_CHECK_FOLDER").or_fail("SELF_CHECK_FOLDER is missing")?
+    let o = process.run(program, [
+        "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+        "--user-data-dir={profile}/chrome", "--dump-dom", address
+    ])?
+    ok(o.text)
+}
+
+/// Starts a server, asks it, and stops it again.
+fn server_and_page(address: Str) -> List[Check] {
+    let both = task.all([
+        fn() {
+            _ = process.run(reed(), ["run", "--allow-serve", "--allow-read={folder}", "--allow-write={folder}", "self-check/service.reed", page])
+            let nothing: List[Check] = []
+            nothing
+        },
+        fn() {
+            var tries = 0
+            while tries < 100 and not http.get("{address}/ready").is_ok() {
+                time.sleep(100)
+                tries += 1
+            }
+            let out = [
+                check("server, database and passwords", fn() {
+                    let r = http.get("{address}/work")?
+                    need(r.body == "all good", "the server answered {r.status}: {r.body}")
+                }),
+                check("a page in Chrome: everything but clicks", fn() {
+                    let dom = rendered("{address}/")?
+                    let parts = dom.split("RESULT ")
+                    let result = if parts.len() > 1 { parts[1].split("<")[0] } else { "nothing" }
+                    need(result == "address, saved data, timer, server, picture, style", "the page got as far as: {result}")
+                })
+            ]
+            _ = http.get("{address}/stop")
+            out
+        }
+    ])
+    both[1]
+}
+
+fn main() -> Result[()] {
+    if fs.is_dir(folder) { return fail("please delete the folder `{folder}` first; it is from an earlier check") }
+    fs.create_dir(folder)?
+    let system = env.get("OS") ?? "not Windows"
+    var checks = [
+        check("reed new, run, test, fmt, check", fn() {
+            runs(["new", "selfcheckplain"], "created")?
+            runs(["run", "selfcheckplain/src/main.reed"], "Hello, world!")?
+            runs(["test", "selfcheckplain/src"], "1 passed, 0 failed")?
+            runs(["fmt", "--check", "selfcheckplain/src"], "")?
+            runs(["check", "selfcheckplain/src"], "no errors")?
+            fs.remove_file("selfcheckplain/src/main.reed")?
+            fs.remove_file("selfcheckplain/src/greeting.reed")?
+            fs.remove_dir("selfcheckplain/src")?
+            fs.remove_file("selfcheckplain/reed.toml")?
+            fs.remove_file("selfcheckplain/.gitignore")?
+            fs.remove_dir("selfcheckplain")
+        }),
+        check("the tests of the library", fn() { runs(["test", "self-check/library"], "0 failed") }),
+        check("files are closed without permission", fn() {
+            let o = process.run(reed(), ["run", "self-check/closed.reed"])?
+            need(o.code == 101 and o.errors.contains("--allow-read"), "expected a refusal, found: {o.text}{o.errors}")
+        }),
+        check("umlauts, Urdu and emoji in names and text", fn() {
+            let file = "{folder}/ä اردو 😀.txt"
+            fs.write_text(file, "سلام 😀")?
+            need(fs.read_text(file)? == "سلام 😀" and fs.list_dir(folder)?.contains("ä اردو 😀.txt"), "the text came back changed")
+        }),
+        check("HTTPS with the certificates of this system", fn() {
+            let r = http.get("https://example.com/")?
+            need(r.status == 200, "status {r.status}")
+        }),
+        check("HTTPS refuses a wrong certificate", fn() {
+            match http.get("https://wrong.host.badssl.com/") {
+                ok(_) => fail("a wrong certificate was accepted")
+                err(e) => need(e.message.contains("certificate"), "could not be tried: {e.message}")
+            }
+        }),
+        check("build a page", fn() { runs(["build", "--allow-net=self", "--out={page}", "self-check/page.reed"], "made") })
+    ]
+    let port = 40000 + (crypto.random_token().slice(0, 1).code() ?? 0) * 7
+    fs.write_text("{folder}/port.txt", "{port}")?
+    checks = checks.concat(server_and_page("http://127.0.0.1:{port}"))
+
+    let bad = checks.filter(fn(c) { c.problem != "" })
+    var report = "SoftReed self-check, {time.now().text()}, {system}\n"
+    for c in checks { report += if c.problem == "" { "ok       {c.name}\n" } else { "PROBLEM  {c.name}\n         {c.problem}\n" } }
+    report += "\n{checks.len() - bad.len()} of {checks.len()} checks passed\n"
+    fs.write_text("self-check.txt", report)?
+    print("\n" + report)
+    if bad.is_empty() { ok() } else { fail("{bad.len()} check(s) found a problem") }
+}

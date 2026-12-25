@@ -1,13 +1,13 @@
 # SoftReed language specification
 
-Version 0.1. This describes what the implementation does today. Every `reed` code block in this file is compiled and run by the test suite, so it cannot drift from the compiler. Things that do not exist yet are in the [roadmap](roadmap.md), not here.
+Version 1.0. This describes what the implementation does today. Every `reed` code block in this file is compiled and run by the test suite, so it cannot drift from the compiler. Things that do not exist yet are in the [roadmap](roadmap.md), not here.
 
 ## 1. Source text
 
 - UTF-8, file extension `.reed`. A byte-order mark and a `#!` first line are ignored.
 - `//` starts a comment. `///` is the convention for documentation.
 - Names use `a-z A-Z 0-9 _`. **Types and enum variants start with a capital letter; everything else starts with a lowercase letter or `_`.** The compiler enforces this, which is also what keeps the grammar unambiguous.
-- Reserved words: `and break const continue else enum err false fn for if import in let match mut native none not ok or pub return self some struct test true var where while`.
+- Reserved words (`trait` and `impl` are only special where a declaration can start): `and break const continue else enum err false fn for if import in let match mut native none not ok or pub return self some struct test true var where while`.
 
 A statement ends at the end of the line. It continues on the next line when the line ends with an operator, `,`, `.` or an open `(` or `[`, or when the next line starts with `.name`. There is no `;`.
 
@@ -16,18 +16,21 @@ A statement ends at the end of the line. It continues on the next line when the 
 `{x}` repeats, `[x]` is optional, `NL` is a line end. Lists allow a trailing comma.
 
 ```text
-file      = { import | function | struct | enum | const | test | statement }
+file      = { import | function | struct | enum | trait | impl | const | test | statement }
 import    = "import" name { "." name } NL
 function  = ["pub"] "fn" name [tparams] "(" [param {"," param}] ")" ["->" type] ["where" bound {"," bound}] block
 tparams   = "[" bound {"," bound} "]"
-bound     = Type [":" Type {"+" Type}]
+bound     = Type [":" Trait {"+" Trait}]
+trait     = ["pub"] "trait" Type "{" { function | function-without-block NL } "}"
+impl      = "impl" [tparams] Trait "for" type "{" { function } "}"
+Trait     = [name "."] Type
 param     = ["mut"] ("self" | name ":" type)
 struct    = ["pub"] "struct" Type [tparams] "{" { ["pub"] name ":" type (NL|",") | function } "}"
 enum      = ["pub"] "enum" Type [tparams] "{" { Type ["(" type {"," type} ")"] (NL|",") | function } "}"
 const     = ["pub"] "const" name [":" type] "=" expr NL
 test      = "test" string block
 
-type      = ( [name "."] Type ["[" type {"," type} "]"] | "()" ) ["?"]
+type      = ( [name "."] Type ["[" type {"," type} "]"] | "()" | "(" type ")" ) ["?"]
           | "fn" "(" [type {"," type}] ")" ["->" type]
 
 block     = "{" { statement } "}"
@@ -37,7 +40,8 @@ statement = ("let" | "var") name [":" type] "=" expr
           | "while" condition block
           | "for" name ["," name] "in" expr [".." expr] block
           | expr
-condition = expr | "let" pattern "=" expr
+condition = expr | "let" patterns "=" expr
+patterns  = pattern {"|" pattern}
 
 expr      = or ["??" expr]
 or        = and {"or" and}
@@ -55,12 +59,12 @@ primary   = number | string | "true" | "false" | "none" | name | "self" | Type
           | "[" [expr {"," expr}] "]" | "[" expr ":" expr {"," expr ":" expr} "]" | "[:]"
           | "(" expr ")" | "()" | block
           | "if" condition block ["else" (block | if)]
-          | "match" expr "{" { pattern "=>" (expr | assignment) (NL|",") } "}"
+          | "match" expr "{" { patterns ["if" expr] "=>" (expr | assignment) (NL|",") } "}"
           | "fn" "(" [name [":" type] {"," ...}] ")" ["->" type] block
           | "return" [expr] | "break" | "continue"
 pattern   = "_" | name | ["-"] number | string | "true" | "false"
-          | "none" | ("some" | "ok" | "err") "(" pattern ")"
-          | [name "."] Type "." Type ["(" pattern {"," pattern} ")"]
+          | "none" | ("some" | "ok" | "err") "(" patterns ")"
+          | [name "."] Type "." Type ["(" patterns {"," patterns} ")"]
 ```
 
 Limits, so that hostile input cannot exhaust the compiler: 200 open brackets, 250 levels of nested syntax, 1,000 operators or calls in one chain, 8 levels of strings inside strings.
@@ -182,7 +186,7 @@ fn largest[T: Ord](items: List[T]) -> T? {
 print(largest([3, 9, 4]))
 ```
 
-Type parameters have three possible bounds: `Eq` (`==`), `Ord` (`<`) and `Key` (usable as a map key or set item; not `Float`, not functions). Without a bound a function can only pass such values around.
+Type parameters can have bounds: `Eq` (`==`), `Ord` (`<`), `Key` (usable as a map key or set item; not `Float`, not functions), and your own [traits](#8-traits). `[T: Ord + Shape]` asks for two. Without a bound a function can only pass such values around.
 
 Function values are written `fn(x) { x * 2 }`. Their types are usually inferred. They keep their own copy of the outer variables they use and cannot change them.
 
@@ -230,7 +234,62 @@ fn name(value: Int?) -> Str {
 }
 ```
 
-## 8. Control flow
+A pattern may list alternatives with `|`; such a pattern cannot give names to values. A condition after `if` limits a case. A case with a condition does not count when the compiler checks that every value is covered, because the condition may be false.
+
+```reed
+fn size(n: Int) -> Str {
+    match n {
+        0 => "nothing"
+        1 | 2 | 3 => "a few"
+        x if x < 0 => "less than nothing"
+        _ => "many"
+    }
+}
+print([0, 2, -5, 100].map(size))
+```
+
+## 8. Traits
+
+A trait names functions that several types have. `impl Trait for Type` supplies them. A function with a body in the trait is used by every type that does not write its own.
+
+```reed
+trait Shape {
+    fn area(self) -> Float
+    fn describe(self) -> Str { "area {self.area().fixed(1)}" }
+}
+
+struct Square { side: Float }
+struct Circle { radius: Float }
+
+impl Shape for Square { fn area(self) -> Float { self.side * self.side } }
+impl Shape for Circle { fn area(self) -> Float { 3.14159 * self.radius * self.radius } }
+
+// A list of shapes has an area too.
+impl[T: Shape] Shape for List[T] {
+    fn area(self) -> Float { self.fold(0.0, fn(sum, s) { sum + s.area() }) }
+}
+
+fn report[T: Shape](title: Str, shape: T) { print("{title}: {shape.describe()}") }
+
+report("one", Square { side: 2.0 })
+report("many", [Circle { radius: 1.0 }, Circle { radius: 2.0 }])
+```
+
+Rules:
+
+- Every function starts with `self` or `mut self`. `Self` stands for the type itself.
+- An impl must look exactly like the trait, and must cover a whole type: `for List[T]`, not `for List[Int]`.
+- It belongs in the module of the trait or of the type. So two libraries can never disagree about what `Shape for Square` means.
+- Built-in types can have traits too: `impl Shape for Int { ... }`.
+- A type that has a trait can be used wherever its bound asks for it. There is no type "any Shape": a list holds one type. For a mixed list use an enum.
+
+```reed reject
+trait Shape { fn area(self) -> Float }
+fn total[T: Shape](items: List[T]) -> Float { items.fold(0.0, fn(t, s) { t + s.area() }) }
+print(total(["not a shape"]))
+```
+
+## 9. Control flow
 
 `if`, `match` and blocks are expressions. `for` loops over a range (`a..b`, without `b`), a `List`, `Set` or `Str`; with two names over a `List` (index, item) or a `Map` (key, value). It works on the value as it was when the loop began. `if let` and `while let` run while a pattern matches.
 
@@ -243,7 +302,7 @@ for name, age in ages {
 if let some(age) = ages.get("Ali") { print(age) }
 ```
 
-## 9. Errors
+## 10. Errors
 
 There are two kinds, and they never mix.
 
@@ -280,13 +339,13 @@ If `main` returns `err`, or `?` fails at the top level of a script, the message 
 | 2 | wrong use of the command line |
 | 101 | the program stopped because of a bug |
 
-## 10. Modules
+## 11. Modules
 
 Each file is a module. `import util.text` loads `util/text.reed`, starting from the project's `src` folder, or from the folder of the file you run; it is then used as `text.name`. Only `pub` items are visible outside. A struct with a private field can only be created by its own module. Modules may import each other. Importing never runs code: only the file being run may have statements outside functions. Spelling must match the file name exactly, on Windows as well.
 
-`std.*` modules are built in; see the [library reference](library.md).
+`std.*` modules are built in; see the [library reference](library.md). Code of other projects comes in as a [package](packages.md).
 
-## 11. Programs and tests
+## 12. Programs and tests
 
 Browser apps are described in [web-apps.md](web-apps.md).
 
@@ -299,6 +358,17 @@ test "doubles" { assert_eq(double(4), 8) }
 print(double(2))
 ```
 
-## 12. Permissions
+## 13. Tasks
 
-A program may not read files, write files or read environment variables unless whoever runs it allows it. See the [security model](security-model.md).
+`task.map` and `task.all` from `std.task` call functions on several processor cores. A task gets copies of the values it uses and gives back a copy of its result, so two tasks can never change the same value: there are no locks and no data races. A panic in a task stops the program.
+
+```reed
+import std.task
+print(task.map([1, 2, 3], fn(n) { n * n }))
+```
+
+There is no `async`. Waiting for several slow things at once is `task.map` over them; a server handles its requests in parallel by itself.
+
+## 14. Permissions
+
+A program may not read or write files, read environment variables, use the network or start programs unless whoever runs it allows it. See the [security model](security-model.md).

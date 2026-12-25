@@ -1,0 +1,25 @@
+name: Something is wrong
+description: A crash, a wrong result, or a message that does not help
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Is it a security problem? Please use "Report a vulnerability" on the Security tab instead.
+  - type: textarea
+    id: program
+    attributes:
+      label: The smallest program that shows it
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: seen
+    attributes:
+      label: What happened, and what did you expect?
+      description: Copy the whole message.
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Output of `reed version`, and your system
+      placeholder: SoftReed 1.0.0-rc.1, Windows 11
+    validations: { required: true }

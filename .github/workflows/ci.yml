@@ -1,3 +1,4 @@
+# This file has not run yet: the repository was never on GitHub.
 name: CI
 on:
   push:
@@ -15,9 +16,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --release
-      - run: cargo run --release -- fmt --check lib
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --release
+      - run: cargo run --locked --release -- fmt --check lib
       - uses: actions/upload-artifact@v4
         with:
           name: reed-${{ matrix.os }}
@@ -25,12 +26,29 @@ jobs:
             target/release/reed
             target/release/reed.exe
   browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --locked --release
+      - run: pip install playwright
+      # Google Chrome is part of the images of GitHub.
+      - run: python tests/browser/chrome.py target/release/reed
+  wasm:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
-      - run: cargo build -p softreed-web --profile wasm --target wasm32-unknown-unknown
+      - run: cargo build --locked -p softreed-web --profile wasm --target wasm32-unknown-unknown
       - run: cp target/wasm32-unknown-unknown/wasm/softreed_web.wasm web/reed.wasm
-      - run: cargo test --release
-      - run: pip install playwright
-      - run: python tests/browser/chrome.py target/release/reed
+      - run: cargo test --locked --release --test web
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit

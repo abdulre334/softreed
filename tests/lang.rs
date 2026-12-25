@@ -574,6 +574,11 @@ print(go(1))",
     no("impl Shape for List[Int] { fn area(self) -> Float { 1.0 } }", "must cover the whole type");
     no("impl Nope for Int { }", "unknown trait `Nope`");
     no("trait Bad { fn make() -> Int }", "must start with `self`");
+    // Found by fuzzing: this crashed the compiler when the function was called.
+    no(
+        "trait Bad { fn make() -> Int }\nimpl Bad for Int { fn make() -> Int { 1 } }\nfn f[T: Bad](x: T) -> Int { x.make() }",
+        "must start with `self`",
+    );
     no("trait Eq { }", "already in use");
     no("trait Shape { }", "defined twice");
     no("trait Two { fn area(self) -> Int }\nimpl Two for Int { fn area(self) -> Int { 1 } }\nprint(1.area())", "several traits");

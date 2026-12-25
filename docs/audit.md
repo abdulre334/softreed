@@ -1,5 +1,7 @@
 # Project audit and browser plan
 
+> **Historical.** Written for an earlier version and kept for its reasons. What works today is in the [specification](spec.md), the [guides](../README.md#documents) and the [limitations](known-limitations.md).
+
 25 December 2026, before and during the first browser phase. The original brief, the real Windows results reported by the owner, all documents and the whole source were reviewed. Evidence is marked: **[W]** real Windows (reported by the owner), **[Wine]**, **[L]** Linux, **[C]** Google Chrome 159 on Linux.
 
 ## A. Original vision against what existed

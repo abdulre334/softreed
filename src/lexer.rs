@@ -128,7 +128,7 @@ impl Lexer<'_> {
             if c == '\n' {
                 self.pos += 1;
                 let grouped = inside && open.is_empty() || matches!(open.last(), Some(("(" | "[", _)));
-                if !grouped && !out.last().map_or(true, |t| continues(&t.tok)) && !self.next_line_is_method() {
+                if !grouped && out.last().is_some_and(|t| !continues(&t.tok)) && !self.next_line_is_method() {
                     out.push(Token { tok: Tok::Newline, span: self.span(start) });
                 }
                 continue;

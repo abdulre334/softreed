@@ -1,6 +1,5 @@
 # Apps for the browser
 
-**Experimental.** `std.web` works and is tested in Chrome, but its functions may still change.
 
 ## Try it without installing anything
 
@@ -96,25 +95,93 @@ web.run(State { name: "", loud: false }, view, update)
 
 | For | Functions |
 |---|---|
-| Text | `heading subheading text note alert link stat nothing cell` |
-| Layout | `page column row grid card` |
-| Controls | `button button_as field number_field secret_field text_area checkbox choice form tabs` |
-| Data | `table bars` |
+| Text | `heading subheading text note alert link link_to stat nothing cell list` |
+| Pictures | `image` |
+| Layout | `page column row grid card`, and for your own design `screen header navigation content footer box` |
+| Controls | `button button_as field number_field date_field secret_field text_area checkbox choice form tabs` |
+| Data | `table bars line_chart` |
+| On any part | `.class(name)`, `.error(message)`, `.described(text)` |
 | Keeping data | `save load` |
+| Addresses, servers, time | `launch step step_with go back segments fetch post_json send after` |
 
 Details are in the [library reference](library.md#stdweb). Screens are functions, so your own components are just functions that return a `web.Node`.
 
-**Several screens:** keep the name of the screen in the state and choose with `if` or `match`. `examples/web/expenses.reed` shows this with `web.tabs`.
+**Several screens:** keep the name of the screen in the state and choose with `match`; `examples/web/expenses.reed` shows this with `web.tabs`. With `web.launch` each screen can have its own address.
 
 **Testing:** `update` is an ordinary function. Test it with `reed test`, no browser needed.
 
-## What does not exist yet
+## Your own look
 
-Network requests, a separate address for each screen, your own styles, images, drawing, timers, sound, file upload.
+Put CSS into the file with the same name as your program: `shop.css` next to `shop.reed`, or `src/style.css` in a project. `.class("name")` gives a part a class. Everything the app shows is inside `.reed-app`, and its colors are variables you can change:
+
+```text
+.reed-app { --main: #8a2be2; --paper: #fff; }
+.reed-app .price { font-size: 2rem; transition: color .3s; }
+```
+
+A part keeps its element when the screen changes, so CSS transitions and animations work when you change a class.
+
+Pictures and fonts go into the folder `assets`, next to `src` or next to a single file. `reed build` puts them inside the page: `web.image("assets/logo.svg", "Our logo")`, or `url(assets/font.woff2)` in the CSS. `assets/icon.svg` becomes the icon of the browser tab.
+
+## Addresses, servers and time
+
+`web.launch` is `web.run` for apps that need more than clicks. `update` then returns a **step**: the new state, and what the page must do next. Each job sends a message when it is done.
+
+```reed web
+import std.web
+
+struct State {
+    path: Str
+    quote: Str
+}
+
+enum Msg {
+    Path(Str)
+    Load
+    Loaded(Result[web.Answer])
+    Forget
+}
+
+fn update(old: State, msg: Msg) -> web.Step[State, Msg] {
+    var s = old
+    match msg {
+        Msg.Path(path) => s.path = path
+        Msg.Load => {
+            s.quote = "one moment..."
+            return web.step_with(s, [web.fetch("https://api.example.com/quote", Msg.Loaded)])
+        }
+        Msg.Loaded(ok(answer)) if answer.is_ok() => {
+            s.quote = answer.body
+            // After ten seconds it disappears again.
+            return web.step_with(s, [web.after(10000, Msg.Forget)])
+        }
+        Msg.Loaded(ok(answer)) => s.quote = "the server answered with status {answer.status}"
+        Msg.Loaded(err(e)) => s.quote = e.message
+        Msg.Forget => s.quote = ""
+    }
+    web.step(s)
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    let menu = web.navigation([web.link_to("Home", "/"), web.link_to("About", "/about")])
+    match web.segments(s.path) {
+        parts if parts == ["about"] => web.page("About", [menu, web.text("Made with SoftReed.")])
+        _ => web.page("Home", [menu, web.button("Get a quote", Msg.Load), web.text(s.quote)])
+    }
+}
+
+fn main() { web.launch(web.step(State { path: "/", quote: "" }), view, update, Msg.Path) }
+```
+
+- **Addresses** look like `page.html#/about`. `Msg.Path` arrives at the start and whenever the address changes, also through the back and forward buttons. `web.go("/about")` opens one from `update`.
+- **Servers** must be named when you build: `reed build --allow-net=api.example.com app.reed`, or `allow = ["net=api.example.com"]` in `reed.toml`. `net=self` is the server the page came from; then `web.fetch("/api/items", ...)` works. The browser enforces the list. The other server must also allow your page (CORS), unless it is the same one.
+- An answer such as 404 is an `Answer`; `err` means that no answer came in 30 seconds.
+
+`examples/portfolio` shows addresses and design, `examples/weather` a public service, `examples/notes` a page with its own server.
 
 ## Logins and passwords
 
-`secret_field` hides what is typed. **That does not make a login safe.** Everything in a browser app can be read and changed by the person using it, including a check like "is the password right". Real accounts need a server that keeps password hashes and makes the decision. SoftReed cannot write that server yet, so do not collect real passwords with it.
+`secret_field` hides what is typed. **That does not make a login safe.** Everything in a browser app can be read and changed by the person using it, including a check like "is the password right". Real accounts need a server that keeps password hashes and makes the decision. SoftReed can write that server too: see the [backend guide](backend.md#accounts) and `examples/notes`.
 
 `web.save` is not secret either: anybody who uses the same browser can read it.
 

@@ -13,12 +13,15 @@ cargo fmt
 cargo clippy --all-targets
 cargo test --release
 cargo run --release -- fmt --check lib
+cargo run --release -- doc --std > docs/library.md
 ```
 
 - A bug fix comes with a test that fails without it.
 - A new rule comes with a program that is accepted and one that is refused, in `tests/lang.rs`.
 - Change the specification and the changelog in the same commit. Code in `docs/` marked `reed` is run by the tests.
 - A decision that is hard to undo gets a page in `docs/adr/`.
+- Changes in `src/`, `lib/` or `web/src/` need a new `web/reed.wasm`; a test reminds you, and [architecture](docs/architecture.md#the-browser-build) says how.
+- A new crate needs a decision record, and `python tools/third_party.py` writes its licence down.
 - Never disable a failing test without writing down why.
 - AI-written code is welcome if you have read it, understood it and can answer questions about it.
 

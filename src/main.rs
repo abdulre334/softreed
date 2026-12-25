@@ -6,7 +6,9 @@ mod page;
 use softreed::check::Mode;
 use softreed::debug::Debugger;
 use softreed::diag::{Diag, Sources};
-use softreed::driver::{compile, compile_with, execute, grant, parse_manifest, read_source, render_trap, Manifest, Root, Unit};
+use softreed::driver::{
+    compile, compile_with, execute, grant, module_name, parse_manifest, read_source, render_trap, Manifest, Root, Unit,
+};
 use softreed::natives::{Host, Perms, Program};
 use softreed::vm::{Trap, Vm};
 use softreed::{fmt, repl, EXT, LANG};
@@ -181,8 +183,7 @@ fn build_as(src: &mut Sources, file: &Path, root: Option<&Path>, mode: Mode) -> 
         }
     };
     let root = root.or(file.parent().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p }));
-    let module = file.strip_prefix(root.unwrap_or(Path::new(""))).unwrap_or(file).with_extension("");
-    let module = module.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(".");
+    let module = module_name(file, root.unwrap_or(Path::new("")));
     let name = file.display().to_string();
     match compile(src, &Unit { name: &name, module: &module, text: &text, root: root.map_or(Root::None, Root::Dir), mode }) {
         Ok((code, warnings)) => {

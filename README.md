@@ -1,6 +1,13 @@
-# SoftReed
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo-dark.svg">
+    <img src="brand/logo.svg" alt="SoftReed" width="420">
+  </picture>
+</p>
 
-A small, statically typed programming language for tools and automation you can trust. *(Working name, 0.1.0-dev, not yet released.)*
+<p align="center">One small language for programs, web apps and services.</p>
+
+SoftReed is a statically typed, memory-safe programming language. One program, `reed`, runs, checks, tests, formats, documents and debugs your code, turns it into a page for the browser, and serves it as a web service with a database.
 
 ```reed
 struct Task {
@@ -25,43 +32,66 @@ for line in ["write docs: 45", "review: 20", "lunch"] {
 print("{total} minutes")
 ```
 
-**You can tell what a line does by reading that line.**
+## Why
 
-- **Values never share changes.** Changing `b` never changes `a`. No borrow checker, no garbage-collection pauses.
+- **Values never share changes.** Changing `b` never changes `a`. No borrow checker, no garbage-collection pauses, no data races.
 - **Problems are visible.** `Int?` may be missing, `Result[Int]` may have failed, and ignoring either is a compile error. There is no null and there are no exceptions.
 - **No silent surprises.** Numbers do not convert or overflow silently. `match` must cover every case.
-- **Nothing without permission.** A program cannot read or write a file unless you allow it.
-- **Real apps in Chrome** (experimental). `reed build` turns a program into one `.html` file: screens, buttons, forms, tables, charts, saved data. [How](docs/web-apps.md)
-- **One small program**: runner, checker, tests, formatter, prompt and playground in 2.2 MB. No dependencies.
+- **Nothing without permission.** Files, network, other programs and settings are closed until you open them.
+- **The same language on both sides.** `reed build` makes one `.html` file; `std.server` answers it.
 
-## Honest status
+## Status: 1.0.0, release candidate 1
 
-This is an early version of a new language. It works and is tested, but **do not build anything important on it yet**: the language can still change, it is slower than Python in most of our [benchmarks](docs/benchmarks.md), it has no network, no packages and no editor support beyond highlighting. See [known limitations](docs/known-limitations.md).
+It works and is tested on Linux, in Chrome, and as a Windows program under Wine. It becomes 1.0.0 after a check on real Windows ([what is missing](docs/roadmap.md#before-the-final-100)). Please read before you build on it:
 
-## Try it
+- **Nobody outside the project has reviewed its security.** Do not trust it with data that could hurt people.
+- It is an interpreter, slower than Python in most of our [benchmarks](docs/benchmarks.md).
+- All [known limitations](docs/known-limitations.md) are written down.
+
+## Start
+
+[Install it](docs/install.md), then:
 
 ```text
-cargo build --release
-target/release/reed run examples/tour.reed
+reed new hello
+cd hello
+reed run
 ```
-
-The [getting-started guide](docs/getting-started.md) covers Windows step by step.
 
 | Command | |
 |---|---|
-| `reed run [file]` | run a file or the project in this folder |
+| `reed run [file]` | run a file or the project in this folder; `--break=LINE` debugs it |
 | `reed check` | find mistakes without running |
 | `reed test` | run the `test` blocks |
 | `reed fmt` | format code |
-| `reed new <name>` | start a project |
-| `reed repl` | try code line by line |
+| `reed new <name>` | start a project; `--web` for the browser, `--api` for a web service |
 | `reed build [file]` | make a web page from a program |
+| `reed doc` | documentation from comments |
+| `reed repl` | try code line by line |
 | `reed playground` | make a page to write and run code in the browser |
+| `reed lsp` | language server for editors; [extension for VS Code](docs/install.md#vs-code) |
+
+## Examples
+
+| | |
+|---|---|
+| [`examples/portfolio`](examples/portfolio) | a responsive site with its own design, pictures, fonts and addresses |
+| [`examples/web/calculator.reed`](examples/web/calculator.reed) | the smallest useful app |
+| [`examples/web/expenses.reed`](examples/web/expenses.reed) | a dashboard that keeps its data |
+| [`examples/web/signup_form.reed`](examples/web/signup_form.reed) | a form that checks its input |
+| [`examples/weather`](examples/weather) | live data from a public service |
+| [`examples/notes`](examples/notes) | a service with accounts, SQLite and its own page |
+| [`examples/files/sales.reed`](examples/files/sales.reed) | reads many CSV files, writes a report |
+| [`examples/tour.reed`](examples/tour.reed) | most of the language on one page |
 
 ## Documents
 
-[Getting started](docs/getting-started.md) · [Specification](docs/spec.md) · [Browser apps](docs/web-apps.md) · [Library](docs/library.md) · [Design report](docs/design-report.md) · [Decisions](docs/adr) · [Architecture](docs/architecture.md) · [Audit](docs/audit.md) · [Security model](docs/security-model.md) · [Roadmap and estimates](docs/roadmap.md) · [Limitations](docs/known-limitations.md) · [Compatibility](docs/compatibility.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+**Learn:** [Install](docs/install.md) · [Getting started](docs/getting-started.md) · [Three small projects](docs/tutorials.md) · [Browser apps](docs/web-apps.md) · [Web services](docs/backend.md) · [Tools](docs/tools.md) · [Packages](docs/packages.md)
+
+**Look up:** [Language reference](docs/spec.md) · [Standard library](docs/library.md) · [Limitations](docs/known-limitations.md) · [Security model](docs/security-model.md) · [Compatibility](docs/compatibility.md) · [Changelog](CHANGELOG.md)
+
+**Take part:** [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Decisions](docs/adr) · [Roadmap](docs/roadmap.md) · [Brand](brand/README.md) · [Reporting a security problem](SECURITY.md) · History: [design report](docs/design-report.md), [audit](docs/audit.md)
 
 ## Licence
 
-Your choice of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+Your choice of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE). The program contains other people's work: [THIRD-PARTY.txt](THIRD-PARTY.txt).

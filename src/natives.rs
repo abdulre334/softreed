@@ -741,6 +741,18 @@ pub static TABLE: &[Native] = &[
         },
         0,
     ),
+    (
+        "std.time.sleep",
+        |h, _, a| {
+            if h.start.is_none() {
+                return Err("a browser app cannot sleep; use `web.after`".into());
+            }
+            h.flush().map_err(|_| Stop::Exit(1))?;
+            std::thread::sleep(std::time::Duration::from_millis((*get!(a, 0, Int)).max(0) as u64));
+            Ok(Value::Unit)
+        },
+        1,
+    ),
     ("std.time.elapsed_ms", |h, _, _| Ok(Value::Float(h.start.map_or(h.clock_ms - h.begin_ms, |s| s.elapsed().as_secs_f64() * 1000.0))), 0),
     ("std.task.parallel", |h, _, _| Ok(Value::Bool(h.program.is_some() && !h.in_task && !h.browser)), 0),
     ("std.task.run_all", |h, _, a| crate::task::all(h, &a[0]), 1),

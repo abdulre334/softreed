@@ -2,6 +2,8 @@
 pub native fn now_ms() -> Int
 /// Milliseconds since the program started; never goes back. For measuring.
 pub native fn elapsed_ms() -> Float
+/// Waits. Not in a browser app: use `web.after` there.
+pub native fn sleep(ms: Int)
 
 /// A date and time in UTC. Make one with `now`, `from_ms`, `date` or `parse`.
 pub struct Time {

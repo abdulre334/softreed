@@ -2,21 +2,7 @@
 
 ## Install
 
-**Windows, from the ready-made program.** Put `reed.exe` in a folder of your choice, for example `C:\Tools\reed`. Open *Edit environment variables for your account*, choose `Path`, then *New*, and enter that folder. Open a new terminal and type:
-
-```text
-reed version
-```
-
-Windows may warn about an unknown program, because the file is not signed. If you prefer not to trust it, build it yourself.
-
-**Build it yourself (Windows, Linux, macOS).** Install Rust 1.80 or newer from https://rustup.rs. On Windows the installer also asks for the free Visual Studio Build Tools (C++ part, several GB). To avoid them, choose *customize* and the host `x86_64-pc-windows-gnu`. Then, in the project folder:
-
-```text
-cargo build --release
-```
-
-The program is `target\release\reed.exe` (or `target/release/reed`). Nothing is downloaded: there are no dependencies. Run the tests with `cargo test --release`.
+See [install](install.md) for Windows and Linux, and for building it yourself.
 
 ## First program
 
@@ -78,13 +64,33 @@ Without the option the program stops and tells you which option it needs.
 ## An app in Chrome
 
 ```text
+reed new shop --web
+cd shop
+reed build
+```
+
+Then open `dist/index.html`. Or try code in the browser first:
+
+```text
 reed playground
 ```
 
 This makes `playground.html`. Open it with a double click, choose *App: calculator* and press **Run**. To make your own app see [apps for the browser](web-apps.md); `reed build app.reed` turns a program into a page.
 
+## A web service
+
+```text
+reed new service --api
+cd service
+reed run
+```
+
+Then open http://127.0.0.1:8080/items. See the [backend guide](backend.md).
+
 ## Next
 
+- [Three small projects](tutorials.md), step by step.
+- [Editor, debugger and other tools](tools.md).
 - `examples/tour.reed` shows most of the language on one page.
 - The [specification](spec.md) has every rule, the [library reference](library.md) every function.
 - Coming from another language?

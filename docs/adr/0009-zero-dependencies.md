@@ -1,5 +1,5 @@
 # 9. No third-party code in 0.1
-**Status:** accepted for the core; will change for optional parts
+**Status:** replaced by [15](0015-dependencies.md); still true for the browser build
 
 **Decision.** Only the Rust standard library. Licence audit: nothing to audit. Building works offline.
 

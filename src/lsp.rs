@@ -3,7 +3,7 @@
 use serde_json::{json, Value as J};
 use softreed::check::{Index, Mode};
 use softreed::diag::{Sources, Span};
-use softreed::driver::{analyze, Root, Unit, STD};
+use softreed::driver::{analyze, module_name, Root, Unit, STD};
 use softreed::{fmt, lexer, parser, EXT};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -121,8 +121,7 @@ impl Server {
                 root = p.join("src");
             }
         }
-        let module = path.strip_prefix(&root).unwrap_or(&path).with_extension("");
-        let module = module.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(".");
+        let module = module_name(&path, &root);
         let name = path.display().to_string();
         let mut src = Sources::default();
         let mode = Mode { index: true, ..Mode::default() };

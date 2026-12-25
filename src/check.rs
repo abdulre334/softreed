@@ -516,6 +516,7 @@ impl Checker<'_> {
                     self.self_ty = None;
                     if !self.fns[id as usize].has_self {
                         self.report(Diag::error(f.name.span, "a function of a trait must start with `self` or `mut self`"));
+                        continue;
                     }
                     self.fns[id as usize].full = format!("{}.{}", d.name.name, f.name.name);
                     self.fns[id as usize].impl_self = Some(Ty::Param(me));

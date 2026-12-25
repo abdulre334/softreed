@@ -483,6 +483,7 @@ fn map[T, U](items: List[T], change: fn(T) -> U) -> List[U]   // Like `items.map
 ```text
 fn now_ms() -> Int   // Milliseconds since 1970-01-01 UTC. May jump if the clock is changed.
 fn elapsed_ms() -> Float   // Milliseconds since the program started; never goes back. For measuring.
+fn sleep(ms: Int)   // Waits. Not in a browser app: use `web.after` there.
 fn is_leap_year(year: Int) -> Bool
 fn days_in_month(year: Int, month: Int) -> Int
 fn now() -> Time
