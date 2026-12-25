@@ -1,0 +1,82 @@
+struct Body {
+    x: Float
+    y: Float
+    z: Float
+    vx: Float
+    vy: Float
+    vz: Float
+    mass: Float
+}
+
+const solar_mass = 39.47841760435743
+const days = 365.24
+
+fn planet(x: Float, y: Float, z: Float, vx: Float, vy: Float, vz: Float, mass: Float) -> Body {
+    Body { x: x, y: y, z: z, vx: vx * days, vy: vy * days, vz: vz * days, mass: mass * solar_mass }
+}
+
+fn energy(bodies: List[Body]) -> Float {
+    var e = 0.0
+    for i, b in bodies {
+        e += 0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
+        for j in i + 1..bodies.len() {
+            let c = bodies[j]
+            let dx = b.x - c.x
+            let dy = b.y - c.y
+            let dz = b.z - c.z
+            e -= b.mass * c.mass / (dx * dx + dy * dy + dz * dz).sqrt()
+        }
+    }
+    e
+}
+
+fn advance(mut bodies: List[Body], dt: Float) {
+    let n = bodies.len()
+    for i in 0..n {
+        for j in i + 1..n {
+            let a = bodies[i]
+            let b = bodies[j]
+            let dx = a.x - b.x
+            let dy = a.y - b.y
+            let dz = a.z - b.z
+            let d2 = dx * dx + dy * dy + dz * dz
+            let mag = dt / (d2 * d2.sqrt())
+            let bm = b.mass * mag
+            let am = a.mass * mag
+            bodies[i].vx = a.vx - dx * bm
+            bodies[i].vy = a.vy - dy * bm
+            bodies[i].vz = a.vz - dz * bm
+            bodies[j].vx = b.vx + dx * am
+            bodies[j].vy = b.vy + dy * am
+            bodies[j].vz = b.vz + dz * am
+        }
+    }
+    for i in 0..n {
+        let b = bodies[i]
+        bodies[i].x = b.x + dt * b.vx
+        bodies[i].y = b.y + dt * b.vy
+        bodies[i].z = b.z + dt * b.vz
+    }
+}
+
+var bodies = [
+    Body { x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, mass: solar_mass },
+    planet(4.84143144246472090, -1.16032004402742839, -0.103622044471123109, 0.00166007664274403694, 0.00769901118419740425, -0.0000690460016972063023, 0.000954791938424326609),
+    planet(8.34336671824457987, 4.12479856412430479, -0.403523417114151186, -0.00276742510726862411, 0.00499852801234917238, 0.0000230417297573763929, 0.000285885980666130812),
+    planet(12.8943695621391310, -15.1111514016986312, -0.223307578892655734, 0.00296460137564761618, 0.00237847173959480950, -0.0000296589568540237556, 0.0000436624404335156298),
+    planet(15.3796971148509165, -25.9193146099879641, 0.179258772950371181, 0.00268067772490389322, 0.00162824170038242295, -0.0000951592254519715870, 0.0000515138902046611451)
+]
+var px = 0.0
+var py = 0.0
+var pz = 0.0
+for b in bodies {
+    px += b.vx * b.mass
+    py += b.vy * b.mass
+    pz += b.vz * b.mass
+}
+bodies[0].vx = -px / solar_mass
+bodies[0].vy = -py / solar_mass
+bodies[0].vz = -pz / solar_mass
+print(energy(bodies).fixed(9))
+for _ in 0..50000 { advance(mut bodies, 0.01) }
+print(energy(bodies).fixed(9))

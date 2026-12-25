@@ -1,0 +1,10 @@
+var counts: Map[Str, Int] = [:]
+var seed = 42
+for _ in 0..500000 {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    let word = "w{seed % 5000}"
+    counts[word] = (counts.get(word) ?? 0) + 1
+}
+var total = 0
+for _, n in counts { total += n }
+print("{counts.len()} {total}")

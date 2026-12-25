@@ -1,0 +1,55 @@
+// Reads JSON, checks it, and prints a small sales report.
+import std.json
+
+struct Sale {
+    product: Str
+    amount: Int
+    price: Float
+}
+
+const data = r#"[
+    {"product": "tea", "amount": 3, "price": 2.5},
+    {"product": "coffee", "amount": 1, "price": 4.0},
+    {"product": "tea", "amount": 2, "price": 2.5}
+]"#
+
+fn read_sale(item: json.Json) -> Result[Sale] {
+    let product = item.get("product").or_fail("a sale has no product")?.text().or_fail("the product must be text")?
+    let amount = item.get("amount").or_fail("{product}: no amount")?.int().or_fail("{product}: the amount must be a whole number")?
+    let price = item.get("price").or_fail("{product}: no price")?.number().or_fail("{product}: the price must be a number")?
+    if amount < 0 { return fail("{product}: the amount is negative") }
+    ok(Sale { product: product, amount: amount, price: price })
+}
+
+fn read_sales(text: Str) -> Result[List[Sale]] {
+    var sales: List[Sale] = []
+    for item in json.parse(text)?.items().or_fail("expected a list of sales")? {
+        sales.push(read_sale(item)?)
+    }
+    ok(sales)
+}
+
+fn totals(sales: List[Sale]) -> Map[Str, Float] {
+    var out: Map[Str, Float] = [:]
+    for s in sales {
+        out[s.product] = (out.get(s.product) ?? 0.0) + s.amount.to_float() * s.price
+    }
+    out
+}
+
+fn main() -> Result[()] {
+    let sales = read_sales(data)?
+    for product, total in totals(sales) {
+        print("{product.pad_right(10, ".")}{total.fixed(2).pad_left(8, ".")}")
+    }
+    ok()
+}
+
+test "adds up the same product" {
+    assert_eq(totals(read_sales(data)?), ["tea": 12.5, "coffee": 4.0])
+}
+
+test "explains bad data" {
+    let bad = r#"[{"product": "tea", "amount": "3", "price": 1}]"#
+    assert_eq(read_sales(bad).map_err(fn(e) { e.message }), err("tea: the amount must be a whole number"))
+}

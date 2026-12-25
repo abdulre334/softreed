@@ -1,0 +1,16 @@
+fn sieve(n: Int) -> Int {
+    var prime = List.filled(n + 1, true)
+    var count = 0
+    for i in 2..n + 1 {
+        if prime[i] {
+            count += 1
+            var j = i * i
+            while j <= n {
+                prime[j] = false
+                j += i
+            }
+        }
+    }
+    count
+}
+print(sieve(3000000))

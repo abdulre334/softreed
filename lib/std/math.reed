@@ -1,0 +1,18 @@
+pub const pi = 3.141592653589793
+pub const e = 2.718281828459045
+pub const max_int = 9223372036854775807
+pub const min_int = -9223372036854775808
+
+pub fn gcd(a: Int, b: Int) -> Int {
+    var x = a
+    var y = b
+    while y != 0 {
+        let r = x % y
+        x = y
+        y = r
+    }
+    x.abs()
+}
+
+pub fn sum(items: List[Int]) -> Int { items.fold(0, fn(a, b) { a + b }) }
+pub fn sum_floats(items: List[Float]) -> Float { items.fold(0.0, fn(a, b) { a + b }) }

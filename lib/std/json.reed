@@ -1,0 +1,243 @@
+// JSON (RFC 8259), written in SoftReed itself.
+
+pub enum Json {
+    Null
+    Bool(Bool)
+    Int(Int)
+    Float(Float)
+    Text(Str)
+    Array(List[Json])
+    Object(Map[Str, Json])
+
+    /// The value under a name; `none` if this is not an object or has no such name.
+    pub fn get(self, name: Str) -> Json? {
+        match self { Json.Object(m) => m.get(name), _ => none }
+    }
+    pub fn text(self) -> Str? {
+        match self { Json.Text(s) => some(s), _ => none }
+    }
+    pub fn int(self) -> Int? {
+        match self { Json.Int(n) => some(n), _ => none }
+    }
+    pub fn number(self) -> Float? {
+        match self {
+            Json.Int(n) => some(n.to_float())
+            Json.Float(f) => some(f)
+            _ => none
+        }
+    }
+    pub fn items(self) -> List[Json]? {
+        match self { Json.Array(a) => some(a), _ => none }
+    }
+
+    /// Compact JSON text. Names come out sorted.
+    pub fn encode(self) -> Str {
+        match self {
+            Json.Null => "null"
+            Json.Bool(b) => "{b}"
+            Json.Int(n) => "{n}"
+            Json.Float(f) => if f - f == 0.0 { "{f}" } else { "null" }
+            Json.Text(s) => quote(s)
+            Json.Array(a) => "[" + ",".join(a.map(fn(x) { x.encode() })) + "]"
+            Json.Object(m) => {
+                var parts: List[Str] = []
+                for k, v in m { parts.push(quote(k) + ":" + v.encode()) }
+                "\{" + ",".join(parts) + "\}"
+            }
+        }
+    }
+}
+
+const max_depth = 200
+
+fn quote(s: Str) -> Str {
+    var out = "\""
+    for c in s {
+        out += match c {
+            "\"" => "\\\""
+            "\\" => "\\\\"
+            "\n" => "\\n"
+            "\r" => "\\r"
+            "\t" => "\\t"
+            _ => {
+                let code = c.code() ?? 0
+                if code < 32 { "\\u00" + hex(code / 16) + hex(code % 16) } else { c }
+            }
+        }
+    }
+    out + "\""
+}
+
+fn hex(n: Int) -> Str { "0123456789abcdef".slice(n, n + 1) }
+
+struct Reader {
+    chars: List[Str]
+    at: Int
+
+    fn peek(self) -> Str { self.chars.get(self.at) ?? "" }
+
+    fn problem[T](self, message: Str) -> Result[T] {
+        fail("invalid JSON at character {self.at + 1}: {message}")
+    }
+
+    fn space(mut self) {
+        while " \n\r\t".contains(self.peek()) and self.at < self.chars.len() { self.at += 1 }
+    }
+
+    fn eat(mut self, c: Str) -> Bool {
+        let yes = self.peek() == c
+        if yes { self.at += 1 }
+        yes
+    }
+
+    fn word(mut self, word: Str, value: Json) -> Result[Json] {
+        for c in word {
+            if not self.eat(c) { return self.problem("expected `{word}`") }
+        }
+        ok(value)
+    }
+
+    fn value(mut self, depth: Int) -> Result[Json] {
+        if depth > max_depth { return self.problem("nested too deeply") }
+        self.space()
+        let c = self.peek()
+        let v = match c {
+            "\{" => self.object(depth)?
+            "[" => self.array(depth)?
+            "\"" => Json.Text(self.string()?)
+            "t" => self.word("true", Json.Bool(true))?
+            "f" => self.word("false", Json.Bool(false))?
+            "n" => self.word("null", Json.Null)?
+            "" => return self.problem("unexpected end")
+            _ => self.number()?
+        }
+        self.space()
+        ok(v)
+    }
+
+    fn array(mut self, depth: Int) -> Result[Json] {
+        self.at += 1
+        var items: List[Json] = []
+        self.space()
+        if self.eat("]") { return ok(Json.Array(items)) }
+        while true {
+            items.push(self.value(depth + 1)?)
+            if self.eat("]") { return ok(Json.Array(items)) }
+            if not self.eat(",") { return self.problem("expected `,` or `]`") }
+        }
+    }
+
+    fn object(mut self, depth: Int) -> Result[Json] {
+        self.at += 1
+        var out: Map[Str, Json] = [:]
+        self.space()
+        if self.eat("\}") { return ok(Json.Object(out)) }
+        while true {
+            self.space()
+            if self.peek() != "\"" { return self.problem("expected a name in quotes") }
+            let name = self.string()?
+            self.space()
+            if not self.eat(":") { return self.problem("expected `:`") }
+            if out.has(name) { return self.problem("the name \"{name}\" appears twice") }
+            out[name] = self.value(depth + 1)?
+            if self.eat("\}") { return ok(Json.Object(out)) }
+            if not self.eat(",") { return self.problem("expected `,` or `\}`") }
+        }
+    }
+
+    fn string(mut self) -> Result[Str] {
+        self.at += 1
+        var out = ""
+        while self.at < self.chars.len() {
+            let c = self.peek()
+            self.at += 1
+            if c == "\"" { return ok(out) }
+            if (c.code() ?? 0) < 32 { return self.problem("control character in text") }
+            if c == "\\" { out += self.escape()? } else { out += c }
+        }
+        self.problem("the text is never closed")
+    }
+
+    fn escape(mut self) -> Result[Str] {
+        let c = self.peek()
+        self.at += 1
+        match c {
+            "\"" => ok("\"")
+            "\\" => ok("\\")
+            "/" => ok("/")
+            "b" => ok("\u{8}")
+            "f" => ok("\u{c}")
+            "n" => ok("\n")
+            "r" => ok("\r")
+            "t" => ok("\t")
+            "u" => {
+                var code = self.hex4()?
+                // Two halves of one character beyond U+FFFF.
+                if code >= 0xD800 and code < 0xDC00 and self.eat("\\") and self.eat("u") {
+                    let low = self.hex4()?
+                    if low < 0xDC00 or low > 0xDFFF { return self.problem("invalid character code") }
+                    code = 0x10000 + (code - 0xD800) * 1024 + low - 0xDC00
+                }
+                match Str.from_code(code) { some(s) => ok(s), none => self.problem("invalid character code") }
+            }
+            _ => self.problem("unknown escape")
+        }
+    }
+
+    fn hex4(mut self) -> Result[Int] {
+        var n = 0
+        for _ in 0..4 {
+            match "0123456789abcdef".find(self.peek().lower()) {
+                some(d) => {
+                    if self.peek() == "" { return self.problem("expected four hex digits") }
+                    n = n * 16 + d
+                }
+                none => return self.problem("expected four hex digits")
+            }
+            self.at += 1
+        }
+        ok(n)
+    }
+
+    fn digits(mut self) -> Result[Str] {
+        var out = ""
+        while self.at < self.chars.len() and "0123456789".contains(self.peek()) {
+            out += self.peek()
+            self.at += 1
+        }
+        if out == "" { return self.problem("expected a value") }
+        ok(out)
+    }
+
+    fn number(mut self) -> Result[Json] {
+        var text = if self.eat("-") { "-" } else { "" }
+        let whole = self.digits()?
+        if whole.len() > 1 and whole.starts_with("0") { return self.problem("a number cannot start with 0") }
+        text += whole
+        var decimal = false
+        if self.eat(".") {
+            decimal = true
+            text += "." + self.digits()?
+        }
+        if self.eat("e") or self.eat("E") {
+            decimal = true
+            text += "e"
+            if self.eat("-") { text += "-" } else { _ = self.eat("+") }
+            text += self.digits()?
+        }
+        if not decimal {
+            if let some(n) = text.to_int() { return ok(Json.Int(n)) }
+        }
+        match text.to_float() {
+            some(f) => if f - f == 0.0 { ok(Json.Float(f)) } else { self.problem("this number is too large") }
+            none => self.problem("invalid number")
+        }
+    }
+}
+
+pub fn parse(text: Str) -> Result[Json] {
+    var r = Reader { chars: text.chars(), at: 0 }
+    let v = r.value(0)?
+    if r.at < r.chars.len() { return r.problem("unexpected text after the value") }
+    ok(v)
+}

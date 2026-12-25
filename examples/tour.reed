@@ -1,0 +1,94 @@
+// A tour of SoftReed. Run it with: reed run examples/tour.reed
+
+struct Point {
+    x: Float
+    y: Float
+
+    fn length(self) -> Float {
+        (self.x * self.x + self.y * self.y).sqrt()
+    }
+
+    // `mut self` marks a method that changes the value it is called on.
+    fn scale(mut self, by: Float) {
+        self.x *= by
+        self.y *= by
+    }
+}
+
+enum Shape {
+    Circle(Float)
+    Rect(Float, Float)
+    Empty
+}
+
+const pi = 3.14159
+
+fn area(shape: Shape) -> Float {
+    // The compiler checks that every variant is handled.
+    match shape {
+        Shape.Circle(r) => pi * r * r
+        Shape.Rect(w, h) => w * h
+        Shape.Empty => 0.0
+    }
+}
+
+// `T: Ord` means: any type that can be ordered.
+fn largest[T: Ord](items: List[T]) -> T? {
+    var best = items.first()?
+    for item in items {
+        if item > best { best = item }
+    }
+    some(best)
+}
+
+// A function that can fail says so in its type. `?` passes an error on.
+fn parse_age(text: Str) -> Result[Int] {
+    let age = text.trim().to_int().or_fail("\"{text}\" is not a number")?
+    if age < 0 or age > 150 { return fail("{age} is not a possible age") }
+    ok(age)
+}
+
+print("-- values never share changes --")
+let a = [3, 1, 2]
+var b = a
+b.push(9)
+b.sort()
+print("a = {a}, b = {b}")
+
+print("-- structs --")
+var p = Point { x: 3.0, y: 4.0 }
+print("{p} has length {p.length()}")
+p.scale(2.0)
+print("scaled: {p}")
+
+print("-- enums and match --")
+for s in [Shape.Circle(1.0), Shape.Rect(2.0, 3.0), Shape.Empty] {
+    print("{s} -> {area(s).fixed(2)}")
+}
+
+print("-- generics and optional values --")
+print(largest([4, 8, 2]))
+print(largest(["pear", "apple"]) ?? "nothing")
+let nothing: List[Int] = []
+print(largest(nothing))
+
+print("-- functions as values --")
+let factor = 10
+print([1, 2, 3].map(fn(n) { n * factor }).filter(fn(n) { n > 10 }))
+
+print("-- errors --")
+for text in ["42", "abc", "200"] {
+    match parse_age(text) {
+        ok(age) => print("age {age}")
+        err(e) => print("problem: {e.message}")
+    }
+}
+
+print("-- maps --")
+var counts: Map[Str, Int] = [:]
+for word in "the cat and the dog and the bird".words() {
+    counts[word] = (counts.get(word) ?? 0) + 1
+}
+for word, n in counts {
+    print("{word.pad_right(5, " ")}{"#".repeat(n)}")
+}

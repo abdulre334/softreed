@@ -1,0 +1,36 @@
+//! Code in the documentation must be true: ```reed blocks run, ```reed reject blocks do not compile.
+use softreed::diag::Sources;
+use softreed::driver::{compile, execute, Unit};
+use softreed::natives::{Host, Perms};
+
+#[test]
+fn documentation_examples_work() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let work = move || {
+        let mut n = 0;
+        let mut files = vec![root.join("README.md")];
+        files.extend(std::fs::read_dir(root.join("docs")).unwrap().map(|f| f.unwrap().path()).filter(|p| p.is_file()));
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap().replace("\r\n", "\n");
+            for part in text.split("\n```reed").skip(1) {
+                let (kind, rest) = part.split_once('\n').unwrap();
+                let code = rest.split("\n```").next().unwrap();
+                let mut src = Sources::default();
+                let unit = Unit { name: "doc", module: "doc", text: code, root: None, repl: false };
+                let r = compile(&mut src, &unit).map_err(|d| d.iter().map(|d| src.render(d)).collect::<String>());
+                match (kind.trim(), r) {
+                    ("reject", r) => assert!(r.is_err(), "{}: should be rejected:\n{code}", f.display()),
+                    ("", Ok((c, _))) => {
+                        let (status, err) = execute(&src, &c, &mut Host::new(Perms::default(), vec![], false));
+                        assert_eq!(status, 0, "{}: {err}\n{code}", f.display());
+                    }
+                    ("", Err(e)) => panic!("{}: {e}", f.display()),
+                    (k, _) => panic!("{}: unknown kind of example `{k}`", f.display()),
+                }
+                n += 1;
+            }
+        }
+        assert!(n > 15, "only {n} examples found");
+    };
+    std::thread::Builder::new().stack_size(256 << 20).spawn(work).unwrap().join().unwrap();
+}

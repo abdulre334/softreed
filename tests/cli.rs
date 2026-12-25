@@ -1,0 +1,245 @@
+//! The `reed` command as a user runs it: projects, modules, permissions, formatting, prompt.
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+struct Dir(PathBuf);
+impl Dir {
+    fn new(name: &str) -> Dir {
+        let d = std::env::temp_dir().join(format!("reed-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+    fn write(&self, name: &str, text: &str) {
+        let p = self.0.join(name);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.0.join(name)).unwrap()
+    }
+}
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn reed(dir: &Path, args: &[&str], input: &str) -> (i32, String, String) {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_reed"))
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The program may end without reading its input.
+    let _ = c.stdin.take().unwrap().write_all(input.as_bytes());
+    let o = c.wait_with_output().unwrap();
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap().replace("\r\n", "\n");
+    (o.status.code().unwrap_or(-1), text(o.stdout), text(o.stderr))
+}
+
+#[test]
+fn new_project_runs_tests_and_is_formatted() {
+    let d = Dir::new("new");
+    assert_eq!(reed(&d.0, &["new", "my-app"], "").0, 0);
+    let app = d.0.join("my-app");
+    assert_eq!(reed(&app, &["run"], ""), (0, "Hello, world!\n".into(), String::new()));
+    let (code, out, _) = reed(&app, &["test"], "");
+    assert_eq!(code, 0);
+    assert!(out.contains("1 passed, 0 failed"), "{out}");
+    assert_eq!(reed(&app, &["fmt", "--check"], "").0, 0);
+    assert_eq!(reed(&app, &["check"], "").0, 0);
+    // Also from a folder inside the project.
+    assert_eq!(reed(&app.join("src"), &["run"], "").1, "Hello, world!\n");
+    assert_eq!(reed(&d.0, &["new", "my-app"], "").0, 1);
+    for bad in ["My App", "../x", "", "con", "com1", "1a"] {
+        assert_eq!(reed(&d.0, &["new", bad], "").0, 2, "{bad}");
+    }
+}
+
+#[test]
+fn modules() {
+    let d = Dir::new("modules");
+    d.write("main.reed", "import shapes\nimport util.text\n\nlet s = shapes.Square.of(2)\nprint(s.area())\nprint(text.shout(\"hi\"))\nprint(shapes.unit)\nprint(shapes.Kind.Round)\n");
+    d.write("shapes.reed", "import util.text\npub enum Kind { Round }\npub const unit = \"cm\"\npub struct Square {\n    side: Int\n    pub fn of(side: Int) -> Square { Square { side: side } }\n    pub fn area(self) -> Int { self.side * self.side }\n    fn secret(self) -> Str { text.shout(\"x\") }\n}\nfn hidden() { }\n");
+    d.write("util/text.reed", "import shapes\npub fn shout(s: Str) -> Str { s.upper() + shapes.unit }\n");
+    let (code, out, err) = reed(&d.0, &["run", "main.reed"], "");
+    assert_eq!((code, out.as_str()), (0, "4\nHIcm\ncm\nKind.Round\n"), "{err}");
+    let fails = |text: &str, want: &str| {
+        d.write("bad.reed", text);
+        let (code, _, err) = reed(&d.0, &["check", "bad.reed"], "");
+        assert!(code == 1 && err.contains(want), "{text}: {err}");
+    };
+    fails("import shapes\nshapes.hidden()", "private to module");
+    fails("import shapes\nprint(shapes.Square.of(1).side)", "is private");
+    fails("import shapes\nprint(shapes.Square.of(1).secret())", "is private");
+    fails("import shapes\nlet s = shapes.Square { side: 1 }", "private fields");
+    fails("import nothing\n", "cannot find");
+    fails("import Shapes\n", "must start with a lowercase letter");
+    fails("import shapes\nimport util.shapes\n", "cannot find");
+    d.write("util/shapes.reed", "");
+    fails("import shapes\nimport util.shapes\n", "both called `shapes`");
+    d.write("effects.reed", "print(1)\n");
+    fails("import effects\n", "cannot run statements at the top level");
+    // Exact spelling matters, also on systems that ignore case.
+    d.write("lower.reed", "");
+    fails("import loweR\n", "cannot find");
+}
+
+#[test]
+fn file_permissions_cannot_be_escaped() {
+    let d = Dir::new("perms");
+    d.write("ok/a.txt", "inside");
+    d.write("secret.txt", "outside");
+    d.write("read.reed", "import std.env\nimport std.fs\nprint(fs.read_text(env.args()[0])?)\n");
+    d.write("write.reed", "import std.env\nimport std.fs\nfs.write_text(env.args()[0], \"new\")?\n");
+    let run = |args: &[&str]| reed(&d.0, args, "");
+    assert_eq!(run(&["run", "read.reed", "ok/a.txt"]).0, 101);
+    assert_eq!(run(&["run", "--allow-read=ok", "read.reed", "ok/a.txt"]).1, "inside\n");
+    assert_eq!(run(&["run", "--allow-read", "read.reed", "secret.txt"]).1, "outside\n");
+    let absolute = d.0.join("secret.txt").display().to_string();
+    for p in ["secret.txt", "ok/../secret.txt", "./ok/./../secret.txt", "ok/missing/../../secret.txt", &absolute] {
+        let (code, out, _) = run(&["run", "--allow-read=ok", "read.reed", p]);
+        assert!(code != 0 && !out.contains("outside"), "{p}");
+    }
+    // Reading does not imply writing.
+    assert_eq!(run(&["run", "--allow-read", "write.reed", "ok/b.txt"]).0, 101);
+    assert_eq!(run(&["run", "--allow-write=ok", "write.reed", "ok/b.txt"]).0, 0);
+    assert_eq!(d.read("ok/b.txt"), "new");
+    for p in ["secret.txt", "ok/../secret.txt", "ok/no/../../secret.txt", "new.txt"] {
+        assert_ne!(run(&["run", "--allow-write=ok", "write.reed", p]).0, 0, "{p}");
+    }
+    assert_eq!(d.read("secret.txt"), "outside");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("../secret.txt", d.0.join("ok/link")).unwrap();
+        std::os::unix::fs::symlink("../created.txt", d.0.join("ok/dangling")).unwrap();
+        assert_eq!(run(&["run", "--allow-read=ok", "read.reed", "ok/link"]).0, 101);
+        assert_eq!(run(&["run", "--allow-write=ok", "write.reed", "ok/link"]).0, 101);
+        assert_eq!(run(&["run", "--allow-write=ok", "write.reed", "ok/dangling"]).0, 101);
+        assert!(!d.0.join("created.txt").exists());
+        assert_eq!(d.read("secret.txt"), "outside");
+    }
+    // Options after the file belong to the program.
+    let (_, _, err) = run(&["run", "read.reed", "--allow-read"]);
+    assert!(err.contains("not allowed"), "{err}");
+}
+
+#[test]
+fn manifest_permissions_and_errors() {
+    let d = Dir::new("manifest");
+    d.write("src/main.reed", "import std.fs\nprint(fs.read_text(\"data/x\")?)\nprint(fs.exists(\"reed.toml\"))\n");
+    d.write("data/x", "X");
+    d.write("reed.toml", "name = \"a\"\nallow = [\"read=data\"]\n");
+    let (code, out, err) = reed(&d.0, &["run"], "");
+    assert_eq!((code, out.as_str()), (101, "X\n"), "{err}");
+    for (bad, want) in [
+        ("", "needs a line"),
+        ("name = a", "double quotes"),
+        ("name = \"a\"\n[dependencies]", "not supported yet"),
+        ("nam = \"a\"", "unknown key"),
+        ("name = \"a\"\nallow = [\"all\"]", "unknown permission"),
+    ] {
+        d.write("reed.toml", bad);
+        let (code, _, err) = reed(&d.0, &["run"], "");
+        assert!(code == 1 && err.contains(want), "{bad}: {err}");
+    }
+}
+
+#[test]
+fn file_errors_are_values() {
+    let d = Dir::new("fserr");
+    d.write("a.reed", "import std.fs\nfor r in [fs.read_text(\"nope\"), fs.read_text(\"bin\")] {\n    match r { ok(_) => print(\"ok\"), err(e) => print(e.message) }\n}\nfs.create_dir(\"x/y\")?\nfs.write_text(\"x/y/f\", \"1\")?\nfs.append_text(\"x/y/f\", \"2\")?\nprint(fs.read_text(\"x/y/f\")?)\nprint(fs.list_dir(\"x/y\")?)\nfs.remove_file(\"x/y/f\")?\nprint(fs.exists(\"x/y/f\"))\nprint(fs.read_text(\"x/y/f\")?)\n");
+    std::fs::write(d.0.join("bin"), [0xff, 0xfe]).unwrap();
+    let (code, out, err) = reed(&d.0, &["run", "--allow-read", "--allow-write", "a.reed"], "");
+    assert_eq!(out, "cannot read \"nope\": it does not exist\ncannot read \"bin\": it is not valid UTF-8 text\n12\n[\"f\"]\nfalse\n");
+    assert_eq!((code, err.as_str()), (1, "error: cannot read \"x/y/f\": it does not exist\n"));
+}
+
+#[test]
+fn input_and_arguments() {
+    let d = Dir::new("input");
+    d.write("a.reed", "import std.env\nwhile let some(line) = input(\"\") { print(\"<{line}>\") }\nprint(env.args())\n");
+    let (_, out, _) = reed(&d.0, &["run", "a.reed", "x", "--y"], "one\r\ntwo\n\nlast");
+    assert_eq!(out, "<one>\n<two>\n<>\n<last>\n[\"x\", \"--y\"]\n");
+}
+
+#[test]
+fn failing_tests_fail_the_command() {
+    let d = Dir::new("failtest");
+    d.write("a.reed", "test \"good\" { assert(true) }\ntest \"bad\" {\n    print(\"seen\")\n    assert_eq(1, 2)\n}\ntest \"error\" { _ = \"x\".to_int().or_fail(\"oops\")? }\n");
+    let (code, out, _) = reed(&d.0, &["test", "a.reed"], "");
+    assert_eq!(code, 1);
+    for s in ["ok    good", "FAIL  bad", "seen", "actual:   [1]", "a.reed:4:5", "FAIL  error", "oops", "1 passed, 2 failed"] {
+        assert!(out.contains(s), "missing {s} in:\n{out}");
+    }
+    d.write("b.reed", "let x: Int = \"a\"");
+    assert_eq!(reed(&d.0, &["test", "b.reed"], "").0, 1);
+    assert_eq!(reed(&d.0, &["run", "b.reed"], "").0, 1);
+}
+
+#[test]
+fn formatting() {
+    let d = Dir::new("fmt");
+    let ugly = "\n\nfn  f( a:Int,b :Int )->Int{\n// note\nif a<b{\nreturn -a+b   // tail\n}\n\n\n\n  let x=[1,\n2,]\nx\n.len( )+a*-1\n}\n\nlet m:Map[Str,Int]=[ : ]\nprint( f(1,2) )\nprint(m)\nprint([1,2][0]??3)\r\n".replace("??3", "");
+    d.write("a.reed", &ugly);
+    assert_eq!(reed(&d.0, &["fmt", "--check", "a.reed"], "").0, 1);
+    assert_eq!(d.read("a.reed"), ugly);
+    assert_eq!(reed(&d.0, &["fmt", "a.reed"], "").0, 0);
+    let want = "fn f(a: Int, b: Int) -> Int {\n    // note\n    if a < b {\n        return -a + b // tail\n    }\n\n    let x = [1,\n        2,]\n    x\n        .len() + a * -1\n}\n\nlet m: Map[Str, Int] = [:]\nprint(f(1, 2))\nprint(m)\nprint([1, 2][0])\n";
+    assert_eq!(d.read("a.reed"), want);
+    assert_eq!(reed(&d.0, &["fmt", "--check", "a.reed"], "").0, 0);
+    // A file with a mistake is reported and left alone.
+    d.write("b.reed", "let x  = (");
+    assert_eq!(reed(&d.0, &["fmt", "b.reed"], "").0, 1);
+    assert_eq!(d.read("b.reed"), "let x  = (");
+}
+
+#[test]
+fn prompt() {
+    let d = Dir::new("repl");
+    let input = "let x = 20\nx + 1\n\"a\"\nvar xs = [1]\nxs.push(x)\nxs\nfn f(n: Int) -> Int {\nn * x2()\n}\nfn x2() -> Int { 2 }\nfn f(n: Int) -> Int {\n  n * 2\n}\nf(x)\nlet g = fn(n: Int) { n + x }\nfn unrelated() -> Int { 1 }\nenum E { A\nB(Int) }\nlet e = E.B(1)\nimport std.math\ng(1)\ne\nxs[9]\nxs.pop()\nxs\nnope\n_ = xs.push(xs[5])\nxs\nlet x = 5\nx\nmath.gcd(4, 6)\n:reset\nx\n";
+    let (code, out, err) = reed(&d.0, &["repl"], input);
+    assert_eq!(code, 0);
+    assert_eq!(out, "21\n\"a\"\n[1, 20]\n40\n21\nE.B(1)\nsome(20)\n[1]\n[1]\n5\n2\n", "{err}");
+    assert!(err.contains("index 9 is out of range") && err.contains("unknown name `nope`") && err.contains("unknown name `x2`"), "{err}");
+}
+
+#[test]
+fn usage_errors() {
+    let d = Dir::new("usage");
+    assert_eq!(reed(&d.0, &[], "").0, 0);
+    assert!(reed(&d.0, &["version"], "").1.starts_with("SoftReed "));
+    assert_eq!(reed(&d.0, &["dance"], "").0, 2);
+    assert_eq!(reed(&d.0, &["run"], "").0, 2);
+    assert_eq!(reed(&d.0, &["run", "--allow-everything", "x.reed"], "").0, 2);
+    assert_eq!(reed(&d.0, &["run", "missing.reed"], "").0, 1);
+    d.write("lib.reed", "pub fn f() { }\n");
+    assert!(reed(&d.0, &["run", "lib.reed"], "").2.contains("no `fn main()`"));
+}
+
+#[test]
+fn examples_run() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut n = 0;
+    for f in std::fs::read_dir(root.join("examples")).unwrap() {
+        let p = f.unwrap().path();
+        let (code, out, err) = reed(root, &["run", "--allow-read", p.to_str().unwrap()], "");
+        assert!(code == 0 && !out.is_empty() && err.is_empty(), "{}: {code} {err}", p.display());
+        n += 1;
+    }
+    assert!(n >= 2);
+}
+
+#[test]
+fn library_tests_pass() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for dir in ["tests/reed", "examples"] {
+        let (code, out, err) = reed(root, &["test", dir], "");
+        assert_eq!(code, 0, "{out}{err}");
+    }
+}

@@ -1,0 +1,294 @@
+// Built into every program. The first ten types must stay in this order (see types.rs).
+
+pub struct Int {
+    pub native fn to_float(self) -> Float
+    pub native fn min(self, other: Int) -> Int
+    pub native fn max(self, other: Int) -> Int
+    pub native fn pow(self, exponent: Int) -> Int
+    pub native fn wrapping_add(self, other: Int) -> Int
+    pub native fn wrapping_sub(self, other: Int) -> Int
+    pub native fn wrapping_mul(self, other: Int) -> Int
+    pub native fn bit_and(self, other: Int) -> Int
+    pub native fn bit_or(self, other: Int) -> Int
+    pub native fn bit_xor(self, other: Int) -> Int
+    pub native fn shift_left(self, bits: Int) -> Int
+    pub native fn shift_right(self, bits: Int) -> Int
+    pub fn abs(self) -> Int {
+        if self < 0 { -self } else { self }
+    }
+    pub fn clamp(self, low: Int, high: Int) -> Int {
+        self.max(low).min(high)
+    }
+    /// Remainder that is never negative for a positive divisor: `(-1).modulo(5)` is 4.
+    pub fn modulo(self, divisor: Int) -> Int {
+        let r = self % divisor
+        if r != 0 and (r < 0) != (divisor < 0) { r + divisor } else { r }
+    }
+}
+
+pub struct Float {
+    pub native fn abs(self) -> Float
+    pub native fn floor(self) -> Float
+    pub native fn ceil(self) -> Float
+    pub native fn round(self) -> Float
+    pub native fn sqrt(self) -> Float
+    pub native fn sin(self) -> Float
+    pub native fn cos(self) -> Float
+    pub native fn tan(self) -> Float
+    pub native fn exp(self) -> Float
+    pub native fn ln(self) -> Float
+    pub native fn log10(self) -> Float
+    pub native fn pow(self, exponent: Float) -> Float
+    pub native fn atan2(self, x: Float) -> Float
+    /// Drops the decimals; `none` if the value does not fit in an Int.
+    pub native fn to_int(self) -> Int?
+    pub native fn fixed(self, decimals: Int) -> Str
+    pub fn is_nan(self) -> Bool { self != self }
+    pub fn min(self, other: Float) -> Float {
+        if other < self or other.is_nan() { other } else { self }
+    }
+    pub fn max(self, other: Float) -> Float {
+        if other > self or other.is_nan() { other } else { self }
+    }
+}
+
+pub struct Bool {}
+
+pub struct Str {
+    /// Number of characters (Unicode scalar values).
+    pub native fn len(self) -> Int
+    pub native fn byte_len(self) -> Int
+    pub native fn upper(self) -> Str
+    pub native fn lower(self) -> Str
+    pub native fn trim(self) -> Str
+    pub native fn chars(self) -> List[Str]
+    pub native fn lines(self) -> List[Str]
+    pub native fn words(self) -> List[Str]
+    pub native fn split(self, separator: Str) -> List[Str]
+    /// The text is the separator: `", ".join(names)`
+    pub native fn join(self, items: List[Str]) -> Str
+    pub native fn contains(self, part: Str) -> Bool
+    pub native fn starts_with(self, part: Str) -> Bool
+    pub native fn ends_with(self, part: Str) -> Bool
+    pub native fn find(self, part: Str) -> Int?
+    pub native fn replace(self, from: Str, to: Str) -> Str
+    pub native fn slice(self, from: Int, to: Int) -> Str
+    pub native fn repeat(self, count: Int) -> Str
+    pub native fn to_int(self) -> Int?
+    pub native fn to_float(self) -> Float?
+    /// Code of the first character.
+    pub native fn code(self) -> Int?
+    pub native fn from_code(code: Int) -> Str?
+    pub fn is_empty(self) -> Bool { self == "" }
+    pub fn pad_left(self, width: Int, fill: Str) -> Str {
+        fill.repeat((width - self.len()).max(0)) + self
+    }
+    pub fn pad_right(self, width: Int, fill: Str) -> Str {
+        self + fill.repeat((width - self.len()).max(0))
+    }
+}
+
+pub struct List[T] {
+    pub native fn len(self) -> Int
+    pub native fn get(self, index: Int) -> T?
+    pub native fn push(mut self, item: T)
+    pub native fn pop(mut self) -> T?
+    pub native fn insert(mut self, index: Int, item: T)
+    pub native fn remove(mut self, index: Int) -> T
+    pub native fn clear(mut self)
+    pub native fn slice(self, from: Int, to: Int) -> List[T]
+    pub native fn concat(self, other: List[T]) -> List[T]
+    pub native fn reversed(self) -> List[T]
+    pub native fn contains(self, item: T) -> Bool where T: Eq
+    pub native fn index_of(self, item: T) -> Int? where T: Eq
+    /// Smallest first; equal items keep their order. NaN sorts last.
+    pub native fn sort(mut self) where T: Ord
+    pub native fn filled(count: Int, item: T) -> List[T]
+
+    pub fn is_empty(self) -> Bool { self.len() == 0 }
+    pub fn first(self) -> T? { self.get(0) }
+    pub fn last(self) -> T? { self.get(self.len() - 1) }
+
+    pub fn sorted(self) -> List[T] where T: Ord {
+        var copy = self
+        copy.sort()
+        copy
+    }
+
+    /// `before(a, b)` says whether `a` must come before `b`. Equal items keep their order.
+    pub fn sort_by(mut self, before: fn(T, T) -> Bool) {
+        var width = 1
+        let n = self.len()
+        while width < n {
+            var out: List[T] = []
+            var start = 0
+            while start < n {
+                let middle = (start + width).min(n)
+                let end = (middle + width).min(n)
+                var a = start
+                var b = middle
+                while a < middle and b < end {
+                    if before(self[b], self[a]) {
+                        out.push(self[b])
+                        b += 1
+                    } else {
+                        out.push(self[a])
+                        a += 1
+                    }
+                }
+                while a < middle {
+                    out.push(self[a])
+                    a += 1
+                }
+                while b < end {
+                    out.push(self[b])
+                    b += 1
+                }
+                start = end
+            }
+            self = out
+            width *= 2
+        }
+    }
+
+    pub fn map[U](self, change: fn(T) -> U) -> List[U] {
+        var out: List[U] = []
+        for item in self { out.push(change(item)) }
+        out
+    }
+    pub fn filter(self, keep: fn(T) -> Bool) -> List[T] {
+        var out: List[T] = []
+        for item in self {
+            if keep(item) { out.push(item) }
+        }
+        out
+    }
+    pub fn fold[U](self, start: U, step: fn(U, T) -> U) -> U {
+        var total = start
+        for item in self { total = step(total, item) }
+        total
+    }
+    pub fn find(self, test_item: fn(T) -> Bool) -> T? {
+        for item in self {
+            if test_item(item) { return some(item) }
+        }
+        none
+    }
+    pub fn any(self, test_item: fn(T) -> Bool) -> Bool {
+        for item in self {
+            if test_item(item) { return true }
+        }
+        false
+    }
+    pub fn all(self, test_item: fn(T) -> Bool) -> Bool {
+        for item in self {
+            if not test_item(item) { return false }
+        }
+        true
+    }
+    pub fn min(self) -> T? where T: Ord {
+        var best = self.first()?
+        for item in self {
+            if item < best { best = item }
+        }
+        some(best)
+    }
+    pub fn max(self) -> T? where T: Ord {
+        var best = self.first()?
+        for item in self {
+            if item > best { best = item }
+        }
+        some(best)
+    }
+}
+
+/// Keys are always kept in order, so a loop gives the same result on every run.
+pub struct Map[K: Key, V] {
+    pub native fn len(self) -> Int
+    pub native fn has(self, key: K) -> Bool
+    pub native fn get(self, key: K) -> V?
+    pub native fn remove(mut self, key: K) -> V?
+    pub native fn keys(self) -> List[K]
+    pub native fn values(self) -> List[V]
+    pub fn is_empty(self) -> Bool { self.len() == 0 }
+}
+
+pub struct Set[T: Key] {
+    pub native fn from(items: List[T]) -> Set[T]
+    pub native fn len(self) -> Int
+    pub native fn has(self, item: T) -> Bool
+    /// `true` if the item is new.
+    pub native fn add(mut self, item: T) -> Bool
+    /// `true` if the item was there.
+    pub native fn remove(mut self, item: T) -> Bool
+    pub native fn to_list(self) -> List[T]
+    pub native fn union(self, other: Set[T]) -> Set[T]
+    pub native fn intersect(self, other: Set[T]) -> Set[T]
+    pub native fn difference(self, other: Set[T]) -> Set[T]
+    pub fn is_empty(self) -> Bool { self.len() == 0 }
+}
+
+pub enum Option[T] {
+    Some(T)
+    None
+    pub fn is_some(self) -> Bool {
+        match self { some(_) => true, none => false }
+    }
+    pub fn is_none(self) -> Bool { not self.is_some() }
+    pub fn map[U](self, change: fn(T) -> U) -> U? {
+        match self { some(x) => some(change(x)), none => none }
+    }
+    pub fn or_fail(self, message: Str) -> Result[T] {
+        match self { some(x) => ok(x), none => fail(message) }
+    }
+    /// The value, or stop the program: only for cases that cannot happen.
+    pub fn expect(self, why: Str) -> T {
+        match self { some(x) => x, none => panic("expected a value: {why}") }
+    }
+}
+
+pub enum Result[T, E] {
+    Ok(T)
+    Err(E)
+    pub fn is_ok(self) -> Bool {
+        match self { ok(_) => true, err(_) => false }
+    }
+    pub fn map[U](self, change: fn(T) -> U) -> Result[U, E] {
+        match self { ok(x) => ok(change(x)), err(e) => err(e) }
+    }
+    pub fn map_err[F](self, change: fn(E) -> F) -> Result[T, F] {
+        match self { ok(x) => ok(x), err(e) => err(change(e)) }
+    }
+    /// Drops the error.
+    pub fn to_option(self) -> T? {
+        match self { ok(x) => some(x), err(_) => none }
+    }
+    pub fn expect(self, why: Str) -> T {
+        match self { ok(x) => x, err(e) => panic("{why}: {e}") }
+    }
+}
+
+/// The usual error: a message for a person.
+pub struct Error {
+    pub message: Str
+}
+
+pub native fn print[T](value: T)
+/// Prints to the error output.
+pub native fn eprint[T](value: T)
+/// Used by the interactive prompt.
+pub native fn repl_show[T](value: T)
+/// Asks for one line; `none` at the end of the input.
+pub native fn input(prompt: Str) -> Str?
+/// Stops the program because of a bug. For expected problems return a `Result`.
+pub native fn panic(message: Str) -> Never
+
+pub fn fail[T](message: Str) -> Result[T] { err(Error { message: message }) }
+pub fn assert(condition: Bool) {
+    if not condition { panic("assertion failed") }
+}
+pub fn assert_eq[T: Eq](actual: T, expected: T) {
+    if actual != expected {
+        panic("assertion failed\n  actual:   {[actual]}\n  expected: {[expected]}")
+    }
+}

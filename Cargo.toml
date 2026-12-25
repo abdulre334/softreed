@@ -1,0 +1,27 @@
+[package]
+name = "softreed"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "SoftReed: a small, statically typed, memory-safe general-purpose language"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "reed"
+path = "src/main.rs"
+
+[lib]
+name = "softreed"
+path = "src/lib.rs"
+
+# No dependencies on purpose. See docs/adr/0009-zero-dependencies.md.
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -1,0 +1,354 @@
+//! The `reed` command.
+use softreed::diag::{Diag, Sources};
+use softreed::driver::{compile, execute, grant, parse_manifest, read_source, render_trap, Manifest, Unit};
+use softreed::natives::{Host, Perms};
+use softreed::vm::{Trap, Vm};
+use softreed::{fmt, repl, EXT, LANG};
+use std::path::{Path, PathBuf};
+
+const HELP: &str = "\
+Usage: reed <command> [options]
+
+  run [file] [args...]   run a file, or the project in this folder
+  check [file]           look for mistakes without running
+  test [file or folder]  run the `test` blocks
+  fmt [file or folder]   format code (--check: only report)
+  new <name>             create a project folder
+  repl                   try code line by line
+  version, help
+
+Permissions for `run` and `test` (nothing is allowed by default):
+  --allow-read[=FOLDER]  --allow-write[=FOLDER]  --allow-env
+";
+
+fn main() {
+    // The compiler uses recursion for nested code; the parser limits the nesting so that
+    // this stack is always enough.
+    let t = std::thread::Builder::new().stack_size(256 << 20).spawn(|| real_main(std::env::args().skip(1).collect()));
+    let code = t.ok().and_then(|t| t.join().ok()).unwrap_or(70);
+    std::process::exit(code);
+}
+
+fn usage(msg: &str) -> i32 {
+    eprintln!("error: {msg}\n\n{HELP}");
+    2
+}
+
+fn real_main(args: Vec<String>) -> i32 {
+    let Some(cmd) = args.first() else {
+        print!("{HELP}");
+        return 0;
+    };
+    let rest = &args[1..];
+    match cmd.as_str() {
+        "run" => run(rest),
+        "check" => match targets(rest.first().map(Path::new)) {
+            Ok(p) => check_all(&p),
+            Err(e) => fail(&e),
+        },
+        "test" => test(rest),
+        "fmt" => format(rest),
+        "new" => match rest {
+            [name] => new_project(name),
+            _ => usage("`new` needs exactly one project name"),
+        },
+        "repl" => repl::run(),
+        "version" | "--version" | "-V" => {
+            println!("{LANG} {}", env!("CARGO_PKG_VERSION"));
+            0
+        }
+        "help" | "--help" | "-h" => {
+            print!("{HELP}");
+            0
+        }
+        f if f.ends_with(&format!(".{EXT}")) => usage(&format!("to run a file write `reed run {f}`")),
+        c => usage(&format!("unknown command `{c}`")),
+    }
+}
+
+fn fail(msg: &str) -> i32 {
+    eprintln!("error: {msg}");
+    1
+}
+
+struct Project {
+    dir: PathBuf,
+    manifest: Manifest,
+}
+
+fn project() -> Result<Option<Project>, String> {
+    let mut dir = std::env::current_dir().map_err(|e| e.to_string())?;
+    loop {
+        let f = dir.join("reed.toml");
+        if f.is_file() {
+            let manifest = parse_manifest(&read_source(&f)?)?;
+            return Ok(Some(Project { dir, manifest }));
+        }
+        if !dir.pop() {
+            return Ok(None);
+        }
+    }
+}
+
+/// Files to work on and the folder that `import` starts from (`None`: the file's own folder).
+struct Targets {
+    files: Vec<PathBuf>,
+    root: Option<PathBuf>,
+}
+
+fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let list = std::fs::read_dir(dir).map_err(|e| format!("cannot open `{}`: {e}", dir.display()))?;
+    let mut paths: Vec<PathBuf> = list.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    paths.sort();
+    for p in paths {
+        let hidden = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.'));
+        let link = p.symlink_metadata().is_ok_and(|m| m.is_symlink());
+        if p.is_dir() && !hidden && !link {
+            collect(&p, out)?;
+        } else if p.extension().is_some_and(|e| e == EXT) {
+            out.push(p);
+        }
+    }
+    Ok(())
+}
+
+fn targets(arg: Option<&Path>) -> Result<Targets, String> {
+    let project = project()?;
+    let src = project.as_ref().map(|p| p.dir.join("src"));
+    let mut files = vec![];
+    match (arg, &project) {
+        (Some(p), _) if p.is_dir() => collect(p, &mut files)?,
+        (Some(p), _) => {
+            files.push(p.to_path_buf());
+            read_source(p)?;
+        }
+        (None, Some(p)) => {
+            for d in ["src", "tests"] {
+                if p.dir.join(d).is_dir() {
+                    collect(&p.dir.join(d), &mut files)?;
+                }
+            }
+        }
+        (None, None) => return Err("name a file, or go to a folder with a reed.toml (create one with `reed new`)".into()),
+    }
+    if files.is_empty() {
+        return Err(format!("no .{EXT} files found"));
+    }
+    // A file outside the project does not use the project's modules.
+    let inside = |f: &PathBuf| {
+        project.as_ref().is_some_and(|p| f.canonicalize().ok().zip(p.dir.canonicalize().ok()).is_some_and(|(f, d)| f.starts_with(d)))
+    };
+    let root = if files.iter().all(inside) { src } else { None };
+    Ok(Targets { files, root })
+}
+
+fn show(src: &Sources, diags: &[Diag]) {
+    for d in diags {
+        eprintln!("{}", src.render(d));
+    }
+}
+
+fn build(src: &mut Sources, file: &Path, root: Option<&Path>) -> Option<(softreed::codegen::Code, usize)> {
+    let text = match read_source(file) {
+        Ok(t) => t,
+        Err(e) => {
+            fail(&e);
+            return None;
+        }
+    };
+    let root = root.or(file.parent().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p }));
+    let module = file.strip_prefix(root.unwrap_or(Path::new(""))).unwrap_or(file).with_extension("");
+    let module = module.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(".");
+    let name = file.display().to_string();
+    match compile(src, &Unit { name: &name, module: &module, text: &text, root, repl: false }) {
+        Ok((code, warnings)) => {
+            show(src, &warnings);
+            Some((code, warnings.len()))
+        }
+        Err(diags) => {
+            show(src, &diags);
+            let n = diags.iter().filter(|d| !d.warning).count();
+            eprintln!("{n} error(s) in {name}");
+            None
+        }
+    }
+}
+
+/// Splits off `--allow-...`; stops at the first other word so that a program keeps its own options.
+fn permissions<'a>(mut args: &'a [String], perms: &mut Perms) -> Result<&'a [String], String> {
+    while let Some(p) = args.first().and_then(|a| a.strip_prefix("--")) {
+        let Some(p) = p.strip_prefix("allow-") else { return Err(format!("unknown option `--{p}`")) };
+        grant(perms, p, Path::new("."))?;
+        args = &args[1..];
+    }
+    Ok(args)
+}
+
+fn run(args: &[String]) -> i32 {
+    let mut perms = Perms::default();
+    let args = match permissions(args, &mut perms) {
+        Ok(a) => a,
+        Err(e) => return usage(&e),
+    };
+    let is_file = |a: &String| a.ends_with(&format!(".{EXT}"));
+    let (file, root, args) = match args.first() {
+        Some(f) if is_file(f) => (PathBuf::from(f), None, &args[1..]),
+        _ => match project() {
+            Err(e) => return fail(&e),
+            Ok(None) => return usage("`run` needs a .reed file, or a folder with a reed.toml"),
+            Ok(Some(p)) => {
+                for a in &p.manifest.allow {
+                    if let Err(e) = grant(&mut perms, a, &p.dir) {
+                        return fail(&format!("reed.toml: {e}"));
+                    }
+                }
+                let main = p.dir.join("src").join(format!("main.{EXT}"));
+                // Shorter names in messages when run from the project folder.
+                let main = std::env::current_dir().ok().and_then(|d| main.strip_prefix(d).ok().map(PathBuf::from)).unwrap_or(main);
+                (main, None, args)
+            }
+        },
+    };
+    let mut src = Sources::default();
+    let Some((code, _)) = build(&mut src, &file, root) else { return 1 };
+    if code.entry.is_none() {
+        return fail(&format!("`{}` has no `fn main()` and no statements to run", file.display()));
+    }
+    let mut host = Host::new(perms, args.to_vec(), true);
+    let (status, err) = execute(&src, &code, &mut host);
+    eprint!("{err}");
+    status
+}
+
+fn check_all(t: &Targets) -> i32 {
+    let mut bad = 0;
+    for f in &t.files {
+        bad += usize::from(build(&mut Sources::default(), f, t.root.as_deref()).is_none());
+    }
+    if bad == 0 {
+        println!("{} file(s) checked, no errors", t.files.len());
+    }
+    i32::from(bad > 0)
+}
+
+fn test(args: &[String]) -> i32 {
+    let mut perms = Perms::default();
+    let args = match permissions(args, &mut perms) {
+        Ok(a) => a,
+        Err(e) => return usage(&e),
+    };
+    let t = match targets(args.first().map(Path::new)) {
+        Ok(t) => t,
+        Err(e) => return fail(&e),
+    };
+    let (mut passed, mut failed) = (0, 0);
+    for f in &t.files {
+        let mut src = Sources::default();
+        let Some((code, _)) = build(&mut src, f, t.root.as_deref()) else {
+            failed += 1;
+            continue;
+        };
+        for (name, func) in &code.tests {
+            // Every test starts fresh; its output is shown only if it fails.
+            let mut host = Host::new(perms.clone(), vec![], false);
+            let mut vm = Vm::new(&code, &mut host);
+            let problem = match vm.init().and_then(|()| vm.call(*func)) {
+                Ok(v) if v.tag() == 1 => Some(format!("stopped by an error: {}\n", v.show(&code.types))),
+                Ok(_) => None,
+                Err(Trap::Exit(c)) => Some(format!("the test ended the program with exit({c})\n")),
+                Err(Trap::Panic(m, t)) => Some(render_trap(&src, &m, &t)),
+            };
+            match problem {
+                None => {
+                    passed += 1;
+                    println!("ok    {name}");
+                }
+                Some(p) => {
+                    failed += 1;
+                    println!("FAIL  {name}  ({})", f.display());
+                    let out = String::from_utf8_lossy(&host.out).into_owned() + &p;
+                    out.lines().for_each(|l| println!("      {l}"));
+                }
+            }
+        }
+    }
+    println!("\n{passed} passed, {failed} failed");
+    if passed + failed == 0 {
+        println!("(no tests found; write one like: test \"adds\" {{ assert_eq(1 + 1, 2) }})");
+    }
+    i32::from(failed > 0)
+}
+
+fn format(args: &[String]) -> i32 {
+    let check = args.iter().any(|a| a == "--check");
+    let rest: Vec<&String> = args.iter().filter(|a| *a != "--check").collect();
+    if let Some(o) = rest.iter().find(|a| a.starts_with("--")) {
+        return usage(&format!("unknown option `{o}`"));
+    }
+    let t = match targets(rest.first().map(|a| Path::new(a.as_str()))) {
+        Ok(t) => t,
+        Err(e) => return fail(&e),
+    };
+    let (mut changed, mut bad) = (0, 0);
+    for f in &t.files {
+        let text = match read_source(f) {
+            Ok(t) => t,
+            Err(e) => {
+                bad += 1;
+                fail(&e);
+                continue;
+            }
+        };
+        match fmt::format(&text) {
+            Ok(new) if new == text => {}
+            Ok(new) => {
+                changed += 1;
+                println!("{} {}", if check { "needs formatting:" } else { "formatted" }, f.display());
+                if !check {
+                    if let Err(e) = std::fs::write(f, new) {
+                        bad += 1;
+                        fail(&format!("cannot write `{}`: {e}", f.display()));
+                    }
+                }
+            }
+            Err(d) => {
+                bad += 1;
+                let mut src = Sources::default();
+                src.add(f.display().to_string(), text);
+                show(&src, &[d]);
+            }
+        }
+    }
+    i32::from(bad > 0 || (check && changed > 0))
+}
+
+fn new_project(name: &str) -> i32 {
+    let ok = name.len() <= 64
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+    // Windows cannot create folders with these names.
+    let device = ["con", "prn", "aux", "nul"].contains(&name)
+        || name.len() == 4 && (name.starts_with("com") || name.starts_with("lpt")) && name.ends_with(|c: char| c.is_ascii_digit());
+    if !ok || device {
+        return usage("a project name uses a-z, 0-9, `-` and `_`, and starts with a letter");
+    }
+    let dir = Path::new(name);
+    let files = [
+        ("reed.toml", format!("name = \"{name}\"\nversion = \"0.1.0\"\n# What the program may do: \"read\", \"write\", \"env\", or \"read=data\" for one folder\nallow = []\n")),
+        ("src/main.reed", "import greeting\n\nfn main() {\n    print(greeting.hello(\"world\"))\n}\n".into()),
+        ("src/greeting.reed", "pub fn hello(name: Str) -> Str {\n    \"Hello, {name}!\"\n}\n\ntest \"greets by name\" {\n    assert_eq(hello(\"Sana\"), \"Hello, Sana!\")\n}\n".into()),
+        (".gitignore", "*.log\n".into()),
+    ];
+    if let Err(e) = std::fs::create_dir(dir) {
+        return fail(&match e.kind() {
+            std::io::ErrorKind::AlreadyExists => format!("`{name}` already exists"),
+            _ => format!("cannot create `{name}`: {e}"),
+        });
+    }
+    let made = std::fs::create_dir(dir.join("src")).and_then(|()| files.iter().try_for_each(|(p, t)| std::fs::write(dir.join(p), t)));
+    if let Err(e) = made {
+        return fail(&format!("cannot create the project: {e}"));
+    }
+    println!("created {name}\n\n  cd {name}\n  reed run\n  reed test");
+    0
+}

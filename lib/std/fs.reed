@@ -1,0 +1,11 @@
+// Every function needs permission: --allow-read, --allow-write, or `allow` in reed.toml.
+pub native fn read_text(path: Str) -> Result[Str]
+/// Creates the file, or replaces its contents.
+pub native fn write_text(path: Str, text: Str) -> Result[()]
+pub native fn append_text(path: Str, text: Str) -> Result[()]
+pub native fn exists(path: Str) -> Bool
+/// Names in the folder, sorted.
+pub native fn list_dir(path: Str) -> Result[List[Str]]
+/// Also creates missing parent folders.
+pub native fn create_dir(path: Str) -> Result[()]
+pub native fn remove_file(path: Str) -> Result[()]

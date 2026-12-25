@@ -1,0 +1,46 @@
+import std.json
+
+fn round(text: Str) -> Str {
+    match json.parse(text) {
+        ok(v) => v.encode()
+        err(e) => e.message
+    }
+}
+
+test "reads and writes every kind of value" {
+    let text = r#"{"a":[1,-2.5,true,false,null],"b":{"c":"x"},"d":[]}"#
+    assert_eq(round(text), text)
+    assert_eq(round(" [ 1 , 2 ] "), "[1,2]")
+    assert_eq(round("1e3"), "1000.0")
+    assert_eq(round("-0"), "0")
+    assert_eq(round("12345678901234567890"), "1.2345678901234567e19")
+}
+
+test "text escapes" {
+    assert_eq(json.parse(r#""a\n\t\"\\\/\u0041\ud83d\ude00""#)?, json.Json.Text("a\n\t\"\\/A😀"))
+    assert_eq(json.Json.Text("\"\\\n\u{1}é").encode(), r#""\"\\\n\u0001é""#)
+}
+
+test "reading fields" {
+    let v = json.parse(r#"{"name": "Sana", "age": 30, "tags": ["a"]}"#)?
+    assert_eq(v.get("name").or_fail("no name")?.text(), some("Sana"))
+    assert_eq(v.get("age").or_fail("no age")?.int(), some(30))
+    assert_eq(v.get("nope"), none)
+    assert_eq(json.Json.Null.get("x"), none)
+}
+
+test "refuses invalid input" {
+    let bad = [
+        "", " ", "[", "[1", "[1,", "[1,]", "[,1]", "\{", r#"{"a"}"#, r#"{"a":}"#, r#"{"a":1,}"#, r#"{a:1}"#,
+        "01", "-", "1.", ".5", "1e", "+1", "tru", "nul", "NaN", "Infinity", "1 2", "[1] x", "\"abc", r#""\x""#, r#""\u12""#,
+        r#""\ud800""#, r#""\ud800\u0041""#, r#""\udc00""#, "\"a\nb\"", r#"{"a":1,"a":2}"#, "1e999", "'a'", "]"
+    ]
+    for text in bad {
+        if json.parse(text).is_ok() { panic("accepted: {text}") }
+    }
+}
+
+test "deep nesting is an error, not a crash" {
+    assert(json.parse("[".repeat(100000)).is_ok() == false)
+    assert(json.parse("[".repeat(150) + "]".repeat(150)).is_ok())
+}

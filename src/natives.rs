@@ -1,0 +1,576 @@
+//! Functions the library declares as `native fn`. Types are already checked, so a wrong
+//! argument type here is a bug in the language and reported as such.
+use crate::hir::TypeInfo;
+use crate::value::Value;
+use crate::vm::Stop;
+use std::collections::BTreeSet;
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+/// What a running program may touch. Nothing by default.
+#[derive(Clone, Debug, Default)]
+pub struct Perms {
+    pub read: Access,
+    pub write: Access,
+    pub env: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub enum Access {
+    #[default]
+    None,
+    /// Only below these folders (already resolved).
+    Under(Vec<PathBuf>),
+    All,
+}
+
+pub struct Host {
+    pub perms: Perms,
+    pub args: Vec<String>,
+    /// Waiting output. `None` for the sink means: keep it (tests).
+    pub out: Vec<u8>,
+    pub sink: bool,
+    pub line_mode: bool,
+    pub start: std::time::Instant,
+    /// Jumps and calls left before the program is stopped; practically endless by default.
+    pub fuel: u64,
+}
+
+impl Host {
+    pub fn new(perms: Perms, args: Vec<String>, sink: bool) -> Host {
+        use std::io::IsTerminal;
+        let line_mode = sink && std::io::stdout().is_terminal();
+        Host { perms, args, out: vec![], sink, line_mode, start: std::time::Instant::now(), fuel: u64::MAX }
+    }
+    pub fn flush(&mut self) -> std::io::Result<()> {
+        if !self.sink {
+            return Ok(());
+        }
+        let mut o = std::io::stdout().lock();
+        o.write_all(&self.out)?;
+        self.out.clear();
+        o.flush()
+    }
+    fn write_line(&mut self, s: &str) -> Result<(), Stop> {
+        self.out.extend_from_slice(s.as_bytes());
+        self.out.push(b'\n');
+        if self.sink && (self.line_mode || self.out.len() > 1 << 13) {
+            // The reader went away (`reed run x | head`): stop quietly.
+            self.flush().map_err(|_| Stop::Exit(1))?;
+        }
+        Ok(())
+    }
+
+    /// Resolves `..` and links before comparing, so a path cannot step outside.
+    fn allow(&self, access: &Access, flag: &str, path: &str) -> Result<PathBuf, Stop> {
+        let denied = || {
+            Stop::Panic(format!(
+                "this program is not allowed to {} \"{path}\"\n  to allow it, run with --allow-{flag} or --allow-{flag}=FOLDER",
+                if flag == "read" { "read" } else { "write" }
+            ))
+        };
+        let p = Path::new(path);
+        match access {
+            Access::None => Err(denied()),
+            Access::All => Ok(p.to_path_buf()),
+            Access::Under(roots) => {
+                let full = resolve(p).ok_or_else(denied)?;
+                if roots.iter().any(|r| full.starts_with(r)) {
+                    Ok(full)
+                } else {
+                    Err(denied())
+                }
+            }
+        }
+    }
+    fn read_path(&self, p: &str) -> Result<PathBuf, Stop> {
+        self.allow(&self.perms.read, "read", p)
+    }
+    fn write_path(&self, p: &str) -> Result<PathBuf, Stop> {
+        self.allow(&self.perms.write, "write", p)
+    }
+}
+
+/// The real path; for something that does not exist yet, that of its nearest existing parent.
+pub fn resolve(p: &Path) -> Option<PathBuf> {
+    if let Ok(full) = p.canonicalize() {
+        return Some(full);
+    }
+    // A dangling link could be created into a forbidden place: refuse.
+    if p.symlink_metadata().is_ok() {
+        return None;
+    }
+    let name = p.file_name()?; // `None` for paths ending in `..`
+    let parent = match p.parent() {
+        Some(q) if !q.as_os_str().is_empty() => q,
+        _ => Path::new("."),
+    };
+    Some(resolve(parent)?.join(name))
+}
+
+type R = Result<Value, Stop>;
+pub type NativeFn = fn(&mut Host, &[TypeInfo], &mut [Value]) -> R;
+
+fn wrong() -> Stop {
+    "internal error: wrong argument type (please report this as a bug in the language)".into()
+}
+
+macro_rules! get {
+    ($a:expr, $i:expr, $k:ident) => {
+        match &$a[$i] {
+            Value::$k(v) => v,
+            _ => return Err(wrong()),
+        }
+    };
+}
+/// The first argument, ready to change in place.
+macro_rules! edit {
+    ($a:expr, $k:ident) => {
+        match &mut $a[0] {
+            Value::$k(v) => Rc::make_mut(v),
+            _ => return Err(wrong()),
+        }
+    };
+}
+fn int(n: usize) -> Value {
+    Value::Int(n as i64)
+}
+fn take(v: &mut Value) -> Value {
+    std::mem::replace(v, Value::Unit)
+}
+fn f1(a: &[Value], f: fn(f64) -> f64) -> R {
+    Ok(Value::Float(f(*get!(a, 0, Float))))
+}
+fn i2(a: &[Value], f: fn(i64, i64) -> i64) -> R {
+    Ok(Value::Int(f(*get!(a, 0, Int), *get!(a, 1, Int))))
+}
+fn strs<'s>(i: impl Iterator<Item = &'s str>) -> Value {
+    Value::list(i.map(Value::str).collect())
+}
+
+const MAX_LEN: usize = 1 << 30;
+fn sized(count: i64, each: usize) -> Result<usize, Stop> {
+    match usize::try_from(count) {
+        Ok(n) if n.saturating_mul(each) <= MAX_LEN => Ok(n),
+        Ok(_) => Err(format!("{count} is too many: the result would be larger than 1 GB").into()),
+        Err(_) => Err(format!("the count must not be negative, found {count}").into()),
+    }
+}
+
+fn io(r: std::io::Result<Value>, doing: &str, path: &str) -> R {
+    Ok(match r {
+        Ok(v) => Value::ok(v),
+        Err(e) => {
+            let why = match e.kind() {
+                std::io::ErrorKind::NotFound => "it does not exist".into(),
+                std::io::ErrorKind::PermissionDenied => "the system denied access".into(),
+                std::io::ErrorKind::AlreadyExists => "it already exists".into(),
+                std::io::ErrorKind::InvalidData => "it is not valid UTF-8 text".into(),
+                _ => e.to_string(),
+            };
+            Value::fail(format!("cannot {doing} \"{path}\": {why}"))
+        }
+    })
+}
+
+fn slice_bounds(from: i64, to: i64, len: usize) -> Result<(usize, usize), Stop> {
+    match (usize::try_from(from), usize::try_from(to)) {
+        (Ok(f), Ok(t)) if f <= t && t <= len => Ok((f, t)),
+        _ => Err(format!("slice {from}..{to} is out of range for length {len}").into()),
+    }
+}
+
+/// (name, function, number of parameters)
+pub const TABLE: &[(&str, NativeFn, u8)] = &[
+    ("print", |h, t, a| h.write_line(&a[0].show(t)).map(|()| Value::Unit), 1),
+    (
+        "eprint",
+        |h, t, a| {
+            h.flush().ok();
+            let _ = writeln!(std::io::stderr(), "{}", a[0].show(t));
+            Ok(Value::Unit)
+        },
+        1,
+    ),
+    (
+        "input",
+        |h, _, a| {
+            h.out.extend_from_slice(get!(a, 0, Str).as_bytes());
+            h.flush().map_err(|_| Stop::Exit(1))?;
+            let mut s = String::new();
+            match std::io::stdin().lock().read_line(&mut s) {
+                Ok(0) => Ok(Value::NONE),
+                Ok(_) => Ok(Value::some(Value::str(s.trim_end_matches(['\n', '\r'])))),
+                Err(e) => Err(format!("cannot read input: {e}").into()),
+            }
+        },
+        1,
+    ),
+    (
+        "repl_show",
+        |h, t, a| match &a[0] {
+            Value::Unit => Ok(Value::Unit),
+            // As an item of a list, text keeps its quotes.
+            v => {
+                let s = Value::list(vec![v.clone()]).show(t);
+                h.write_line(&s[1..s.len() - 1]).map(|()| Value::Unit)
+            }
+        },
+        1,
+    ),
+    ("panic", |_, _, a| Err(Stop::Panic(get!(a, 0, Str).to_string())), 1),
+    // ---- Int ----
+    ("Int.to_float", |_, _, a| Ok(Value::Float(*get!(a, 0, Int) as f64)), 1),
+    ("Int.min", |_, _, a| i2(a, |x, y| x.min(y)), 2),
+    ("Int.max", |_, _, a| i2(a, |x, y| x.max(y)), 2),
+    (
+        "Int.pow",
+        |_, _, a| {
+            let (b, e) = (*get!(a, 0, Int), *get!(a, 1, Int));
+            if e < 0 {
+                return Err("the power of an Int must not be negative; use Float for that".into());
+            }
+            // Beyond 63 only -1, 0 and 1 stay in range, and for those only odd/even matters.
+            let e = if e > 64 { 64 + (e % 2) as u32 } else { e as u32 };
+            b.checked_pow(e).map(Value::Int).ok_or_else(|| "the result does not fit in an Int (64-bit)".into())
+        },
+        2,
+    ),
+    ("Int.wrapping_add", |_, _, a| i2(a, i64::wrapping_add), 2),
+    ("Int.wrapping_sub", |_, _, a| i2(a, i64::wrapping_sub), 2),
+    ("Int.wrapping_mul", |_, _, a| i2(a, i64::wrapping_mul), 2),
+    ("Int.bit_and", |_, _, a| i2(a, |x, y| x & y), 2),
+    ("Int.bit_or", |_, _, a| i2(a, |x, y| x | y), 2),
+    ("Int.bit_xor", |_, _, a| i2(a, |x, y| x ^ y), 2),
+    ("Int.shift_left", |_, _, a| i2(a, |x, y| if (0..64).contains(&y) { x << y } else { 0 }), 2),
+    ("Int.shift_right", |_, _, a| i2(a, |x, y| x >> y.clamp(0, 63)), 2),
+    // ---- Float ----
+    ("Float.abs", |_, _, a| f1(a, f64::abs), 1),
+    ("Float.floor", |_, _, a| f1(a, f64::floor), 1),
+    ("Float.ceil", |_, _, a| f1(a, f64::ceil), 1),
+    ("Float.round", |_, _, a| f1(a, f64::round), 1),
+    ("Float.sqrt", |_, _, a| f1(a, f64::sqrt), 1),
+    ("Float.sin", |_, _, a| f1(a, f64::sin), 1),
+    ("Float.cos", |_, _, a| f1(a, f64::cos), 1),
+    ("Float.tan", |_, _, a| f1(a, f64::tan), 1),
+    ("Float.exp", |_, _, a| f1(a, f64::exp), 1),
+    ("Float.ln", |_, _, a| f1(a, f64::ln), 1),
+    ("Float.log10", |_, _, a| f1(a, f64::log10), 1),
+    ("Float.pow", |_, _, a| Ok(Value::Float(get!(a, 0, Float).powf(*get!(a, 1, Float)))), 2),
+    ("Float.atan2", |_, _, a| Ok(Value::Float(get!(a, 0, Float).atan2(*get!(a, 1, Float)))), 2),
+    (
+        "Float.to_int",
+        |_, _, a| {
+            let f = get!(a, 0, Float).trunc();
+            // -2^63 is exact as a Float; 2^63 is the first value too large.
+            Ok(if (-9223372036854775808.0..9223372036854775808.0).contains(&f) { Value::some(Value::Int(f as i64)) } else { Value::NONE })
+        },
+        1,
+    ),
+    (
+        "Float.fixed",
+        |_, _, a| {
+            let n = *get!(a, 1, Int);
+            if !(0..=100).contains(&n) {
+                return Err(format!("the number of decimals must be 0 to 100, found {n}").into());
+            }
+            Ok(Value::str(format!("{:.*}", n as usize, get!(a, 0, Float))))
+        },
+        2,
+    ),
+    // ---- Str ----
+    ("Str.len", |_, _, a| Ok(int(get!(a, 0, Str).chars().count())), 1),
+    ("Str.byte_len", |_, _, a| Ok(int(get!(a, 0, Str).len())), 1),
+    ("Str.upper", |_, _, a| Ok(Value::str(get!(a, 0, Str).to_uppercase())), 1),
+    ("Str.lower", |_, _, a| Ok(Value::str(get!(a, 0, Str).to_lowercase())), 1),
+    ("Str.trim", |_, _, a| Ok(Value::str(get!(a, 0, Str).trim())), 1),
+    ("Str.chars", |_, _, a| Ok(Value::list(get!(a, 0, Str).chars().map(Value::str).collect())), 1),
+    ("Str.lines", |_, _, a| Ok(strs(get!(a, 0, Str).lines())), 1),
+    ("Str.words", |_, _, a| Ok(strs(get!(a, 0, Str).split_whitespace())), 1),
+    (
+        "Str.split",
+        |_, _, a| {
+            let sep = get!(a, 1, Str);
+            if sep.is_empty() {
+                return Err("cannot split on empty text; use `.chars()`".into());
+            }
+            Ok(strs(get!(a, 0, Str).split(sep.as_str())))
+        },
+        2,
+    ),
+    (
+        "Str.join",
+        |_, _, a| {
+            let mut out = String::new();
+            for (i, s) in get!(a, 1, List).iter().enumerate() {
+                let Value::Str(s) = s else { return Err(wrong()) };
+                if i > 0 {
+                    out += get!(a, 0, Str);
+                }
+                out += s;
+            }
+            Ok(Value::str(out))
+        },
+        2,
+    ),
+    ("Str.contains", |_, _, a| Ok(Value::Bool(get!(a, 0, Str).contains(get!(a, 1, Str).as_str()))), 2),
+    ("Str.starts_with", |_, _, a| Ok(Value::Bool(get!(a, 0, Str).starts_with(get!(a, 1, Str).as_str()))), 2),
+    ("Str.ends_with", |_, _, a| Ok(Value::Bool(get!(a, 0, Str).ends_with(get!(a, 1, Str).as_str()))), 2),
+    (
+        "Str.find",
+        |_, _, a| {
+            let s = get!(a, 0, Str);
+            Ok(Value::option(s.find(get!(a, 1, Str).as_str()).map(|i| int(s[..i].chars().count()))))
+        },
+        2,
+    ),
+    (
+        "Str.replace",
+        |_, _, a| {
+            let (s, from, to) = (get!(a, 0, Str), get!(a, 1, Str), get!(a, 2, Str));
+            if from.is_empty() {
+                return Err("cannot replace empty text".into());
+            }
+            sized(s.matches(from.as_str()).count() as i64, to.len())?;
+            Ok(Value::str(s.replace(from.as_str(), to)))
+        },
+        3,
+    ),
+    (
+        "Str.slice",
+        |_, _, a| {
+            let s = get!(a, 0, Str);
+            let (f, t) = slice_bounds(*get!(a, 1, Int), *get!(a, 2, Int), s.chars().count())?;
+            Ok(Value::str(s.chars().skip(f).take(t - f).collect::<String>()))
+        },
+        3,
+    ),
+    (
+        "Str.repeat",
+        |_, _, a| {
+            let s = get!(a, 0, Str);
+            Ok(Value::str(s.repeat(sized(*get!(a, 1, Int), s.len())?)))
+        },
+        2,
+    ),
+    ("Str.to_int", |_, _, a| Ok(Value::option(get!(a, 0, Str).parse::<i64>().ok().map(Value::Int))), 1),
+    ("Str.to_float", |_, _, a| Ok(Value::option(get!(a, 0, Str).parse::<f64>().ok().map(Value::Float))), 1),
+    ("Str.code", |_, _, a| Ok(Value::option(get!(a, 0, Str).chars().next().map(|c| Value::Int(c as i64)))), 1),
+    ("Str.from_code", |_, _, a| Ok(Value::option(u32::try_from(*get!(a, 0, Int)).ok().and_then(char::from_u32).map(Value::str))), 1),
+    // ---- List ----
+    ("List.len", |_, _, a| Ok(int(get!(a, 0, List).len())), 1),
+    (
+        "List.get",
+        |_, _, a| {
+            let l = get!(a, 0, List);
+            Ok(Value::option(usize::try_from(*get!(a, 1, Int)).ok().and_then(|i| l.get(i)).cloned()))
+        },
+        2,
+    ),
+    (
+        "List.push",
+        |_, _, a| {
+            let v = take(&mut a[1]);
+            edit!(a, List).push(v);
+            Ok(Value::Unit)
+        },
+        2,
+    ),
+    ("List.pop", |_, _, a| Ok(Value::option(edit!(a, List).pop())), 1),
+    (
+        "List.insert",
+        |_, _, a| {
+            let (i, v) = (*get!(a, 1, Int), take(&mut a[2]));
+            let l = edit!(a, List);
+            match usize::try_from(i) {
+                Ok(n) if n <= l.len() => l.insert(n, v),
+                _ => return Err(format!("cannot insert at {i} in a list of {} item(s)", l.len()).into()),
+            }
+            Ok(Value::Unit)
+        },
+        3,
+    ),
+    (
+        "List.remove",
+        |_, _, a| {
+            let i = *get!(a, 1, Int);
+            let l = edit!(a, List);
+            match usize::try_from(i) {
+                Ok(n) if n < l.len() => Ok(l.remove(n)),
+                _ => Err(format!("cannot remove item {i} from a list of {} item(s)", l.len()).into()),
+            }
+        },
+        2,
+    ),
+    (
+        "List.clear",
+        |_, _, a| {
+            a[0] = Value::list(vec![]);
+            Ok(Value::Unit)
+        },
+        1,
+    ),
+    (
+        "List.slice",
+        |_, _, a| {
+            let l = get!(a, 0, List);
+            let (f, t) = slice_bounds(*get!(a, 1, Int), *get!(a, 2, Int), l.len())?;
+            Ok(Value::list(l[f..t].to_vec()))
+        },
+        3,
+    ),
+    (
+        "List.concat",
+        |_, _, a| {
+            let b = take(&mut a[1]);
+            let mut first = take(&mut a[0]);
+            let (Value::List(x), Value::List(y)) = (&mut first, b) else { return Err(wrong()) };
+            Rc::make_mut(x).extend(y.iter().cloned());
+            Ok(first)
+        },
+        2,
+    ),
+    ("List.reversed", |_, _, a| Ok(Value::list(get!(a, 0, List).iter().rev().cloned().collect())), 1),
+    ("List.contains", |_, _, a| Ok(Value::Bool(get!(a, 0, List).iter().any(|x| x.equals(&a[1])))), 2),
+    ("List.index_of", |_, _, a| Ok(Value::option(get!(a, 0, List).iter().position(|x| x.equals(&a[1])).map(int))), 2),
+    (
+        "List.sort",
+        |_, _, a| {
+            edit!(a, List).sort();
+            Ok(Value::Unit)
+        },
+        1,
+    ),
+    ("List.filled", |_, _, a| Ok(Value::list(vec![a[1].clone(); sized(*get!(a, 0, Int), std::mem::size_of::<Value>())?])), 2),
+    // ---- Map ----
+    ("Map.len", |_, _, a| Ok(int(get!(a, 0, Map).len())), 1),
+    ("Map.has", |_, _, a| Ok(Value::Bool(get!(a, 0, Map).contains_key(&a[1]))), 2),
+    ("Map.get", |_, _, a| Ok(Value::option(get!(a, 0, Map).get(&a[1]).cloned())), 2),
+    (
+        "Map.remove",
+        |_, _, a| {
+            let k = take(&mut a[1]);
+            Ok(Value::option(edit!(a, Map).remove(&k)))
+        },
+        2,
+    ),
+    ("Map.keys", |_, _, a| Ok(Value::list(get!(a, 0, Map).keys().cloned().collect())), 1),
+    ("Map.values", |_, _, a| Ok(Value::list(get!(a, 0, Map).values().cloned().collect())), 1),
+    // ---- Set ----
+    ("Set.from", |_, _, a| Ok(Value::Set(Rc::new(get!(a, 0, List).iter().cloned().collect::<BTreeSet<_>>()))), 1),
+    ("Set.len", |_, _, a| Ok(int(get!(a, 0, Set).len())), 1),
+    ("Set.has", |_, _, a| Ok(Value::Bool(get!(a, 0, Set).contains(&a[1]))), 2),
+    (
+        "Set.add",
+        |_, _, a| {
+            let v = take(&mut a[1]);
+            Ok(Value::Bool(edit!(a, Set).insert(v)))
+        },
+        2,
+    ),
+    (
+        "Set.remove",
+        |_, _, a| {
+            let v = take(&mut a[1]);
+            Ok(Value::Bool(edit!(a, Set).remove(&v)))
+        },
+        2,
+    ),
+    ("Set.to_list", |_, _, a| Ok(Value::list(get!(a, 0, Set).iter().cloned().collect())), 1),
+    ("Set.union", |_, _, a| Ok(Value::Set(Rc::new(get!(a, 0, Set).union(get!(a, 1, Set)).cloned().collect()))), 2),
+    ("Set.intersect", |_, _, a| Ok(Value::Set(Rc::new(get!(a, 0, Set).intersection(get!(a, 1, Set)).cloned().collect()))), 2),
+    ("Set.difference", |_, _, a| Ok(Value::Set(Rc::new(get!(a, 0, Set).difference(get!(a, 1, Set)).cloned().collect()))), 2),
+    // ---- std.fs ----
+    (
+        "std.fs.read_text",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            io(std::fs::read_to_string(h.read_path(p)?).map(Value::str), "read", p)
+        },
+        1,
+    ),
+    (
+        "std.fs.write_text",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            io(std::fs::write(h.write_path(p)?, get!(a, 1, Str).as_bytes()).map(|()| Value::Unit), "write", p)
+        },
+        2,
+    ),
+    (
+        "std.fs.append_text",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            let (f, text) = (std::fs::OpenOptions::new().append(true).create(true).open(h.write_path(p)?), get!(a, 1, Str));
+            io(f.and_then(|mut f| f.write_all(text.as_bytes())).map(|()| Value::Unit), "write", p)
+        },
+        2,
+    ),
+    ("std.fs.exists", |h, _, a| Ok(Value::Bool(h.read_path(get!(a, 0, Str))?.exists())), 1),
+    (
+        "std.fs.list_dir",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            let names = std::fs::read_dir(h.read_path(p)?).and_then(|d| {
+                let mut v = d.map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned())).collect::<Result<Vec<_>, _>>()?;
+                v.sort(); // The system's order differs between machines.
+                Ok(strs(v.iter().map(|s| s.as_str())))
+            });
+            io(names, "list", p)
+        },
+        1,
+    ),
+    (
+        "std.fs.create_dir",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            io(std::fs::create_dir_all(h.write_path(p)?).map(|()| Value::Unit), "create", p)
+        },
+        1,
+    ),
+    (
+        "std.fs.remove_file",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            // Never through a link: `resolve` followed it, and the target is not what was named.
+            if Path::new(p.as_str()).symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+                h.write_path(p)?;
+                return Ok(Value::fail(format!("cannot remove \"{p}\": it is a link")));
+            }
+            io(std::fs::remove_file(h.write_path(p)?).map(|()| Value::Unit), "remove", p)
+        },
+        1,
+    ),
+    // ---- std.env, std.time ----
+    ("std.env.args", |h, _, _| Ok(strs(h.args.iter().map(|s| s.as_str()))), 0),
+    (
+        "std.env.get",
+        |h, _, a| {
+            if !h.perms.env {
+                return Err("this program is not allowed to read environment variables\n  to allow it, run with --allow-env".into());
+            }
+            let k = get!(a, 0, Str);
+            // `std::env::var` rejects names that the system cannot hold.
+            Ok(Value::option(std::env::var(k.as_str()).ok().map(Value::str)))
+        },
+        1,
+    ),
+    ("std.env.exit", |_, _, a| Err(Stop::Exit(*get!(a, 0, Int) as i32)), 1),
+    (
+        "std.time.now_ms",
+        |_, _, _| {
+            let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            Ok(Value::Int(d.map_or(0, |d| d.as_millis() as i64)))
+        },
+        0,
+    ),
+    ("std.time.elapsed_ms", |h, _, _| Ok(Value::Float(h.start.elapsed().as_secs_f64() * 1000.0)), 0),
+];
+
+pub fn find(name: &str) -> Option<u16> {
+    TABLE.iter().position(|t| t.0 == name).map(|i| i as u16)
+}
+pub fn arity(id: u16) -> u8 {
+    TABLE[id as usize].2
+}
