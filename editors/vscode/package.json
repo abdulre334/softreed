@@ -1,8 +1,8 @@
 {
   "name": "softreed",
   "displayName": "SoftReed",
-  "description": "Colors, errors, completion, hover, go to definition and formatting for SoftReed (.reed)",
-  "version": "1.0.0",
+  "description": "Colors, errors, completion, hover, go to definition, references, rename and formatting for SoftReed (.reed)",
+  "version": "1.0.1",
   "publisher": "arsoft-labs",
   "license": "MIT",
   "icon": "icon.png",

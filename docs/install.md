@@ -23,12 +23,13 @@ By hand instead: put `reed.exe` in any folder, and add that folder under *Edit e
 
 ## Linux (x86-64)
 
-There is no ready-made file for Linux in this release; build it as below. Then:
-
 ```text
-install -m 755 target/release/reed ~/.local/bin/reed
-reed version
+tar xf softreed-linux.tar.gz
+cd softreed-*-linux
+./install.sh
 ```
+
+It copies `reed` to `~/.local/bin` and says so if that folder is not in your `PATH`. `./install.sh remove` undoes it. The program needs glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40. On older systems build it as below.
 
 ## Build it yourself
 
@@ -36,7 +37,7 @@ You need Rust 1.89 or newer from https://rustup.rs and a C compiler, because SQL
 
 - **Linux:** `sudo apt install build-essential`, or the same for your system.
 - **Windows:** the installer of Rust offers the free Visual Studio Build Tools; take the C++ part.
-- **macOS:** `xcode-select --install`. Nobody has tried SoftReed on macOS yet.
+- **macOS:** `xcode-select --install`. There is no ready-made file, because nobody has tried SoftReed on macOS yet.
 
 ```text
 cargo build --release
@@ -44,6 +45,8 @@ cargo test --release
 ```
 
 Cargo downloads the crates that `Cargo.lock` names, once. The program is `target/release/reed`.
+
+**The same file again.** Built twice from the same sources, in the same folder and with the same version of Rust, the program is byte for byte the same (tested on Linux). Another folder or another Rust gives another file, because paths of the sources are inside.
 
 ## VS Code
 

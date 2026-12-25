@@ -16,8 +16,8 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 | Packages from folders and Git, lock file | works | No central list; [how](packages.md) |
 | Linter, programs in one file | works | |
 | Browser apps | works | Chrome on Linux tested |
-| Linux x86-64 | works | |
-| Windows x86-64 | works | Self-check passed on one computer; the full suite ran only under Wine |
+| Linux x86-64 | works | glibc 2.39 or newer |
+| Windows x86-64 | partial | rc.2 passed on one computer; rc.3 only under Wine |
 | macOS, ARM | planned | Never tried |
 | Native code | planned | |
 | Rights for each package, removing copies at compile time | research | |
@@ -26,7 +26,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 
 This release candidate becomes 1.0.0 when all of these are true:
 
-1. `self-check.cmd` passes on real Windows, with Chrome. **Passed on 25 December 2026** with 1.0.0-rc.2, 9 of 9. Still to confirm: that `reed` works in a new terminal after `install.cmd`.
+1. `self-check.cmd` passes on real Windows, with Chrome, **for this candidate**. For 1.0.0-rc.2 it passed on 25 December 2026, 9 of 9, and the installer, the editor steps and a real app worked.
 2. The CI workflow has run on GitHub, on Windows and Linux.
 3. The owner has settled the name. Nobody has searched trademark registers for "SoftReed".
 

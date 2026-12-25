@@ -4,35 +4,46 @@
 
 Needs: pip install markdown. The Linux program makes the pages and checks that it has the same version.
 """
-import hashlib, pathlib, shutil, subprocess, sys, zipfile
+import hashlib, pathlib, shutil, subprocess, sys, tarfile, zipfile
 import pages
 root = pathlib.Path(__file__).resolve().parents[1]
 exe, vsix, reed, out = (pathlib.Path(a).resolve() for a in sys.argv[1:5])
 version = subprocess.run([reed, "version"], capture_output=True, text=True, check=True).stdout.split()[1]
-name = f"softreed-{version}-windows"
-to = out / name
-shutil.rmtree(to, ignore_errors=True)
-shutil.copytree(root / "packaging/windows", to)
+# Only what Git knows: no databases, reports or finished pages of a test run.
+known = subprocess.run(["git", "ls-files", "examples", "docs", "brand", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.txt"], cwd=root, capture_output=True, text=True, check=True).stdout.split("\n")
+
+def folder(system, program):
+    """Everything that a package for one system holds."""
+    to = out / f"softreed-{version}-{system}"
+    shutil.rmtree(to, ignore_errors=True)
+    shutil.copytree(root / "packaging" / system, to)
+    shutil.copy(program, to)
+    shutil.copy(vsix, to / "softreed.vsix")
+    for f in filter(None, known):
+        (to / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(root / f, to / f)
+    pages.make(to, root)
+    subprocess.run([reed, "playground"], cwd=to, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([reed, "build", "web/app.reed", "--allow-net=self", "--out=public/index.html"], cwd=to / "examples/notes", check=True, stdout=subprocess.DEVNULL)
+    sums = "".join(f"{hashlib.sha256((to / f).read_bytes()).hexdigest()}  {f}\n" for f in (program.name, "softreed.vsix", "playground.html"))
+    (to / "SHA256SUMS.txt").write_text(sums, newline="\n")
+    return to
+
+to = folder("windows", exe)
 for f in ("install.cmd", "self-check.cmd"):
     # cmd.exe misreads jump labels in files with the line ends of Unix.
     (to / f).write_bytes((to / f).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
 shutil.copytree(root / "tests/reed/std", to / "self-check/library")
-shutil.copy(exe, to / "reed.exe")
-shutil.copy(vsix, to / "softreed.vsix")
 shutil.copy(root / "brand/file-icon.ico", to)
-# Only what Git knows: no databases, reports or finished pages of a test run.
-known = subprocess.run(["git", "ls-files", "examples", "docs", "brand", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.txt"], cwd=root, capture_output=True, text=True, check=True).stdout.split("\n")
-for f in filter(None, known):
-    (to / f).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(root / f, to / f)
-pages.make(to, root)
-subprocess.run([reed, "playground"], cwd=to, check=True, stdout=subprocess.DEVNULL)
-subprocess.run([reed, "build", "web/app.reed", "--allow-net=self", "--out=public/index.html"], cwd=to / "examples/notes", check=True, stdout=subprocess.DEVNULL)
-sums = "".join(f"{hashlib.sha256((to / f).read_bytes()).hexdigest()}  {f}\n" for f in ("reed.exe", "softreed.vsix", "playground.html"))
-(to / "SHA256SUMS.txt").write_text(sums, newline="\n")
 with zipfile.ZipFile(out / "softreed-windows.zip", "w", zipfile.ZIP_DEFLATED) as z:
     for f in sorted(to.rglob("*")):
         if f.is_file():
-            z.write(f, f"{name}/{f.relative_to(to).as_posix()}")
+            z.write(f, f"{to.name}/{f.relative_to(to).as_posix()}")
+
+to = folder("linux", reed)
+with tarfile.open(out / "softreed-linux.tar.gz", "w:gz") as t:
+    t.add(to, to.name, filter=lambda i: i.replace(uid=0, gid=0, uname="", gname="", deep=False))
 subprocess.run(["git", "archive", "--format=zip", f"--prefix=softreed-{version}/", "-o", str(out / "softreed-source.zip"), "HEAD"], cwd=root, check=True)
-print(name, "made")
+files = ["softreed-windows.zip", "softreed-linux.tar.gz", "softreed-source.zip"]
+(out / "SHA256SUMS.txt").write_text("".join(f"{hashlib.sha256((out / f).read_bytes()).hexdigest()}  {f}\n" for f in files), newline="\n")
+print(version, "made")

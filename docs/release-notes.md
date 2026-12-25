@@ -1,4 +1,4 @@
-# SoftReed 1.0.0, release candidate 2
+# SoftReed 1.0.0, release candidate 3
 
 SoftReed can now do a whole job: a program in the terminal, an app in the browser, and the service with a database behind it, in one small language and with one program to install.
 
@@ -10,13 +10,13 @@ SoftReed can now do a whole job: a program in the terminal, an app in the browse
 - **Tools:** a VS Code extension with errors, completion and formatting; a debugger; documentation from comments; packages from folders.
 - **Seven example apps**, guides, and a language and library reference whose code is run by the tests.
 
-**New since the first candidate:** a professional pass over the look, the installer and the documents, and nine corrected faults. No new features.
+**New since the second candidate:** packages from Git, channels and time limits for tasks, bytes and uploads, regular expressions, a linter, programs in one file, rename and references in the editor, a package for Linux, and much shorter JSON. Existing programs keep working; the one exception is in the [changelog](../CHANGELOG.md).
 
 **Read this before you use it**
 
-- This is a *candidate*. Its self-check passed on one real Windows computer; the full test suite ran only under Wine. `self-check.cmd` tells you in a minute whether it works on yours. Please send us `self-check.txt` if it finds a problem.
+- This is a *candidate*. The candidate before it passed its self-check on one real Windows computer; **this one has only run under Wine**. `self-check.cmd` tells you in a minute whether it works on yours. Please send us `self-check.txt` if it finds a problem.
 - Nobody outside the project has reviewed its security. Do not put data at risk with it.
-- It is an interpreter and slower than Python in most of our measurements.
+- It is an interpreter: slower than Python in most of our measurements, and 10 to 40 times slower than Go or Rust at pure computing.
 - The name has not been checked against trademarks.
 
 What was tested, where, and what was not: [test report](test-report.md).

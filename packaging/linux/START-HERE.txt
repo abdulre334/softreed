@@ -1,0 +1,8 @@
+SoftReed 1.0.0, release candidate 3
+
+1. ./install.sh       then type:  reed version
+2. playground.html    write and run SoftReed in a browser, without installing
+3. README.html        all documents
+4. examples/          complete programs
+
+For VS Code:  code --install-extension softreed.vsix --force

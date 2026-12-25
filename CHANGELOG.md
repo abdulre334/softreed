@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.0.0-rc.3 (not released)
+
+The parts that real projects missed. The language itself did not change; programs for rc.2 run unchanged, with one exception below.
+
+**New**
+- **Packages from Git:** `reed add`, `reed remove`, `reed fetch`. Exact commits, `reed.lock` with SHA-256, nothing runs while installing ([guide](docs/packages.md)).
+- **Tasks can talk and be stopped:** `task.channel`, `shared`, `try_all`, `race`, `within`. If all tasks wait for each other, the program says so instead of hanging ([guide](docs/concurrency.md)).
+- **`std.bytes`**, `std.regex`, `fs.read_bytes`, `http.get_bytes`, pictures in SQLite, files from forms (`r.parts()`), `crypto.hmac_sha256`.
+- **`reed lint`** finds SQL and HTML put together from values, secrets in the source, and leftovers.
+- **`reed build --exe`** makes one program file that runs without `reed`.
+- **Editor:** rename and find all references through the whole project; files that are open but not saved count.
+- **A package for Linux** with an installer.
+
+**Easier**
+- `json.of(value)` makes JSON from any value, and `j.at("user").item(0).at("name").text()` reads it without steps in between. Reading and writing JSON is now done in Rust.
+- Fourteen habits from other languages get a hint: `x++`, `a ? b : c`, `x => ...`, `.length`, `int`, `console.log` and others.
+- `reed build --out=new/folder/page.html` makes the folder.
+- New projects do not give `.env` and `.reed` to Git.
+
+**Changed**
+- `sqlite.Cell` has a new variant `Bytes`. A `match` over all variants of `Cell` without `_` needs one more line. Without it a table with pictures could not be read at all.
+- Bodies of requests that are not text no longer get the answer 400. `r.body` is empty then; `r.bytes()` has the data.
+- Tasks inside tasks now also run at the same time, three levels deep. If one task panics, the others are stopped instead of running to their end.
+- The browser build has one dependency, `regex-lite`.
+
+**Fixed**
+- Before release, a slowdown of 40% was found and removed; the reason is written down in [decision 22](docs/adr/0022-bytes-regex-json.md).
+
 ## 1.0.0-rc.2 (not released)
 
 A quality pass over release candidate 1. No new language features; programs for rc.1 run unchanged.
