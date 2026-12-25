@@ -1,0 +1,11 @@
+import std.json
+
+var items: List[json.Json] = []
+for i in 0..100000 {
+    items.push(json.of(["id": json.of(i), "name": json.of("item \"{i}\""), "price": json.of(i.to_float() / 4.0), "tags": json.of(["a", "b"])]))
+}
+let text = json.of(items).encode()
+let back = json.parse(text)?
+var sum = 0
+for x in back.items() ?? [] { sum += x.at("id").int() ?? 0 }
+print("{back.items().map(fn(l) { l.len() }) ?? 0} {sum}")

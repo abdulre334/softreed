@@ -457,7 +457,7 @@ impl<'a> Vm<'a> {
                     let v = &self.stack[self.stack.len() - argc as usize];
                     let row = &code.dispatch[row as usize];
                     let f = match v {
-                        Value::Bytes(_) | Value::Handle(_) => {
+                        Value::Native(_) => {
                             row.iter().find(|d| code.types[d.0 as usize].native && code.types[d.0 as usize].name == v.native_name())
                         }
                         v => row.iter().find(|d| Some(d.0) == v.type_number()),

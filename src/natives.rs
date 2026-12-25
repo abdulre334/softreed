@@ -328,14 +328,10 @@ fn slice_bounds(from: i64, to: i64, len: usize) -> Result<(usize, usize), Stop> 
 }
 
 fn bytes(v: Vec<u8>) -> Value {
-    Value::Bytes(Arc::new(v))
+    Value::bytes(v)
 }
-fn get_bytes(v: &Value) -> &[u8] {
-    if let Value::Bytes(b) = v {
-        b
-    } else {
-        &[]
-    }
+pub fn get_bytes(v: &Value) -> Result<&Vec<u8>, Stop> {
+    v.as_bytes().ok_or_else(wrong)
 }
 
 /// Looks for the first byte with the fast search of the library, then compares.
@@ -745,7 +741,7 @@ pub static TABLE: &[Native] = &[
         "std.fs.write_bytes",
         |h, _, a| {
             let p = get!(a, 0, Str);
-            io(std::fs::write(h.write_path(p)?, get_bytes(&a[1])).map(|()| Value::Unit), "write", p)
+            io(std::fs::write(h.write_path(p)?, get_bytes(&a[1])?).map(|()| Value::Unit), "write", p)
         },
         2,
     ),
@@ -888,19 +884,19 @@ pub static TABLE: &[Native] = &[
     ),
     ("std.json.write", |_, _, a| crate::json::write(&a[0]).map(Value::str).ok_or_else(wrong), 1),
     // ---- Bytes ----
-    ("Bytes.len", |_, _, a| Ok(int(get!(a, 0, Bytes).len())), 1),
+    ("Bytes.len", |_, _, a| Ok(int(get_bytes(&a[0])?.len())), 1),
     (
         "Bytes.get",
         |_, _, a| {
-            let i = usize::try_from(*get!(a, 1, Int)).ok();
-            Ok(Value::option(i.and_then(|i| get_bytes(&a[0]).get(i)).map(|b| Value::Int(i64::from(*b)))))
+            let (i, b) = (usize::try_from(*get!(a, 1, Int)).ok(), get_bytes(&a[0])?);
+            Ok(Value::option(i.and_then(|i| b.get(i)).map(|b| Value::Int(i64::from(*b)))))
         },
         2,
     ),
     (
         "Bytes.slice",
         |_, _, a| {
-            let b = get!(a, 0, Bytes);
+            let b = get_bytes(&a[0])?;
             let (f, t) = slice_bounds(*get!(a, 1, Int), *get!(a, 2, Int), b.len())?;
             Ok(bytes(b[f..t].to_vec()))
         },
@@ -909,7 +905,7 @@ pub static TABLE: &[Native] = &[
     (
         "Bytes.concat",
         |_, _, a| {
-            let (x, y) = (get!(a, 0, Bytes), get!(a, 1, Bytes));
+            let (x, y) = (get_bytes(&a[0])?, get_bytes(&a[1])?);
             sized((x.len() + y.len()) as i64, 1)?;
             Ok(bytes([x.as_slice(), y.as_slice()].concat()))
         },
@@ -918,18 +914,18 @@ pub static TABLE: &[Native] = &[
     (
         "Bytes.find",
         |_, _, a| {
-            let (b, part) = (get!(a, 0, Bytes), get!(a, 1, Bytes));
+            let (b, part) = (get_bytes(&a[0])?, get_bytes(&a[1])?);
             let from = usize::try_from(*get!(a, 2, Int)).unwrap_or(0);
             let at = b.get(from..).and_then(|rest| find_bytes(rest, part));
             Ok(Value::option(at.map(|i| int(i + from))))
         },
         3,
     ),
-    ("Bytes.to_list", |_, _, a| Ok(Value::list(get!(a, 0, Bytes).iter().map(|b| Value::Int(i64::from(*b))).collect())), 1),
-    ("Bytes.text", |_, _, a| Ok(Value::option(std::str::from_utf8(get!(a, 0, Bytes)).ok().map(Value::str))), 1),
-    ("Bytes.hex", |_, _, a| Ok(Value::str(get!(a, 0, Bytes).iter().map(|b| format!("{b:02x}")).collect::<String>())), 1),
-    ("Bytes.base64", |_, _, a| Ok(Value::str(to_base64(get!(a, 0, Bytes), false))), 1),
-    ("Bytes.base64_url", |_, _, a| Ok(Value::str(to_base64(get!(a, 0, Bytes), true))), 1),
+    ("Bytes.to_list", |_, _, a| Ok(Value::list(get_bytes(&a[0])?.iter().map(|b| Value::Int(i64::from(*b))).collect())), 1),
+    ("Bytes.text", |_, _, a| Ok(Value::option(std::str::from_utf8(get_bytes(&a[0])?).ok().map(Value::str))), 1),
+    ("Bytes.hex", |_, _, a| Ok(Value::str(get_bytes(&a[0])?.iter().map(|b| format!("{b:02x}")).collect::<String>())), 1),
+    ("Bytes.base64", |_, _, a| Ok(Value::str(to_base64(get_bytes(&a[0])?, false))), 1),
+    ("Bytes.base64_url", |_, _, a| Ok(Value::str(to_base64(get_bytes(&a[0])?, true))), 1),
     ("std.bytes.from_text", |_, _, a| Ok(bytes(get!(a, 0, Str).as_bytes().to_vec())), 1),
     (
         "std.bytes.from_list",

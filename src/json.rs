@@ -407,8 +407,8 @@ pub fn convert(v: &Value, ty: u32, types: &[TypeInfo]) -> Result<Value, String> 
                 todo.extend(o.fields.iter().rev().map(Step::Look));
             }
             Value::Fn(_) => return Err("a function cannot become JSON".into()),
-            Value::Handle(_) => return Err("a channel or shared value cannot become JSON".into()),
-            Value::Bytes(_) => return Err("bytes cannot become JSON; use `.base64()` or `.hex()`".into()),
+            Value::Native(n) if n.bytes().is_none() => return Err("a channel or shared value cannot become JSON".into()),
+            Value::Native(_) => return Err("bytes cannot become JSON; use `.base64()` or `.hex()`".into()),
         }
     }
     done.pop().ok_or_else(|| "internal error: nothing converted".into())

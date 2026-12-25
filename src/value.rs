@@ -26,18 +26,65 @@ pub enum Value {
     /// An enum variant (or struct) without contents: (type, tag).
     Tag(u32, u32),
     Fn(Rc<Obj>),
+    /// Everything rarer, in ONE variant: with a 13th the compiler makes much slower code for
+    /// the whole machine (`nbody` lost 40%). Measure before adding another.
+    Native(Arc<Native>),
+}
+
+/// Never changes in a way that a program could see by surprise, so threads can share it.
+#[derive(Debug)]
+pub enum Native {
     /// A channel or shared value (`std.task`).
-    Handle(Arc<Handle>),
-    /// `std.bytes`; never changes, so threads can share it.
-    Bytes(Arc<Vec<u8>>),
+    Handle(Handle),
+    /// `std.bytes`
+    Bytes(Vec<u8>),
+}
+
+impl Native {
+    pub fn bytes(&self) -> Option<&Vec<u8>> {
+        match self {
+            Native::Bytes(b) => Some(b),
+            Native::Handle(_) => None,
+        }
+    }
+}
+
+impl PartialEq for Native {
+    fn eq(&self, other: &Native) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+impl Eq for Native {}
+impl PartialOrd for Native {
+    fn partial_cmp(&self, other: &Native) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Native {
+    fn cmp(&self, other: &Native) -> Ordering {
+        match (self, other) {
+            (Native::Bytes(a), Native::Bytes(b)) => a.cmp(b),
+            (Native::Handle(a), Native::Handle(b)) => a.id.cmp(&b.id),
+            (a, b) => a.bytes().is_some().cmp(&b.bytes().is_some()),
+        }
+    }
 }
 
 /// For functions `ty` is the function number and `fields` the captured values.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Obj {
     pub ty: u32,
     pub tag: u32,
     pub fields: Vec<Value>,
+}
+
+impl Clone for Obj {
+    /// Changing one field of a shared struct copies the others, so this has to be quick.
+    fn clone(&self) -> Obj {
+        let mut fields = Vec::with_capacity(self.fields.len());
+        fields.extend(self.fields.iter().map(Value::dup));
+        Obj { ty: self.ty, tag: self.tag, fields }
+    }
 }
 
 /// Types nest without limit only through `Obj`, so freeing its contents with a loop
@@ -95,6 +142,15 @@ impl Value {
     pub fn str(s: impl Into<String>) -> Value {
         Value::Str(Rc::new(s.into()))
     }
+    pub fn bytes(v: Vec<u8>) -> Value {
+        Value::Native(Arc::new(Native::Bytes(v)))
+    }
+    pub fn as_bytes(&self) -> Option<&Vec<u8>> {
+        match self {
+            Value::Native(n) => n.bytes(),
+            _ => None,
+        }
+    }
     pub fn list(v: Vec<Value>) -> Value {
         Value::List(Rc::new(v))
     }
@@ -135,8 +191,10 @@ impl Value {
     }
     pub fn native_name(&self) -> &'static str {
         match self {
-            Value::Bytes(_) => "Bytes",
-            Value::Handle(h) => h.name(),
+            Value::Native(n) => match &**n {
+                Native::Bytes(_) => "Bytes",
+                Native::Handle(h) => h.name(),
+            },
             _ => "",
         }
     }
@@ -163,8 +221,7 @@ impl Value {
                 (Value::Int(a), Value::Int(b)) => a == b,
                 (Value::Float(a), Value::Float(b)) => a == b,
                 (Value::Str(a), Value::Str(b)) => a == b,
-                (Value::Bytes(a), Value::Bytes(b)) => a == b,
-                (Value::Handle(a), Value::Handle(b)) => a.id == b.id,
+                (Value::Native(a), Value::Native(b)) => a == b,
                 (Value::Tag(_, a), Value::Tag(_, b)) => a == b,
                 (Value::List(a), Value::List(b)) => {
                     todo.extend(a.iter().zip(b.iter()));
@@ -251,8 +308,10 @@ impl Value {
                 Value::Map(m) if m.is_empty() => out += "[:]",
                 Value::Map(m) => seq(&mut todo, "[", m.iter().map(|(k, v)| vec![Part::V(k), Part::S(": "), Part::V(v)]), "]"),
                 Value::Fn(_) => out += "fn(...)",
-                Value::Handle(_) => out += "(shared between tasks)",
-                Value::Bytes(b) => out += &format!("Bytes({})", b.len()),
+                Value::Native(n) => match n.bytes() {
+                    Some(b) => out += &format!("Bytes({})", b.len()),
+                    None => out += "(shared between tasks)",
+                },
                 Value::Tag(ty, tag) => out += &variant_name(types, *ty, *tag),
                 Value::Obj(o) => {
                     let t = types.get(o.ty as usize);
@@ -311,8 +370,7 @@ impl Ord for Value {
                 // NaN goes last whatever its sign bit is; that bit differs between processors.
                 (Value::Float(a), Value::Float(b)) => a.partial_cmp(b).unwrap_or_else(|| a.is_nan().cmp(&b.is_nan())),
                 (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
-                (Value::Bytes(a), Value::Bytes(b)) => a.cmp(b),
-                (Value::Handle(a), Value::Handle(b)) => a.id.cmp(&b.id),
+                (Value::Native(a), Value::Native(b)) => a.cmp(b),
                 (Value::List(a), Value::List(b)) => {
                     push(&mut todo, a.iter().zip(b.iter()));
                     a.len().cmp(&b.len())

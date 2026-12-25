@@ -3,7 +3,7 @@
 //! other goes through a `Handle`: a channel, or a shared value that is replaced whole.
 use crate::natives::Host;
 use crate::types::ids;
-use crate::value::{Obj, Value};
+use crate::value::{Native, Obj, Value};
 use crate::vm::{Stop, Trap, Vm};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -26,8 +26,7 @@ pub enum Parcel {
     Many(u32, Vec<Parcel>),
     Obj(bool, u32, u32, Vec<Parcel>),
     Tag(u32, u32),
-    Handle(Arc<Handle>),
-    Bytes(Arc<Vec<u8>>),
+    Native(Arc<Native>),
 }
 
 pub fn pack(v: &Value, depth: usize) -> Result<Parcel, Stop> {
@@ -48,8 +47,7 @@ pub fn pack(v: &Value, depth: usize) -> Result<Parcel, Stop> {
         Value::Fn(o) => Parcel::Obj(true, o.ty, o.tag, all(&mut o.fields.iter())?),
         Value::Tag(a, b) => Parcel::Tag(*a, *b),
         // The only things that threads really share. Neither can change behind anybody's back.
-        Value::Handle(h) => Parcel::Handle(h.clone()),
-        Value::Bytes(b) => Parcel::Bytes(b.clone()),
+        Value::Native(n) => Parcel::Native(n.clone()),
     })
 }
 
@@ -76,8 +74,7 @@ pub fn unpack(p: Parcel) -> Value {
             }
         }
         Parcel::Tag(a, b) => Value::Tag(a, b),
-        Parcel::Handle(h) => Value::Handle(h),
-        Parcel::Bytes(b) => Value::Bytes(b),
+        Parcel::Native(n) => Value::Native(n),
     }
 }
 
@@ -229,7 +226,7 @@ fn wait<T>(host: &Host, mut f: impl FnMut() -> Option<T>) -> Result<T, Stop> {
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 fn handle(kind: Kind) -> Value {
-    Value::Handle(Arc::new(Handle { id: NEXT.fetch_add(1, Ordering::Relaxed), kind }))
+    Value::Native(Arc::new(Native::Handle(Handle { id: NEXT.fetch_add(1, Ordering::Relaxed), kind })))
 }
 
 pub fn channel(room: i64) -> Result<Value, Stop> {
@@ -240,8 +237,8 @@ pub fn channel(room: i64) -> Result<Value, Stop> {
 
 fn queue(v: &Value) -> Result<&Mutex<Queue>, Stop> {
     match v {
-        Value::Handle(h) => match &h.kind {
-            Kind::Channel(q) => Ok(q),
+        Value::Native(n) => match &**n {
+            Native::Handle(Handle { kind: Kind::Channel(q), .. }) => Ok(q),
             _ => Err(crate::natives::wrong()),
         },
         _ => Err(crate::natives::wrong()),
@@ -291,8 +288,8 @@ pub fn shared(v: &Value) -> Result<Value, Stop> {
 
 fn cell(v: &Value) -> Result<&Mutex<(u64, Parcel)>, Stop> {
     match v {
-        Value::Handle(h) => match &h.kind {
-            Kind::Shared(c) => Ok(c),
+        Value::Native(n) => match &**n {
+            Native::Handle(Handle { kind: Kind::Shared(c), .. }) => Ok(c),
             _ => Err(crate::natives::wrong()),
         },
         _ => Err(crate::natives::wrong()),

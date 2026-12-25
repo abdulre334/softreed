@@ -56,7 +56,7 @@ pub fn seed() -> u64 {
 mod imp {
     use crate::get;
     use crate::hir::TypeInfo;
-    use crate::natives::{Host, R};
+    use crate::natives::{get_bytes, Host, R};
     use crate::value::{Obj, Value};
     use crate::vm::Stop;
     use rusqlite::{limits::Limit, types::ValueRef, Connection, OpenFlags};
@@ -82,12 +82,11 @@ mod imp {
     pub fn exchange(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         let (method, mut url) = (get!(a, 0, Str).to_uppercase(), get!(a, 1, Str).to_string());
         let mut headers: Vec<(String, String)> = texts(&a[2])?.chunks(2).map(|c| (c[0].into(), c[1].into())).collect();
-        let raw = matches!(a[3], Value::Bytes(_));
+        let raw = a[3].as_bytes().is_some();
         let (mut body, mut ms, redirects) = (
             match &a[3] {
-                Value::Bytes(b) => b.to_vec(),
                 Value::Str(s) => s.as_bytes().to_vec(),
-                _ => return Err(crate::natives::wrong()),
+                b => get_bytes(b)?.clone(),
             },
             *get!(a, 4, Int),
             *get!(a, 5, Int),
@@ -169,8 +168,8 @@ mod imp {
                 return Ok(Value::fail(format!("the answer of {shown} is larger than 64 MB")));
             }
             if raw {
-                let mut out: Vec<Value> = out.into_iter().map(|s| Value::Bytes(s.into_bytes().into())).collect();
-                out[1] = Value::Bytes(bytes.into());
+                let mut out: Vec<Value> = out.into_iter().map(|s| Value::bytes(s.into_bytes())).collect();
+                out[1] = Value::bytes(bytes);
                 return Ok(Value::ok(Value::list(out)));
             }
             match String::from_utf8(bytes) {
@@ -276,8 +275,7 @@ mod imp {
                 Value::Int(n) => Sql::Integer(*n),
                 Value::Float(f) => Sql::Real(*f),
                 Value::Str(s) => Sql::Text(s.to_string()),
-                Value::Bytes(b) => Sql::Blob(b.to_vec()),
-                _ => Sql::Null,
+                v => v.as_bytes().map_or(Sql::Null, |b| Sql::Blob(b.clone())),
             },
             _ => Sql::Null,
         });
@@ -304,7 +302,7 @@ mod imp {
                         ValueRef::Null => Value::Tag(ty, 0),
                         ValueRef::Integer(n) => cell(1, Value::Int(n)),
                         ValueRef::Real(f) => cell(2, Value::Float(f)),
-                        ValueRef::Blob(b) => cell(4, Value::Bytes(b.to_vec().into())),
+                        ValueRef::Blob(b) => cell(4, Value::bytes(b.to_vec())),
                         // Damaged text would come back changed; say so instead.
                         ValueRef::Text(t) if std::str::from_utf8(t).is_ok() => cell(3, Value::str(String::from_utf8_lossy(t))),
                         ValueRef::Text(_) => {
@@ -412,21 +410,21 @@ mod imp {
         Ok(Value::str(hex(&Sha256::digest(get!(a, 0, Str).as_bytes()))))
     }
     pub fn sha256_bytes(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
-        Ok(Value::Bytes(Sha256::digest(get!(a, 0, Bytes).as_slice()).to_vec().into()))
+        Ok(Value::bytes(Sha256::digest(get_bytes(&a[0])?.as_slice()).to_vec()))
     }
     pub fn hmac_sha256(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         use hmac::Mac;
         // Any length of key is fine for HMAC, so this cannot fail.
-        let mut m = hmac::Hmac::<Sha256>::new_from_slice(get!(a, 0, Bytes)).map_err(|e| Stop::Panic(e.to_string()))?;
-        m.update(get!(a, 1, Bytes));
-        Ok(Value::Bytes(m.finalize().into_bytes().to_vec().into()))
+        let mut m = hmac::Hmac::<Sha256>::new_from_slice(get_bytes(&a[0])?).map_err(|e| Stop::Panic(e.to_string()))?;
+        m.update(get_bytes(&a[1])?);
+        Ok(Value::bytes(m.finalize().into_bytes().to_vec()))
     }
     pub fn random_bytes(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         let n = *get!(a, 0, Int);
         if !(1..=1024).contains(&n) {
             return Err(format!("the number of random bytes must be 1 to 1024, found {n}").into());
         }
-        Ok(Value::Bytes(random::<1024>()?[..n as usize].to_vec().into()))
+        Ok(Value::bytes(random::<1024>()?[..n as usize].to_vec()))
     }
     /// Takes the same time wherever the two differ.
     pub fn same(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {

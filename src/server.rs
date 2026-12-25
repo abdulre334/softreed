@@ -35,7 +35,7 @@ struct Answer {
 }
 
 enum Body {
-    Bytes(Arc<Vec<u8>>),
+    Bytes(Vec<u8>),
     File(PathBuf),
 }
 
@@ -43,7 +43,7 @@ fn plain(status: u16) -> Answer {
     Answer {
         status,
         headers: vec![("content-type".into(), "text/plain; charset=utf-8".into())],
-        body: Body::Bytes(format!("{status} {}\n", reason(status)).into_bytes().into()),
+        body: Body::Bytes(format!("{status} {}\n", reason(status)).into_bytes()),
     }
 }
 
@@ -219,7 +219,7 @@ fn write(s: &mut impl Write, a: Answer, head_only: bool) -> std::io::Result<()> 
 /// [status, "body" or "file", content, name, value, ...] from the program, all as bytes.
 fn answer(host: &Host, v: &Value) -> Result<Answer, String> {
     let Value::List(l) = v else { return Err("not a response".into()) };
-    let part = |i: usize| if let Some(Value::Bytes(b)) = l.get(i) { b.clone() } else { Default::default() };
+    let part = |i: usize| l.get(i).and_then(|v| v.as_bytes()).cloned().unwrap_or_default();
     // The content may be anything; the rest was text.
     let p: Vec<String> =
         (0..l.len()).map(|i| if i == 2 { String::new() } else { String::from_utf8_lossy(&part(i)).into_owned() }).collect();
@@ -310,7 +310,7 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
                 host.fuel = FUEL;
                 let parts = Value::list(job.parts.into_iter().map(Value::str).collect());
                 let mut vm = Vm::with(&program.code, &mut host, state);
-                let r = vm.call_value(&handler, vec![parts, Value::Bytes(job.body.into())]);
+                let r = vm.call_value(&handler, vec![parts, Value::bytes(job.body)]);
                 state = vm.ready();
                 let a = match r {
                     Ok(v) => answer(&host, &v),
@@ -410,7 +410,7 @@ mod tests {
     #[test]
     fn headers_cannot_be_smuggled_out() {
         let host = Host::new(Default::default(), vec![], false);
-        let v = |p: &[&str]| Value::list(p.iter().map(|s| Value::Bytes(s.as_bytes().to_vec().into())).collect());
+        let v = |p: &[&str]| Value::list(p.iter().map(|s| Value::bytes(s.as_bytes().to_vec())).collect());
         assert!(answer(&host, &v(&["200", "body", "", "x", "a\r\nset-cookie: b=1"])).is_err());
         assert!(answer(&host, &v(&["200", "body", "", "x y", "a"])).is_err());
         assert!(answer(&host, &v(&["99", "body", ""])).is_err());

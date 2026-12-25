@@ -2,11 +2,14 @@
 
     python bench/run.py path/to/reed [rounds]
 
+Rust, Go and TypeScript (compiled with `tsc`, run by Node.js) join in if they are installed;
+their compiling is not part of the times.
+
 Every program is a whole process, so the times include start-up. The programs in the
 three languages do the same steps; their outputs are compared before anything is timed.
 Memory is shown on Linux and macOS, and only above the ~15 MB of this script itself.
 """
-import os, platform, shutil, statistics, subprocess, sys, time
+import os, platform, shutil, statistics, subprocess, sys, tempfile, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 reed = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else "reed"
@@ -15,6 +18,35 @@ langs = [("SoftReed", [reed, "run"], "reed"), ("Python", [sys.executable], "py")
 lua = shutil.which("lua5.4") or shutil.which("lua")
 if lua:
     langs.append(("Lua", [lua], "lua"))
+
+NAMES = ["hello", "fib", "sieve", "words", "nbody", "records", "parallel"]
+made = tempfile.mkdtemp(prefix="reed-bench-")
+compiled, versions = {}, []
+def build(lang, cmd, version):
+    """Compiles all programs of a language and remembers how to start each."""
+    if not shutil.which(cmd[0]):
+        return
+    p = subprocess.run(cmd, cwd=os.path.join(here, lang), capture_output=True, text=True)
+    if p.returncode:
+        sys.exit(f"{lang}: {p.stdout}{p.stderr}")
+    versions.append(subprocess.run(version, capture_output=True, text=True).stdout.strip().split("(")[0].strip())
+    compiled[lang] = True
+build("rust", ["cargo", "build", "--release", "--quiet", "--target-dir", made + "/rust"], ["rustc", "--version"])
+if shutil.which("go"):
+    for f in sorted(os.listdir(os.path.join(here, "go"))):
+        subprocess.run(["go", "build", "-o", f"{made}/go/{f[:-3]}", f], cwd=os.path.join(here, "go"), check=True)
+    versions.append(subprocess.run(["go", "version"], capture_output=True, text=True).stdout.split()[2])
+    compiled["go"] = True
+if shutil.which("node"):
+    build("ts", ["tsc", "--target", "es2022", "--module", "es2022", "--ignoreConfig", "--outDir", made + "/ts"] + sorted(f for f in os.listdir(os.path.join(here, "ts"))), ["node", "--version"])
+    if "ts" in compiled:
+        versions[-1] = "Node.js " + versions[-1]
+
+def program(lang, name):
+    path = {"rust": f"{made}/rust/release/{name}", "go": f"{made}/go/{name}", "ts": f"{made}/ts/{name}.js"}[lang]
+    if not os.path.exists(path):
+        return None
+    return ["node", path] if lang == "ts" else [path]
 
 def once(cmd):
     start = time.perf_counter()
@@ -40,17 +72,18 @@ try:
 except ImportError:
     floor = 0
 print(f"{platform.platform()}, {os.cpu_count()} CPU(s), {rounds} rounds, median\n")
-print("; ".join([version([reed, "version"]), "Python " + platform.python_version()] + ([version([lua, "-v"]).split("  ")[0]] if lua else [])), "\n")
-print("| Program | " + " | ".join(n for n, _, _ in langs) + " |")
-print("|---|" + "---:|" * len(langs))
-for name in ["hello", "fib", "sieve", "words", "nbody"]:
+print("; ".join([version([reed, "version"]), "Python " + platform.python_version()] + ([version([lua, "-v"]).split("  ")[0]] if lua else []) + versions), "\n")
+titles = [n for n, _, _ in langs] + [{"rust": "Rust", "go": "Go", "ts": "TypeScript"}[c] for c in compiled]
+print("| Program | " + " | ".join(titles) + " |")
+print("|---|" + "---:|" * len(titles))
+for name in NAMES:
     cells, want = [], None
-    for _, cmd, ext in langs:
-        path = os.path.join(here, f"{name}.{ext}")
-        if not os.path.exists(path):
+    starts = [(cmd + [f"{here}/{name}.{ext}"] if os.path.exists(f"{here}/{name}.{ext}") else None, ext) for _, cmd, ext in langs]
+    for cmd, ext in starts + [(program(c, name), c) for c in compiled]:
+        if not cmd:
             cells.append("-")
             continue
-        runs = [once(cmd + [path]) for _ in range(rounds)]
+        runs = [once(cmd) for _ in range(rounds)]
         want = want or runs[0][2]
         if runs[0][2] != want:
             sys.exit(f"{name}: different output in .{ext}: {runs[0][2]} instead of {want}")
@@ -59,3 +92,4 @@ for name in ["hello", "fib", "sieve", "words", "nbody"]:
         # A child starts as a copy of this script, so anything smaller cannot be seen.
         cells.append(f"{ms:.0f} ms" + (f", {mb:.0f} MB" if mb and mb > floor * 1.1 else ""))
     print(f"| {name} | " + " | ".join(cells) + " |")
+shutil.rmtree(made)
