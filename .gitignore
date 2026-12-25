@@ -4,3 +4,4 @@ dist/
 *.pdb
 *.vsix
 examples/files/report.md
+__pycache__/

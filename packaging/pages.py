@@ -27,7 +27,7 @@ nav .night { display: none; }
 nav a { display: block; padding: 6px 10px; border-radius: 6px; color: var(--dim); text-decoration: none; }
 nav a:hover { color: var(--text); }
 nav a[aria-current] { color: var(--text); background: var(--panel); font-weight: 600; }
-main { padding: 40px clamp(16px, 5vw, 72px) 96px; max-width: 920px; min-width: 0; }
+main { padding: 40px clamp(16px, 5vw, 72px) 96px; max-width: 1080px; min-width: 0; }
 h1, h2, h3, h4 { font-weight: 600; line-height: 1.25; letter-spacing: -.01em; margin: 2em 0 .6em; text-wrap: balance; }
 h1 { font-size: 2.25rem; margin-top: 0; } h2 { font-size: 1.5rem; } h3 { font-size: 1.2rem; } h4 { font-size: 1.05rem; }
 p, ul, ol { max-width: 70ch; margin: 0 0 1em; overflow-wrap: break-word; }
@@ -71,6 +71,7 @@ def make(to, root):
                 return m[0]
             return f'href="{path[:-3]}.html{"#" + at if at else ""}"'
         body = re.sub(r'href="([^"]+)"', link, body)
+        body = re.sub(r'<a href="\.\./lib">(.*?)</a>', r"\1", body)  # the sources are not in this package
         nav = "".join(f'<a href="{up}{n}.html"{" aria-current=page" if n == name else ""}>{html.escape(t)}</a>' for n, t in NAV if n in files)
         page = f"""<!doctype html>
 <html lang="en">
