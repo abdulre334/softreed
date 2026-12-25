@@ -220,7 +220,7 @@ fn answer(host: &Host, v: &Value) -> Result<Answer, String> {
     let mut headers = vec![];
     for c in p[3..].chunks(2) {
         // A line break would let text from outside add headers.
-        if !token(c[0]) || c[1].bytes().any(|b| b < 32 || b > 126) {
+        if !token(c[0]) || c[1].bytes().any(|b| !(32..=126).contains(&b)) {
             return Err(format!("the header `{}` has a name or value that is not allowed", c[0].escape_debug()));
         }
         if !["content-length", "connection", "transfer-encoding"].contains(&c[0].to_ascii_lowercase().as_str()) {

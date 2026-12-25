@@ -19,7 +19,7 @@ fn fingerprint(root: &std::path::Path) -> String {
         .iter()
         .map(|f| (f.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read(f).unwrap()))
         // These are only in the `reed` command.
-        .filter(|(n, _)| n != "src/main.rs" && n != "src/page.rs")
+        .filter(|(n, _)| !["src/main.rs", "src/page.rs", "src/doc.rs", "src/lsp.rs"].contains(&n.as_str()))
         .collect();
     named.sort();
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;

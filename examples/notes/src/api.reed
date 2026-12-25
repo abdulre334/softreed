@@ -1,0 +1,238 @@
+// Accounts, sessions and notes. Every answer is JSON.
+import std.crypto
+import std.json
+import std.log
+import std.server
+import std.sqlite
+import std.time
+
+const week = 604800000
+const max_tries = 10
+const ten_minutes = 600000
+
+pub fn prepare(db: sqlite.Db) -> Result[()] {
+    db.script(r"
+        CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, password TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, ends INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL, made INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS tries (name TEXT NOT NULL, address TEXT NOT NULL, at INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS notes_of_user ON notes (user, id);
+    ")
+}
+
+/// Something the visitor did wrong, with the status that says so.
+struct Refused {
+    status: Int
+    message: Str
+}
+
+fn refuse[T](status: Int, message: Str) -> Result[T, Refused] { err(Refused { status: status, message: message }) }
+
+/// A broken database is our problem: the details go to the log, not to the visitor.
+fn trouble(e: Error) -> Refused {
+    log.error(e.message)
+    Refused { status: 500, message: "something went wrong on our side" }
+}
+
+fn answer(r: Result[server.Response, Refused]) -> server.Response {
+    match r {
+        ok(response) => response.with_header("cache-control", "no-store")
+        err(e) => server.problem(e.status, e.message)
+    }
+}
+
+struct User {
+    id: Int
+    name: Str
+}
+
+struct Login {
+    name: Str
+    password: Str
+}
+
+fn read_login(r: server.Request) -> Result[Login, Refused] {
+    let body = r.json().map_err(fn(e) { Refused { status: 400, message: e.message } })?
+    let text = fn(name: Str) { (body.get(name) ?? json.Json.Null).text() ?? "" }
+    ok(Login { name: text("name").trim().lower(), password: text("password") })
+}
+
+fn check_new(l: Login) -> Str? {
+    let allowed = "abcdefghijklmnopqrstuvwxyz0123456789-_"
+    if l.name.len() < 3 or l.name.len() > 30 or not l.name.chars().all(fn(c) { allowed.contains(c) }) {
+        return some("a name has 3 to 30 letters, digits, - or _")
+    }
+    if l.password.len() < 12 { return some("a password needs at least 12 characters") }
+    if l.password.len() > 200 { return some("a password has at most 200 characters") }
+    none
+}
+
+fn start_session(db: sqlite.Db, user: Int, secure: Bool, r: server.Response) -> Result[server.Response, Refused] {
+    let token = crypto.random_token()
+    // Whoever reads the database still cannot use a session: it holds only a hash.
+    _ = db.execute("INSERT INTO sessions VALUES (?, ?, ?)", [
+        sqlite.text(crypto.sha256(token)), sqlite.int(user), sqlite.int(time.now_ms() + week)
+    ]).map_err(trouble)?
+    ok(r.with_cookie("session", token, week / 1000, secure))
+}
+
+fn register(db: sqlite.Db, secure: Bool, r: server.Request) -> Result[server.Response, Refused] {
+    let l = read_login(r)?
+    if let some(problem) = check_new(l) { return refuse(422, problem) }
+    if db.first("SELECT 1 FROM users WHERE name = ?", [sqlite.text(l.name)]).map_err(trouble)?.is_some() {
+        return refuse(409, "this name is taken")
+    }
+    let hash = crypto.hash_password(l.password).map_err(trouble)?
+    let user = db.execute("INSERT INTO users (name, password) VALUES (?, ?)", [sqlite.text(l.name), sqlite.text(hash)]).map_err(trouble)?
+    start_session(db, user.id, secure, me(User { id: user.id, name: l.name }).with_status(201))
+}
+
+fn login(db: sqlite.Db, secure: Bool, r: server.Request) -> Result[server.Response, Refused] {
+    let l = read_login(r)?
+    let now = time.now_ms()
+    _ = db.execute("DELETE FROM tries WHERE at < ?", [sqlite.int(now - ten_minutes)]).map_err(trouble)?
+    let tries = db.first("SELECT count(*) AS n FROM tries WHERE name = ? OR address = ?", [sqlite.text(l.name), sqlite.text(r.address)]).map_err(trouble)?
+    let count = tries.map(fn(row) { row.int("n") ?? 0 }) ?? 0
+    if count >= max_tries { return refuse(429, "too many tries; wait ten minutes") }
+    let row = db.first("SELECT id, password FROM users WHERE name = ?", [sqlite.text(l.name)]).map_err(trouble)?
+    // An unknown name costs the same time as a wrong password, so nobody can find out names.
+    let nobody = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$/PJNTKHyOIYPJ7sV7pPzTAIvsxXuY1Gn6uOQKFSeqCE"
+    let stored = match row { some(x) => x.text("password") ?? nobody, none => nobody }
+    let right = crypto.verify_password(l.password, stored)
+    match row {
+        some(x) if right => {
+            let id = x.int("id") ?? 0
+            start_session(db, id, secure, me(User { id: id, name: l.name }))
+        }
+        _ => {
+            _ = db.execute("INSERT INTO tries VALUES (?, ?, ?)", [sqlite.text(l.name), sqlite.text(r.address), sqlite.int(now)]).map_err(trouble)?
+            refuse(401, "wrong name or password")
+        }
+    }
+}
+
+fn logout(db: sqlite.Db, secure: Bool, r: server.Request) -> Result[server.Response, Refused] {
+    if let some(token) = r.cookie("session") {
+        _ = db.execute("DELETE FROM sessions WHERE token = ?", [sqlite.text(crypto.sha256(token))]).map_err(trouble)?
+    }
+    ok(server.empty(204).with_cookie("session", "", 0, secure))
+}
+
+fn user_of(db: sqlite.Db, r: server.Request) -> Result[User, Refused] {
+    let token = r.cookie("session") ?? ""
+    let row = db.first("SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user WHERE s.token = ? AND s.ends > ?", [
+        sqlite.text(crypto.sha256(token)), sqlite.int(time.now_ms())
+    ]).map_err(trouble)?
+    match row {
+        some(x) => ok(User { id: x.int("id") ?? 0, name: x.text("name") ?? "" })
+        none => refuse(401, "log in first")
+    }
+}
+
+fn me(u: User) -> server.Response { server.reply(json.Json.Object(["name": json.Json.Text(u.name)])) }
+
+fn note_json(row: sqlite.Row) -> json.Json {
+    json.Json.Object([
+        "id": json.Json.Int(row.int("id") ?? 0),
+        "text": json.Json.Text(row.text("text") ?? ""),
+        "made": json.Json.Text(time.from_ms(row.int("made") ?? 0).text())
+    ])
+}
+
+fn list_notes(db: sqlite.Db, r: server.Request) -> Result[server.Response, Refused] {
+    let u = user_of(db, r)?
+    let rows = db.query("SELECT id, text, made FROM notes WHERE user = ? ORDER BY id DESC LIMIT 200", [sqlite.int(u.id)]).map_err(trouble)?
+    ok(server.reply(json.Json.Array(rows.map(note_json))))
+}
+
+fn add_note(db: sqlite.Db, r: server.Request) -> Result[server.Response, Refused] {
+    let u = user_of(db, r)?
+    let body = r.json().map_err(fn(e) { Refused { status: 400, message: e.message } })?
+    let text = ((body.get("text") ?? json.Json.Null).text() ?? "").trim()
+    if text == "" or text.len() > 2000 { return refuse(422, "a note has 1 to 2000 characters") }
+    let made = db.execute("INSERT INTO notes (user, text, made) VALUES (?, ?, ?)", [sqlite.int(u.id), sqlite.text(text), sqlite.int(time.now_ms())]).map_err(trouble)?
+    let row = db.first("SELECT id, text, made FROM notes WHERE id = ?", [sqlite.int(made.id)]).map_err(trouble)?
+    ok(server.reply(row.map(note_json) ?? json.Json.Null).with_status(201))
+}
+
+fn delete_note(db: sqlite.Db, r: server.Request) -> Result[server.Response, Refused] {
+    let u = user_of(db, r)?
+    let id = r.params["id"].to_int() ?? 0
+    // The user is part of the question, so nobody can remove the notes of others.
+    let gone = db.execute("DELETE FROM notes WHERE id = ? AND user = ?", [sqlite.int(id), sqlite.int(u.id)]).map_err(trouble)?
+    if gone.rows == 0 { refuse(404, "there is no such note") } else { ok(server.empty(204)) }
+}
+
+pub fn routes(db: sqlite.Db, secure: Bool) -> List[server.Route] {
+    [
+        server.post("/api/register", fn(r) { answer(register(db, secure, r)) }),
+        server.post("/api/login", fn(r) { answer(login(db, secure, r)) }),
+        server.post("/api/logout", fn(r) { answer(logout(db, secure, r)) }),
+        server.get("/api/me", fn(r) { answer(user_of(db, r).map(me)) }),
+        server.get("/api/notes", fn(r) { answer(list_notes(db, r)) }),
+        server.post("/api/notes", fn(r) { answer(add_note(db, r)) }),
+        server.delete("/api/notes/:id", fn(r) { answer(delete_note(db, r)) })
+    ]
+}
+
+// ---- tests: the whole service, without a network ----
+
+fn ask(routes: List[server.Route], method: Str, path: Str, body: Str, cookie: Str) -> server.Response {
+    var r = server.request(method, path, body)
+    r.headers = ["content-type": "application/json", "cookie": cookie]
+    server.dispatch(routes, r)
+}
+
+fn session(r: server.Response) -> Str { (r.header("set-cookie") ?? "").split(";")[0] }
+
+fn person(name: Str, password: Str) -> Str { "\{\"name\":\"{name}\",\"password\":\"{password}\"\}" }
+
+test "accounts, sessions and private notes" {
+    let db = sqlite.open(":memory:")?
+    prepare(db)?
+    let all = routes(db, true)
+    assert_eq(ask(all, "GET", "/api/notes", "", "").status, 401)
+    assert_eq(ask(all, "POST", "/api/register", person("sana", "short"), "").status, 422)
+    assert_eq(ask(all, "POST", "/api/register", person("S <b>", "long enough here"), "").status, 422)
+    let made = ask(all, "POST", "/api/register", person("Sana", "long enough here"), "")
+    assert_eq(made.status, 201)
+    assert((made.header("set-cookie") ?? "").contains("HttpOnly; SameSite=Lax; Secure"))
+    assert_eq(ask(all, "POST", "/api/register", person("sana", "long enough here"), "").status, 409)
+    let sana = session(made)
+    let ali = session(ask(all, "POST", "/api/register", person("ali", "another long one"), ""))
+    // Neither the password nor the session is readable in the database.
+    let stored = db.first("SELECT password FROM users WHERE name = 'sana'", [])?.expect("a row").text("password") ?? ""
+    assert(stored.starts_with("$argon2id$") and not stored.contains("enough"))
+    assert(db.first("SELECT 1 FROM sessions WHERE token = ?", [sqlite.text(sana.split("=")[1])])?.is_none())
+
+    let note = ask(all, "POST", "/api/notes", r#"{"text":"buy <milk>"}"#, sana)
+    assert_eq(note.status, 201)
+    assert_eq(ask(all, "POST", "/api/notes", r#"{"text":" "}"#, sana).status, 422)
+    assert_eq(ask(all, "POST", "/api/notes", "nonsense", sana).status, 400)
+    assert(ask(all, "GET", "/api/notes", "", sana).body().contains("buy <milk>"))
+    assert_eq(ask(all, "GET", "/api/notes", "", ali).body(), "[]")
+    assert_eq(ask(all, "DELETE", "/api/notes/1", "", ali).status, 404)
+    assert_eq(ask(all, "DELETE", "/api/notes/1", "", sana).status, 204)
+
+    assert_eq(ask(all, "POST", "/api/logout", "", sana).status, 204)
+    assert_eq(ask(all, "GET", "/api/me", "", sana).status, 401)
+    let again = ask(all, "POST", "/api/login", person("sana", "long enough here"), "")
+    assert_eq(ask(all, "GET", "/api/me", "", session(again)).body(), r#"{"name":"sana"}"#)
+}
+
+test "a form on another site cannot act for a user" {
+    let db = sqlite.open(":memory:")?
+    prepare(db)?
+    var r = server.request("POST", "/api/register", person("sana", "long enough here"))
+    r.headers = ["content-type": "text/plain"]
+    assert_eq(server.dispatch(routes(db, true), r).status, 400)
+}
+
+test "guessing passwords is slowed down" {
+    let db = sqlite.open(":memory:")?
+    prepare(db)?
+    let all = routes(db, true)
+    _ = ask(all, "POST", "/api/register", person("sana", "long enough here"), "")
+    for _ in 0..max_tries { assert_eq(ask(all, "POST", "/api/login", person("sana", "wrong wrong wrong"), "").status, 401) }
+    assert_eq(ask(all, "POST", "/api/login", person("sana", "long enough here"), "").status, 429)
+}

@@ -1,6 +1,7 @@
 //! The interactive prompt. All accepted input is kept as one growing script; each new
 //! line compiles that script again but runs only the new statements.
 use crate::ast::Stmt;
+use crate::check::Mode;
 use crate::codegen::Code;
 use crate::diag::Sources;
 use crate::driver::{compile, parse, render_trap, Root, Unit};
@@ -95,7 +96,7 @@ impl Session {
         for text in tries {
             let all = format!("{}{text}\n", self.text);
             let mut src = Sources::default();
-            let unit = Unit { name: "input", module: "input", text: &all, root: Root::None, repl: true };
+            let unit = Unit { name: "input", module: "input", text: &all, root: Root::None, mode: Mode { repl: true, ..Mode::default() } };
             let code = match compile(&mut src, &unit) {
                 Ok((c, _)) => c,
                 Err(ds) => {

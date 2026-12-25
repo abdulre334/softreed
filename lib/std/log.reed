@@ -4,7 +4,7 @@ import std.time
 fn write(level: Str, message: Str) {
     // A line break in text from outside must not look like another entry.
     let line = message.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
-    eprint("{time.now()} {level.pad_right(5, " ")} {line}")
+    eprint("{time.now().text()} {level.pad_right(5, " ")} {line}")
 }
 
 pub fn info(message: Str) { write("info", message) }

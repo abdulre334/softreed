@@ -1,0 +1,12 @@
+// A web service. `reed run`, then open http://127.0.0.1:8080/items
+import api
+import std.env
+import std.server
+import std.sqlite
+
+fn main() -> Result[()] {
+    let port = (env.get("PORT") ?? "8080").to_int().or_fail("PORT must be a number")?
+    let db = sqlite.open("data/app.db")?
+    api.prepare(db)?
+    server.serve(port, api.routes(db))
+}

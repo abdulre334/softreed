@@ -1,0 +1,7 @@
+pub fn hello(name: Str) -> Str {
+    "Hello, {name}!"
+}
+
+test "greets by name" {
+    assert_eq(hello("Sana"), "Hello, Sana!")
+}

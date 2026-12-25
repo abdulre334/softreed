@@ -26,6 +26,7 @@ pub enum Op {
     /// (row of the dispatch table, number of arguments)
     CallTrait(u32, u8),
     Ret,
+    Pause,
     Make(u32),
     List(u32),
     Map(u32),
@@ -312,6 +313,7 @@ impl Gen<'_> {
         self.span = h.span;
         match &h.kind {
             HK::Lit(Lit::Unit) => {}
+            HK::Pause => _ = self.emit(Op::Pause),
             HK::Block(hs) => hs.iter().for_each(|h| self.stmt(h)),
             HK::Let(id, v) => {
                 self.expr(v);

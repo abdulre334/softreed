@@ -42,6 +42,8 @@ pub enum HK {
     /// The flags mark `mut` arguments; those are always places.
     Call(FnId, Vec<(bool, H)>),
     CallValue(Box<H>, Vec<H>),
+    /// Here the debugger may stop.
+    Pause,
     /// A trait function on a type parameter: the value decides at run time.
     CallTrait(u32, Vec<(bool, H)>),
     Interp(Vec<H>),

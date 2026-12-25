@@ -2,6 +2,7 @@
 //! recursion in a program ends with a clear error instead of a crash.
 use crate::ast::BinOp;
 use crate::codegen::{Code, Op, Path, Step};
+use crate::debug::Stopped;
 use crate::diag::Span;
 use crate::hir::{Each, Lit};
 use crate::natives::{self, Host};
@@ -196,6 +197,36 @@ impl<'a> Vm<'a> {
             }
         }
         out
+    }
+
+    #[cold]
+    fn pause(&mut self) -> Result<(), Stop> {
+        let (Some(program), Some(mut d)) = (self.host.program.clone(), self.host.debugger.take()) else { return Ok(()) };
+        let Some(f) = self.frames.last().copied() else { return Ok(()) };
+        let func = &self.code.funcs[f.func as usize];
+        let span = func.spans[(f.ip as usize).saturating_sub(1)];
+        let depth = self.frames.iter().filter(|f| !self.code.funcs[f.func as usize].core).count();
+        let mut go_on = true;
+        if d.wants(&program.src, span, depth) {
+            self.host.flush().ok();
+            let mut locals: Vec<(String, String)> = vec![];
+            for (i, name) in func.names.iter().enumerate() {
+                let v = &self.stack[f.base as usize + i];
+                // `()` is what a variable holds before its line has run.
+                if !name.is_empty() && !matches!(v, Value::Unit) {
+                    locals.retain(|l| l.0 != *name);
+                    let s = Value::list(vec![v.clone()]).show(&self.code.types);
+                    locals.push((name.clone(), s[1..s.len() - 1].to_string()));
+                }
+            }
+            go_on = d.talk(&program.src, &Stopped { span, trace: self.trace(), locals });
+        }
+        self.host.debugger = Some(d);
+        if go_on {
+            Ok(())
+        } else {
+            Err(Stop::Exit(1))
+        }
     }
 
     fn pop(&mut self) -> Value {
@@ -405,6 +436,10 @@ impl<'a> Vm<'a> {
                     for ((_, inner), v) in code.funcs[f.ty as usize].captures.iter().zip(&f.fields) {
                         self.stack[base + *inner as usize] = v.clone();
                     }
+                }
+                Op::Pause => {
+                    save!();
+                    self.pause()?;
                 }
                 Op::CallTrait(row, argc) => {
                     save!();

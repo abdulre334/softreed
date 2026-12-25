@@ -1,5 +1,5 @@
 //! Finds modules, runs the compiler stages and reports what went wrong.
-use crate::check::{check, LoadedModule};
+use crate::check::{check, Checked, Index, LoadedModule, Mode};
 use crate::codegen::{generate, Code};
 use crate::diag::{Diag, Sources, Span};
 use crate::natives::{resolve, Access, Host, Perms, Program};
@@ -8,7 +8,7 @@ use crate::{ast, lexer, parser, EXT};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const CORE: &str = include_str!("../lib/core.reed");
+pub const CORE: &str = include_str!("../lib/core.reed");
 pub const STD: &[(&str, &str)] = &[
     ("std.crypto", include_str!("../lib/std/crypto.reed")),
     ("std.env", include_str!("../lib/std/env.reed")),
@@ -56,6 +56,9 @@ pub fn read_source(p: &Path) -> Result<String, String> {
 }
 
 /// Where `import` looks for modules that are not in `std`.
+///
+/// Modules have full names: `a.b` in the program, `shapes:a.b` in the package `shapes`, and
+/// `shapes/colors:a` in a package that `shapes` uses. `import shapes` means `shapes:lib`.
 #[derive(Clone, Copy)]
 pub enum Root<'a> {
     None,
@@ -71,7 +74,7 @@ pub struct Unit<'a> {
     pub module: &'a str,
     pub text: &'a str,
     pub root: Root<'a>,
-    pub repl: bool,
+    pub mode: Mode,
 }
 
 /// On success: the program and its warnings.
@@ -79,36 +82,51 @@ pub fn compile(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>), Vec<
     compile_with(src, unit).map(|(code, warnings, _)| (code, warnings))
 }
 
+/// Checks a program for an editor: also an incomplete one gives what is known about it.
+pub fn analyze(src: &mut Sources, unit: &Unit) -> (Vec<Diag>, Option<Index>) {
+    match front(src, unit) {
+        Ok((c, _)) => (c.diags, c.index),
+        Err(d) => (d, None),
+    }
+}
+
 /// Also returns the text of the imported modules that are not in `std`.
 #[allow(clippy::type_complexity)]
 pub fn compile_with(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>, Vec<(String, String)>), Vec<Diag>> {
+    let (c, own) = front(src, unit)?;
+    match c.program {
+        Some(p) => Ok((generate(p), c.diags, own)),
+        None => Err(c.diags),
+    }
+}
+
+type Texts = Vec<(String, String)>;
+
+fn front(src: &mut Sources, unit: &Unit) -> Result<(Checked, Texts), Vec<Diag>> {
     let mut diags = vec![];
     let mut mods: Vec<LoadedModule> = vec![];
     for (name, mod_name, text, trusted) in [("core", "core", CORE, true), (unit.name, unit.module, unit.text, false)] {
-        match parse(src, name, text) {
-            Ok(ast) => mods.push(LoadedModule { name: mod_name.into(), ast, imports: vec![], trusted }),
-            Err(d) => return Err(d),
-        }
+        let ast = parse(src, name, text)?;
+        mods.push(LoadedModule { name: mod_name.into(), ast, imports: vec![], trusted });
     }
+    let mut packages = Packages::new(unit.root);
     let mut at = 1;
     while at < mods.len() {
+        let from = mods[at].name.clone();
         for path in mods[at].ast.imports.clone() {
             let parts: Vec<&str> = path.iter().map(|i| i.name.as_str()).collect();
-            let full = parts.join(".");
             let Some(alias) = path.last() else { continue };
             let span = path[0].span.to(alias.span);
-            let id = match mods.iter().position(|m| m.name == full) {
-                Some(i) => i,
-                None => match load(src, &full, &parts, span, unit.root) {
-                    Ok(m) => {
-                        mods.push(m);
-                        mods.len() - 1
-                    }
-                    Err(d) => {
-                        diags.extend(d);
-                        continue;
-                    }
-                },
+            let id = match load(src, &mods, &mut packages, &from, &parts, span) {
+                Ok(Loaded::Old(i)) => i,
+                Ok(Loaded::New(m)) => {
+                    mods.push(*m);
+                    mods.len() - 1
+                }
+                Err(d) => {
+                    diags.extend(d);
+                    continue;
+                }
             };
             if mods[at].imports.iter().any(|(a, i)| *a == alias.name && *i != id as u32) {
                 diags.push(Diag::error(span, format!("two imports are both called `{}`", alias.name)));
@@ -120,52 +138,138 @@ pub fn compile_with(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>, 
     if !diags.is_empty() {
         return Err(diags);
     }
-    let c = check(&mods, 1, unit.repl, false);
-    match c.program {
-        // Files are added in the same order as modules.
-        Some(p) => {
-            let own = mods.iter().zip(&src.files).skip(2).filter(|(m, _)| !m.trusted).map(|(m, f)| (m.name.clone(), f.text.clone()));
-            Ok((generate(p), c.diags, own.collect()))
+    // Files are added in the same order as modules.
+    let own = mods.iter().zip(&src.files).skip(2).filter(|(m, _)| !m.trusted).map(|(m, f)| (m.name.clone(), f.text.clone()));
+    Ok((check(&mods, 1, unit.mode), own.collect()))
+}
+
+enum Loaded {
+    Old(usize),
+    New(Box<LoadedModule>),
+}
+
+/// Folders of the packages that `reed.toml` files name, by package path (`shapes/colors`).
+struct Packages<'a> {
+    root: Root<'a>,
+    dirs: Vec<(String, PathBuf)>,
+}
+
+impl<'a> Packages<'a> {
+    fn new(root: Root<'a>) -> Packages<'a> {
+        let dirs = if let Root::Dir(d) = root { vec![(String::new(), d.to_path_buf())] } else { vec![] };
+        Packages { root, dirs }
+    }
+
+    /// Text of a module, or `Ok(None)` if there is no such file.
+    fn read(&self, full: &str) -> Result<Option<(PathBuf, String)>, String> {
+        let (package, module) = full.split_once(':').unwrap_or(("", full));
+        let parts: Vec<&str> = module.split('.').collect();
+        match self.root {
+            Root::None => Ok(None),
+            Root::Memory(m) => Ok(m.iter().find(|x| x.0 == full).map(|x| (PathBuf::from(format!("{full}.{EXT}")), x.1.clone()))),
+            Root::Dir(_) => {
+                let Some((_, dir)) = self.dirs.iter().find(|d| d.0 == package) else { return Ok(None) };
+                match read_module(dir, &parts) {
+                    Ok(x) => Ok(Some(x)),
+                    Err(e) if e.starts_with("cannot find") => Ok(None),
+                    Err(e) => Err(e),
+                }
+            }
         }
-        None => Err(c.diags),
+    }
+
+    /// Does the package `from` name a dependency `name`? Then its path, with its folder known.
+    fn dependency(&mut self, from: &str, name: &str) -> Result<Option<String>, String> {
+        let path = if from.is_empty() { name.to_string() } else { format!("{from}/{name}") };
+        if let Root::Memory(m) = self.root {
+            return Ok(m.iter().any(|x| x.0.split(':').next() == Some(&path) && x.0.contains(':')).then_some(path));
+        }
+        if self.dirs.iter().any(|d| d.0 == path) {
+            return Ok(Some(path));
+        }
+        let Some((_, src)) = self.dirs.iter().find(|d| d.0 == from) else { return Ok(None) };
+        // The manifest is next to `src`; a loose file has none.
+        let Some(base) = src.file_name().filter(|n| *n == "src").and(src.parent()) else { return Ok(None) };
+        let base = if base.as_os_str().is_empty() { Path::new(".") } else { base };
+        let file = base.join("reed.toml");
+        if !file.is_file() {
+            return Ok(None);
+        }
+        let m = parse_manifest(&read_source(&file)?).map_err(|e| format!("{}: {e}", base.display()))?;
+        let Some((_, to)) = m.dependencies.iter().find(|d| d.0 == name) else { return Ok(None) };
+        let dir = base.join(to);
+        if !dir.join("reed.toml").is_file() {
+            return Err(format!("the package `{name}` should be in `{}`, but there is no reed.toml", dir.display()));
+        }
+        if path.matches('/').count() >= 16 {
+            return Err(format!("packages use each other in a circle: {path}"));
+        }
+        self.dirs.push((path.clone(), dir.join("src")));
+        Ok(Some(path))
     }
 }
 
-fn load(src: &mut Sources, full: &str, parts: &[&str], span: Span, root: Root) -> Result<LoadedModule, Vec<Diag>> {
-    let (name, text, trusted) = if parts[0] == "std" {
-        match STD.iter().find(|s| s.0 == full) {
-            Some(s) => (s.0.to_string(), s.1.to_string(), true),
-            None => {
-                let known = STD.iter().map(|s| s.0).collect::<Vec<_>>().join(", ");
-                return Err(vec![Diag::error(span, format!("there is no standard module `{full}`")).hint(format!("available: {known}"))]);
-            }
+fn load(
+    src: &mut Sources,
+    mods: &[LoadedModule],
+    packages: &mut Packages,
+    from: &str,
+    parts: &[&str],
+    span: Span,
+) -> Result<Loaded, Vec<Diag>> {
+    let fail = |d: Diag| Err(vec![d]);
+    let short = parts.join(".");
+    let old = |full: &str| mods.iter().position(|m| m.name == full).map(Loaded::Old);
+    if parts[0] == "std" {
+        if let Some(m) = old(&short) {
+            return Ok(m);
         }
-    } else {
-        let found = match root {
-            Root::None => return Err(vec![Diag::error(span, "only `std` modules can be imported here")]),
-            Root::Dir(d) => read_module(d, parts),
-            Root::Memory(m) => {
-                let file = format!("{}.{EXT}", parts.join("/"));
-                match m.iter().find(|x| x.0 == full) {
-                    Some(x) => Ok((PathBuf::from(file), x.1.clone())),
-                    None => Err(format!("cannot find `{file}`")),
-                }
-            }
+        let Some(s) = STD.iter().find(|s| s.0 == short) else {
+            let known = STD.iter().map(|s| s.0).collect::<Vec<_>>().join(", ");
+            return fail(Diag::error(span, format!("there is no standard module `{short}`")).hint(format!("available: {known}")));
         };
-        match found {
-            Ok((p, t)) => (p.display().to_string(), t, false),
-            Err(e) => {
-                let mut d = Diag::error(span, e);
-                let std = format!("std.{full}");
-                if STD.iter().any(|s| s.0 == std) {
-                    d = d.hint(format!("did you mean `import {std}`?"));
-                }
-                return Err(vec![d]);
-            }
+        let ast = parse(src, s.0, s.1)?;
+        return Ok(Loaded::New(Box::new(LoadedModule { name: short, ast, imports: vec![], trusted: true })));
+    }
+    if let Root::None = packages.root {
+        return fail(Diag::error(span, "only `std` modules can be imported here"));
+    }
+    let package = from.split_once(':').map_or("", |p| p.0);
+    let own = if package.is_empty() { short.clone() } else { format!("{package}:{short}") };
+    // The program's own modules first, then packages.
+    let mut names = vec![own];
+    match packages.dependency(package, parts[0]) {
+        Ok(Some(p)) => names.push(format!("{p}:{}", if parts.len() == 1 { "lib".into() } else { parts[1..].join(".") })),
+        Ok(None) => {}
+        Err(e) => return fail(Diag::error(span, e)),
+    }
+    for full in &names {
+        if let Some(m) = old(full) {
+            return Ok(m);
         }
+        match packages.read(full) {
+            Ok(Some((file, text))) => {
+                let ast = parse(src, &file.display().to_string(), &text)?;
+                return Ok(Loaded::New(Box::new(LoadedModule { name: full.clone(), ast, imports: vec![], trusted: false })));
+            }
+            Ok(None) => {}
+            Err(e) => return fail(Diag::error(span, e)),
+        }
+    }
+    let file = format!("{}.{EXT}", parts.join("/"));
+    let file = match packages.dirs.iter().find(|d| d.0 == package) {
+        Some((_, d)) => d.join(file).display().to_string(),
+        None => file,
     };
-    let ast = parse(src, &name, &text)?;
-    Ok(LoadedModule { name: full.into(), ast, imports: vec![], trusted })
+    let mut d = Diag::error(
+        span,
+        if names.len() > 1 { format!("the package `{}` has no module `{short}`", parts[0]) } else { format!("cannot find `{file}`") },
+    );
+    let std = format!("std.{short}");
+    if STD.iter().any(|s| s.0 == std) {
+        d = d.hint(format!("did you mean `import {std}`?"));
+    }
+    fail(d)
 }
 
 pub fn render_trap(src: &Sources, msg: &str, trace: &[(String, Span)]) -> String {
@@ -214,10 +318,13 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     pub allow: Vec<String>,
+    /// (name, folder)
+    pub dependencies: Vec<(String, String)>,
 }
 
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let mut m = Manifest::default();
+    let mut packages = false;
     for (i, line) in text.lines().enumerate() {
         let bad = |why: &str| Err(format!("reed.toml line {}: {why}", i + 1));
         let line = line.trim().trim_start_matches('\u{feff}');
@@ -225,11 +332,35 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
             continue;
         }
         if line.starts_with('[') {
-            return bad("sections are not supported yet; packages from elsewhere cannot be used in this version");
+            if line != "[dependencies]" {
+                return bad("the only section is [dependencies]");
+            }
+            packages = true;
+            continue;
         }
         let Some((k, v)) = line.split_once('=') else { return bad("expected `key = \"value\"`") };
         let text =
             |v: &str| v.trim().strip_prefix('"').and_then(|v| v.strip_suffix('"')).filter(|v| !v.contains(['"', '\\'])).map(String::from);
+        if packages {
+            let name = k.trim();
+            let good = name.starts_with(|c: char| c.is_ascii_lowercase())
+                && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                && name != "std";
+            if !good {
+                return bad(&format!("`{name}` is not a package name; use a-z, 0-9 and `_`"));
+            }
+            if m.dependencies.iter().any(|d| d.0 == name) {
+                return bad(&format!("`{name}` appears twice"));
+            }
+            match text(v) {
+                Some(p) if p.contains("://") || p.starts_with("git@") => {
+                    return bad("packages from the internet are not supported yet; download it and name its folder")
+                }
+                Some(p) => m.dependencies.push((name.into(), p)),
+                None => return bad("expected a folder in double quotes, like shapes = \"../shapes\""),
+            }
+            continue;
+        }
         match k.trim() {
             "name" | "version" => {
                 let Some(v) = text(v) else { return bad("expected text in double quotes") };

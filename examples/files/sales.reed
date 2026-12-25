@@ -1,0 +1,135 @@
+// Reads every .csv file in a folder, checks each line, and writes one report.
+//   reed run --allow-read=shops --allow-write=. sales.reed shops report.md
+import std.env
+import std.fs
+import std.path
+import std.task
+import std.time
+
+struct Sale {
+    date: time.Time
+    product: Str
+    count: Int
+    /// In cents, because sums of decimals like 0.1 are not exact.
+    cents: Int
+}
+
+struct Shop {
+    name: Str
+    sales: List[Sale]
+    problems: List[Str]
+}
+
+/// Splits one line of CSV. Quotes keep commas together; `""` inside them is a quote.
+fn cells(line: Str) -> Result[List[Str]] {
+    var out: List[Str] = []
+    var cell = ""
+    var quoted = false
+    let chars = line.chars()
+    var i = 0
+    while i < chars.len() {
+        match chars[i] {
+            "\"" if quoted and chars.get(i + 1) == some("\"") => {
+                cell += "\""
+                i += 1
+            }
+            "\"" => quoted = not quoted
+            "," if not quoted => {
+                out.push(cell.trim())
+                cell = ""
+            }
+            c => cell += c
+        }
+        i += 1
+    }
+    if quoted { return fail("a quote is never closed") }
+    out.push(cell.trim())
+    ok(out)
+}
+
+fn money(text: Str) -> Int? {
+    let parts = text.split(".")
+    let digits = fn(t: Str) { t != "" and t.chars().all(fn(c) { "0123456789".contains(c) }) }
+    match parts.len() {
+        1 if digits(parts[0]) => some(parts[0].to_int()? * 100)
+        2 if digits(parts[0]) and digits(parts[1]) and parts[1].len() == 2 => some(parts[0].to_int()? * 100 + parts[1].to_int()?)
+        _ => none
+    }
+}
+
+fn read_sale(line: Str) -> Result[Sale] {
+    let c = cells(line)?
+    if c.len() != 4 { return fail("expected 4 cells, found {c.len()}") }
+    let count = c[2].to_int().or_fail("\"{c[2]}\" is not a number")?
+    if count < 1 { return fail("the count must be at least 1") }
+    if c[1] == "" { return fail("the product has no name") }
+    ok(Sale { date: time.parse(c[0])?, product: c[1], count: count, cents: money(c[3]).or_fail("\"{c[3]}\" is not a price like 12.50")? })
+}
+
+fn read_shop(file: Str) -> Shop {
+    var shop = Shop { name: path.stem(file), sales: [], problems: [] }
+    let text = match fs.read_text(file) {
+        ok(t) => t
+        err(e) => {
+            shop.problems.push(e.message)
+            return shop
+        }
+    }
+    var number = 0
+    for line in text.lines() {
+        number += 1
+        if number == 1 or line.trim() == "" { continue }
+        match read_sale(line) {
+            ok(sale) => shop.sales.push(sale)
+            err(e) => shop.problems.push("{file}, line {number}: {e.message}")
+        }
+    }
+    shop
+}
+
+fn total(sales: List[Sale]) -> Int { sales.fold(0, fn(t, s) { t + s.cents * s.count }) }
+fn price(cents: Int) -> Str { "{cents / 100}.{"{cents % 100}".pad_left(2, "0")}" }
+
+fn report(shops: List[Shop]) -> Str {
+    let sales = shops.flat_map(fn(s) { s.sales })
+    var out = "# Sales\n\nTotal: **{price(total(sales))}** in {sales.len()} sales\n"
+    out += "\n## By shop\n\n| Shop | Sales | Total |\n|---|---:|---:|\n"
+    for s in shops { out += "| {s.name} | {s.sales.len()} | {price(total(s.sales))} |\n" }
+    out += "\n## By month\n\n| Month | Total |\n|---|---:|\n"
+    for month, list in sales.group_by(fn(s) { s.date.date_text().slice(0, 7) }) { out += "| {month} | {price(total(list))} |\n" }
+    let products = sales.group_by(fn(s) { s.product })
+    var names = products.keys()
+    names.sort_by(fn(a, b) { total(products[a]) > total(products[b]) })
+    out += "\n## Best products\n\n| Product | Pieces | Total |\n|---|---:|---:|\n"
+    for name in names.take(5) {
+        let list = products[name]
+        out += "| {name.replace("|", "\\|")} | {list.fold(0, fn(n, s) { n + s.count })} | {price(total(list))} |\n"
+    }
+    let problems = shops.flat_map(fn(s) { s.problems })
+    if not problems.is_empty() { out += "\n## Lines that were left out\n\n" + "\n".join(problems.map(fn(p) { "- {p}" })) + "\n" }
+    out
+}
+
+fn main() -> Result[()] {
+    let args = env.args()
+    if args.len() != 2 { return fail("usage: reed run sales.reed FOLDER REPORT.md") }
+    let files = fs.walk(args[0])?.filter(fn(f) { path.extension(f).lower() == "csv" })
+    if files.is_empty() { return fail("no .csv files in {args[0]}") }
+    // Several files are read at the same time.
+    let shops = task.map(files, read_shop)
+    fs.write_text(args[1], report(shops))?
+    let left_out = shops.fold(0, fn(n, s) { n + s.problems.len() })
+    print("read {files.len()} files, wrote {args[1]}")
+    if left_out > 0 { eprint("{left_out} line(s) were left out; the report lists them") }
+    ok()
+}
+
+test "cells with quotes" {
+    assert_eq(cells("a, \"b, \"\"c\"\"\" ,")?, ["a", "b, \"c\"", ""])
+    assert(not cells("\"a").is_ok())
+}
+
+test "prices are exact" {
+    assert_eq([money("12.50"), money("3"), money("1.5"), money("-1"), money("")], [some(1250), some(300), none, none, none])
+    assert_eq(price(5), "0.05")
+}

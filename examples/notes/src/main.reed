@@ -1,0 +1,30 @@
+// A small web service with accounts and private notes.
+//   reed build web/app.reed --allow-net=self --out=public/index.html
+//   reed run                 then open http://127.0.0.1:8080
+//
+// Settings from the environment: PORT, and SECURE=1 when it runs behind HTTPS.
+import api
+import std.env
+import std.log
+import std.server
+import std.sqlite
+
+fn main() -> Result[()] {
+    let port = match env.get("PORT") {
+        some(text) => text.to_int().or_fail("PORT must be a number, found \"{text}\"")?
+        none => 8080
+    }
+    let secure = env.get("SECURE") == some("1")
+    if not secure { log.warn("cookies are not marked as secure; set SECURE=1 behind HTTPS") }
+    let db = sqlite.open("data/notes.db")?
+    api.prepare(db)?
+    // The database travels to every thread; each one opens its own connection.
+    server.serve(port, api.routes(db, secure).concat([
+        server.get("/", fn(_) { page(server.file("public", "index.html")) })
+    ]))
+}
+
+/// The page may be used by itself only, not inside a frame of another site.
+fn page(r: server.Response) -> server.Response {
+    r.with_header("content-security-policy", "frame-ancestors 'none'").with_header("cache-control", "no-cache")
+}

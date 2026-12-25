@@ -96,6 +96,7 @@ struct Checker<'a> {
     wheres: Vec<(u32, Bound)>,
     m: u32,
     repl: bool,
+    debug: bool,
     traits: Vec<TraitDef>,
     impls: Vec<ImplDef>,
     /// For each trait function used through a type parameter: (trait, name)
@@ -148,7 +149,17 @@ fn suggest<'x>(name: &str, options: impl Iterator<Item = &'x str>) -> Option<Str
         .map(|(_, o)| format!("did you mean `{o}`?"))
 }
 
-pub fn check(mods: &[LoadedModule], entry: u32, repl: bool, index: bool) -> Checked {
+/// Ways to compile besides the usual one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Mode {
+    pub repl: bool,
+    /// For editors: remember what every name and expression is.
+    pub index: bool,
+    /// Stop points between statements, for the debugger.
+    pub debug: bool,
+}
+
+pub fn check(mods: &[LoadedModule], entry: u32, mode: Mode) -> Checked {
     let mut c = Checker {
         mods,
         names: mods.iter().map(|_| Names::default()).collect(),
@@ -164,12 +175,13 @@ pub fn check(mods: &[LoadedModule], entry: u32, repl: bool, index: bool) -> Chec
         scope: vec![],
         wheres: vec![],
         m: 0,
-        repl,
+        repl: mode.repl,
+        debug: mode.debug,
         traits: vec![],
         impls: vec![],
         dispatch: vec![],
         self_ty: None,
-        index: index.then(Index::default),
+        index: mode.index.then(Index::default),
         seen: vec![],
     };
     let program = c.program(entry);
@@ -1134,6 +1146,9 @@ impl Checker<'_> {
                 ty = Ty::Never;
             }
             let last = i + 1 == b.stmts.len();
+            if self.debug && !self.mods[self.m as usize].trusted {
+                out.push(H { kind: HK::Pause, span: stmt_span(s) });
+            }
             let (h, t) = match s {
                 Stmt::Expr(e) if last => self.expr(e, want),
                 s => self.stmt(s),

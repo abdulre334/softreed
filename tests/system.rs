@@ -268,6 +268,6 @@ print(task.map([1, 2], fn(n) {{ if n == 2 {{ panic("in task {{n}}") }} else {{ n
     let (code, out, err) = reed(&dir, &text, &["--allow-read", "--allow-write=.", "--allow-run"]);
     let want = "8080 a=b 2\n3 [\"a b\", \"\\\"; rm\"]\nsome(\"line\") e\nfalse\n[\"d/e/x.txt\", \"d/z.txt\"]\n3 true false\n";
     assert_eq!(out, want, "{err}");
-    assert!(code == 101 && err.contains("warn  a\\nb") && err.contains("panic: in task 2\n  at t.reed:21"), "{err}");
+    assert!(code == 101 && err.contains("Z warn  a\\nb\n") && err.contains("panic: in task 2\n  at t.reed:21"), "{err}");
     std::fs::remove_dir_all(dir).ok();
 }

@@ -1,0 +1,37 @@
+// A browser app. `reed build` makes dist/index.html; open it with a double click.
+import std.web
+
+struct State {
+    name: Str
+    count: Int
+}
+
+enum Msg {
+    Name(Str)
+    More
+}
+
+fn update(old: State, msg: Msg) -> State {
+    var s = old
+    match msg {
+        Msg.Name(text) => s.name = text
+        Msg.More => s.count += 1
+    }
+    s
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    web.page("NAME", [
+        web.image("assets/picture.svg", "").class("picture"),
+        web.heading(if s.name == "" { "Hello!" } else { "Hello, {s.name}!" }),
+        web.field("Your name", s.name, Msg.Name),
+        web.row([web.button("Count", Msg.More), web.text("{s.count}")])
+    ])
+}
+
+fn main() { web.run(State { name: "", count: 0 }, view, update) }
+
+test "counting" {
+    let s = State { name: "", count: 1 }
+    assert_eq(update(s, Msg.More).count, 2)
+}

@@ -43,7 +43,7 @@ fn check_one(text: &str) {
         assert_eq!(fmt::format(&once).ok().as_ref(), Some(&once), "formatting twice differs:\n{text}");
     }
     let mut src = Sources::default();
-    let unit = Unit { name: "fuzz", module: "fuzz", text, root: Root::None, repl: false };
+    let unit = Unit { name: "fuzz", module: "fuzz", text, root: Root::None, mode: Default::default() };
     match compile(&mut src, &unit) {
         Ok((code, _)) => {
             let mut host = Host::new(Perms::default(), vec![], false);

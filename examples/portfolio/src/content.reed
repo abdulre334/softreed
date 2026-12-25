@@ -1,0 +1,45 @@
+// Everything you change to make this page yours. The person and the projects are invented.
+
+pub const name = "Mira Halden"
+pub const job = "Web designer and developer"
+pub const intro = "I make websites for small places with big opening hours: ferries, schools, seed shops."
+pub const place = "Works from Bergen, available from March"
+pub const email = "mira@example.com"
+
+pub struct Project {
+    pub id: Str
+    pub title: Str
+    pub kind: Str
+    pub year: Int
+    pub cover: Str
+    pub about: Str
+    pub result: Str
+    pub parts: List[Str]
+}
+
+pub const projects = [
+    Project {
+        id: "fjord-ferries", title: "Fjord Ferries", kind: "Transport", year: 2026, cover: "assets/ferry.svg"
+        about: "Eleven harbours, one timetable. People stand on a windy pier with one free hand, so the next departure is the first thing on the page and everything else comes after it."
+        result: "The timetable opens without a connection, because piers rarely have one."
+        parts: ["Timetable", "Offline use", "Three languages"]
+    },
+    Project {
+        id: "evening-school", title: "Evening School", kind: "Education", year: 2025, cover: "assets/school.svg"
+        about: "Courses for adults who decide late in the day. The course list sorts itself by what you can still join tonight."
+        result: "Teachers add their own courses; nobody has to call the office."
+        parts: ["Course search", "Sign-up", "Teacher pages"]
+    },
+    Project {
+        id: "good-seed", title: "Good Seed", kind: "Shop", year: 2025, cover: "assets/seeds.svg"
+        about: "Four hundred kinds of seed, and one question that matters: can I plant this now, where I live? The shop answers it on every packet."
+        result: "A planting calendar that follows the place you choose."
+        parts: ["Shop", "Planting calendar", "Print labels"]
+    },
+    Project {
+        id: "third-press", title: "Third Press", kind: "Shop", year: 2024, cover: "assets/press.svg"
+        about: "A print workshop that wanted its paper, inks and machines to do the talking. You mix two inks on the page and see what the press would give you."
+        result: "Orders arrive with the right file, the right size and the right ink."
+        parts: ["Ink mixer", "File check", "Orders"]
+    }
+]

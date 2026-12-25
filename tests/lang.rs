@@ -17,7 +17,7 @@ fn go(text: &str) -> Result<Out, String> {
     let text = text.to_string();
     on_big_stack(move || {
         let mut src = Sources::default();
-        let unit = Unit { name: "t.reed", module: "t", text: &text, root: Root::None, repl: false };
+        let unit = Unit { name: "t.reed", module: "t", text: &text, root: Root::None, mode: Default::default() };
         match compile(&mut src, &unit) {
             Ok((code, _)) => {
                 let mut host = Host::new(Perms::default(), vec!["one".into(), "two".into()], false);

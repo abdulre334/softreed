@@ -1,0 +1,149 @@
+// A responsive portfolio with its own style, pictures, fonts and addresses.
+//   reed build        makes dist/index.html
+import content
+import std.http
+import std.web
+
+struct State {
+    path: Str
+    kind: Str
+    sender: Str
+    message: Str
+    tried: Bool
+}
+
+enum Msg {
+    Path(Str)
+    Kind(Str)
+    Sender(Str)
+    Message(Str)
+    Write
+}
+
+fn update(old: State, msg: Msg) -> web.Step[State, Msg] {
+    var s = old
+    match msg {
+        Msg.Path(path) => s.path = path
+        Msg.Kind(kind) => s.kind = kind
+        Msg.Sender(text) => s.sender = text
+        Msg.Message(text) => s.message = text
+        Msg.Write => s.tried = true
+    }
+    web.step(s)
+}
+
+fn kinds() -> List[Str] { ["All"].concat(content.projects.map(fn(p) { p.kind }).unique().sorted()) }
+
+fn shown(kind: Str) -> List[content.Project] { content.projects.filter(fn(p) { kind == "All" or p.kind == kind }) }
+
+fn view(s: State) -> web.Node[Msg] {
+    let parts = web.segments(s.path)
+    match parts.first() {
+        none => frame("/", content.job, home(s))
+        some("contact") => frame("/contact", "Contact", contact(s))
+        some("work") => {
+            let id = parts.get(1) ?? ""
+            match content.projects.find(fn(p) { p.id == id }) {
+                some(p) => frame("/", p.title, project(p))
+                none => frame("", "Not found", missing())
+            }
+        }
+        some(_) => frame("", "Not found", missing())
+    }
+}
+
+/// The parts that every address shares.
+fn frame(current: Str, title: Str, inside: List[web.Node[Msg]]) -> web.Node[Msg] {
+    let go = fn(label: Str, path: Str) {
+        let link = web.link_to(label, path)
+        if path == current { link.class("here") } else { link }
+    }
+    web.screen("{title} - {content.name}", [
+        web.header([web.link_to(content.name, "/").class("name"), web.navigation([go("Work", "/"), go("Contact", "/contact")])]),
+        web.content(inside),
+        web.footer([web.note(content.place), web.note("Made with SoftReed")])
+    ])
+}
+
+fn home(s: State) -> List[web.Node[Msg]] {
+    [
+        web.box("hero", [web.heading(content.intro), web.row([web.link_to("Start a project", "/contact").class("action")])]),
+        web.box("filter", kinds().map(fn(k) {
+            let look = if k == s.kind { web.Look.Primary } else { web.Look.Quiet }
+            web.button_as(look, k, Msg.Kind(k))
+        })),
+        web.box("work", shown(s.kind).map(tile))
+    ]
+}
+
+fn tile(p: content.Project) -> web.Node[Msg] {
+    web.box("tile", [
+        web.box("cover", [web.image(p.cover, "")]),
+        web.box("line", [web.link_to(p.title, "/work/{p.id}").class("title"), web.note("{p.kind}, {p.year}")])
+    ])
+}
+
+fn project(p: content.Project) -> List[web.Node[Msg]] {
+    let all = content.projects
+    let at = all.index_of(p) ?? 0
+    let next = all[(at + 1) % all.len()]
+    [
+        web.box("project", [
+            web.box("words", [
+                web.note("{p.kind}, {p.year}"),
+                web.heading(p.title),
+                web.text(p.about),
+                web.text(p.result).class("result"),
+                web.list(p.parts.map(fn(x) { web.cell(x) }))
+            ]),
+            web.box("cover", [web.image(p.cover, "Cover of {p.title}")])
+        ]),
+        web.box("next", [web.note("Next"), web.link_to(next.title, "/work/{next.id}").class("title")])
+    ]
+}
+
+fn sender_problem(s: State) -> Str { if s.tried and s.sender.trim() == "" { "Write your name, so I know who asks." } else { "" } }
+fn message_problem(s: State) -> Str {
+    if s.tried and s.message.trim().len() < 10 { "A sentence or two about the project is enough." } else { "" }
+}
+
+fn letter(s: State) -> Str {
+    let subject = http.encode("Website project from {s.sender.trim()}")
+    "mailto:{content.email}?subject={subject}&body={http.encode(s.message.trim().replace("\n", "\r\n"))}"
+}
+
+fn contact(s: State) -> List[web.Node[Msg]] {
+    let ready = s.tried and sender_problem(s) == "" and message_problem(s) == ""
+    [
+        web.box("contact", [
+            web.box("words", [web.heading("Tell me who comes to your door"), web.text("I answer within two days."), web.link(content.email, "mailto:{content.email}")]),
+            web.box("letter", [
+                web.form([
+                    web.field("Your name", s.sender, Msg.Sender).error(sender_problem(s)),
+                    web.text_area("What do you need?", s.message, Msg.Message).error(message_problem(s))
+                ], "Write the email", Msg.Write),
+                if ready { web.link("Open it in your email app", letter(s)).class("action") } else { web.nothing() }
+            ])
+        ])
+    ]
+}
+
+fn missing() -> List[web.Node[Msg]] {
+    [web.box("hero", [web.heading("There is nothing at this address"), web.row([web.link_to("See the work", "/").class("action")])])]
+}
+
+fn main() {
+    let empty = State { path: "/", kind: "All", sender: "", message: "", tried: false }
+    web.launch(web.step(empty), view, update, Msg.Path)
+}
+
+test "the filter keeps the order" {
+    assert_eq(kinds(), ["All", "Education", "Shop", "Transport"])
+    assert_eq(shown("Shop").map(fn(p) { p.title }), ["Good Seed", "Third Press"])
+    assert_eq(shown("All").len(), content.projects.len())
+}
+
+test "a message cannot break the link" {
+    let s = State { path: "/", kind: "All", sender: "A&B", message: "price? 100%\n#2", tried: true }
+    assert_eq(letter(s), "mailto:mira@example.com?subject=Website%20project%20from%20A%26B&body=price%3F%20100%25%0D%0A%232")
+}

@@ -1,6 +1,7 @@
 //! Functions the library declares as `native fn`. Types are already checked, so a wrong
 //! argument type here is a bug in the language and reported as such.
 use crate::codegen::Code;
+use crate::debug::Debugger;
 use crate::diag::{Sources, Span};
 use crate::hir::TypeInfo;
 use crate::value::Value;
@@ -111,6 +112,7 @@ pub struct Host {
     pub in_task: bool,
     /// The calls inside a task that panicked, innermost first.
     pub deeper: Vec<(String, Span)>,
+    pub debugger: Option<Debugger>,
     /// State of the random numbers; 0 means: not started.
     pub random: u64,
     #[cfg(feature = "native")]
@@ -155,6 +157,7 @@ impl Host {
             program: None,
             in_task: false,
             deeper: vec![],
+            debugger: None,
             random: 0,
             #[cfg(feature = "native")]
             dbs: vec![],

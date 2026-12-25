@@ -1,0 +1,4 @@
+name = "weather"
+version = "1.0.0"
+# The page may ask these two servers and no others.
+allow = ["net=geocoding-api.open-meteo.com", "net=api.open-meteo.com"]

@@ -1,0 +1,49 @@
+import std.json
+import std.server
+import std.sqlite
+
+pub fn prepare(db: sqlite.Db) -> Result[()] {
+    db.script("CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+}
+
+fn item(row: sqlite.Row) -> json.Json {
+    json.Json.Object(["id": json.Json.Int(row.int("id") ?? 0), "name": json.Json.Text(row.text("name") ?? "")])
+}
+
+fn list(db: sqlite.Db) -> Result[server.Response] {
+    ok(server.reply(json.Json.Array(db.query("SELECT id, name FROM items ORDER BY id", [])?.map(item))))
+}
+
+fn add(db: sqlite.Db, r: server.Request) -> Result[server.Response] {
+    let body = match r.json() { ok(j) => j, err(e) => return ok(server.problem(400, e.message)) }
+    let name = ((body.get("name") ?? json.Json.Null).text() ?? "").trim()
+    if name == "" or name.len() > 100 { return ok(server.problem(422, "name must have 1 to 100 characters")) }
+    let made = db.execute("INSERT INTO items (name) VALUES (?)", [sqlite.text(name)])?
+    ok(server.reply(json.Json.Object(["id": json.Json.Int(made.id), "name": json.Json.Text(name)])).with_status(201))
+}
+
+fn answer(r: Result[server.Response]) -> server.Response {
+    match r {
+        ok(x) => x
+        err(e) => {
+            eprint(e.message)
+            server.problem(500, "something went wrong")
+        }
+    }
+}
+
+pub fn routes(db: sqlite.Db) -> List[server.Route] {
+    [
+        server.get("/items", fn(_) { answer(list(db)) }),
+        server.post("/items", fn(r) { answer(add(db, r)) })
+    ]
+}
+
+test "adding and listing" {
+    let db = sqlite.open(":memory:")?
+    prepare(db)?
+    var r = server.request("POST", "/items", r#"{"name": "Tea"}"#)
+    r.headers["content-type"] = "application/json"
+    assert_eq(server.dispatch(routes(db), r).status, 201)
+    assert_eq(server.dispatch(routes(db), server.request("GET", "/items", "")).body(), r#"[{"id":1,"name":"Tea"}]"#)
+}

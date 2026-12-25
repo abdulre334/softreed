@@ -1,6 +1,10 @@
 //! The `reed` command.
+mod doc;
+mod lsp;
 mod page;
 
+use softreed::check::Mode;
+use softreed::debug::Debugger;
 use softreed::diag::{Diag, Sources};
 use softreed::driver::{compile, compile_with, execute, grant, parse_manifest, read_source, render_trap, Manifest, Root, Unit};
 use softreed::natives::{Host, Perms, Program};
@@ -15,11 +19,17 @@ Usage: reed <command> [options]
   check [file]           look for mistakes without running
   test [file or folder]  run the `test` blocks
   fmt [file or folder]   format code (--check: only report)
-  new <name>             create a project folder
+  new <name>             create a project folder (--web: a browser app,
+                         --api: a web service with a database)
+  doc [file]             write the documentation of a file or project as Markdown
   repl                   try code line by line
-  build [file]           make a web page (.html) from a program
+  build [file]           make a web page (.html) from a program (--out=FILE,
+                         --allow-net=HOST for servers that the page may ask)
   playground             make a page to write and run code in the browser
+  lsp                    language server for editors
   version, help
+
+Debugging: reed run --debug file.reed, or --break=LINE (or FILE:LINE), then type ?
 
 Permissions for `run` and `test` (nothing is allowed by default):
   --allow-read[=FOLDER]  --allow-write[=FOLDER]  --allow-env
@@ -54,9 +64,12 @@ fn real_main(args: Vec<String>) -> i32 {
         "test" => test(rest),
         "fmt" => format(rest),
         "new" => match rest {
-            [name] => new_project(name),
-            _ => usage("`new` needs exactly one project name"),
+            [name] => new_project(name, ""),
+            [kind, name] | [name, kind] if ["--web", "--api"].contains(&kind.as_str()) => new_project(name, kind),
+            _ => usage("`new` needs exactly one project name, and maybe --web or --api"),
         },
+        "doc" => write_docs(rest),
+        "lsp" => lsp::run(&mut std::io::stdin().lock(), &mut std::io::stdout().lock()),
         "repl" => repl::run(),
         "build" => build_page(rest),
         "playground" => write_page(Path::new("playground.html"), &page::playground()),
@@ -156,6 +169,10 @@ fn show(src: &Sources, diags: &[Diag]) {
 }
 
 fn build(src: &mut Sources, file: &Path, root: Option<&Path>) -> Option<(softreed::codegen::Code, usize)> {
+    build_as(src, file, root, Mode::default())
+}
+
+fn build_as(src: &mut Sources, file: &Path, root: Option<&Path>, mode: Mode) -> Option<(softreed::codegen::Code, usize)> {
     let text = match read_source(file) {
         Ok(t) => t,
         Err(e) => {
@@ -167,7 +184,7 @@ fn build(src: &mut Sources, file: &Path, root: Option<&Path>) -> Option<(softree
     let module = file.strip_prefix(root.unwrap_or(Path::new(""))).unwrap_or(file).with_extension("");
     let module = module.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(".");
     let name = file.display().to_string();
-    match compile(src, &Unit { name: &name, module: &module, text: &text, root: root.map_or(Root::None, Root::Dir), repl: false }) {
+    match compile(src, &Unit { name: &name, module: &module, text: &text, root: root.map_or(Root::None, Root::Dir), mode }) {
         Ok((code, warnings)) => {
             show(src, &warnings);
             Some((code, warnings.len()))
@@ -193,6 +210,10 @@ fn permissions<'a>(mut args: &'a [String], perms: &mut Perms) -> Result<&'a [Str
 
 fn run(args: &[String]) -> i32 {
     let mut perms = Perms::default();
+    // Only options before the file are ours.
+    let own = args.iter().take_while(|a| a.starts_with("--")).count();
+    let (debug, plain): (Vec<String>, Vec<String>) = args[..own].iter().cloned().partition(|a| a == "--debug" || a.starts_with("--break="));
+    let args = &[plain, args[own..].to_vec()].concat();
     let args = match permissions(args, &mut perms) {
         Ok(a) => a,
         Err(e) => return usage(&e),
@@ -217,12 +238,21 @@ fn run(args: &[String]) -> i32 {
         },
     };
     let mut src = Sources::default();
-    let Some((code, _)) = build(&mut src, &file, root) else { return 1 };
+    let mode = Mode { debug: !debug.is_empty(), ..Mode::default() };
+    let Some((code, _)) = build_as(&mut src, &file, root, mode) else { return 1 };
     if code.entry.is_none() {
         return fail(&format!("`{}` has no `fn main()` and no statements to run", file.display()));
     }
     let mut host = Host::new(perms, args.to_vec(), true);
-    let (status, err) = execute(&Program::new(src, code), &mut host);
+    let program = Program::new(src, code);
+    if !debug.is_empty() {
+        let points: Vec<String> = debug.iter().filter_map(|d| d.strip_prefix("--break=")).map(String::from).collect();
+        match Debugger::new(&program, &points) {
+            Ok(d) => host.debugger = Some(d),
+            Err(e) => return fail(&e),
+        }
+    }
+    let (status, err) = execute(&program, &mut host);
     eprint!("{err}");
     status
 }
@@ -269,7 +299,13 @@ fn assets(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
 /// The page holds the source and runs it with the same compiler, built for WebAssembly.
 fn build_page(args: &[String]) -> i32 {
     let mut perms = Perms::default();
-    let file = match permissions(args, &mut perms) {
+    let to = args.iter().find_map(|a| a.strip_prefix("--out=")).map(PathBuf::from);
+    // Options may stand before or after the file.
+    let (mut options, file): (Vec<String>, Vec<String>) =
+        args.iter().filter(|a| !a.starts_with("--out=")).cloned().partition(|a| a.starts_with("--"));
+    options.extend(file);
+    let args = options;
+    let file = match permissions(&args, &mut perms) {
         Ok([]) => None,
         Ok([f]) if !f.starts_with("--") => Some(Path::new(f)),
         Ok(_) => return usage("`build` takes one file, or nothing inside a project"),
@@ -313,7 +349,7 @@ fn build_page(args: &[String]) -> i32 {
     let name = file.file_name().map_or("main.reed".into(), |n| n.to_string_lossy().into_owned());
     let shown = file.display().to_string();
     let module = name.trim_end_matches(&format!(".{EXT}")).to_string();
-    let unit = Unit { name: &shown, module: &module, text: &text, root: Root::Dir(&root), repl: false };
+    let unit = Unit { name: &shown, module: &module, text: &text, root: Root::Dir(&root), mode: Default::default() };
     let mut src = Sources::default();
     match compile_with(&mut src, &unit) {
         Err(diags) => {
@@ -324,7 +360,7 @@ fn build_page(args: &[String]) -> i32 {
         Ok((_, warnings, modules)) => {
             show(&src, &warnings);
             match page::app(page::App { title: &title, name: &name, text: &text, modules: &modules, css, assets, net: perms.net }) {
-                Ok(page) => write_page(&out, &page),
+                Ok(page) => write_page(&to.unwrap_or(out), &page),
                 Err(e) => fail(&e),
             }
         }
@@ -436,7 +472,58 @@ fn format(args: &[String]) -> i32 {
     i32::from(bad > 0 || (check && changed > 0))
 }
 
-fn new_project(name: &str) -> i32 {
+/// Markdown for one file, for every module of a project, or (`--std`) for the library.
+fn write_docs(args: &[String]) -> i32 {
+    if args == ["--std"] {
+        print!("{}", doc::standard());
+        return 0;
+    }
+    let Ok(t) = targets(args.first().map(Path::new)).map_err(|e| fail(&e)) else { return 1 };
+    let mut out = String::new();
+    for f in &t.files {
+        let base = t.root.as_deref().or(f.parent()).unwrap_or(Path::new(""));
+        let Ok(name) = f.strip_prefix(base) else { continue }; // tests are not part of the documentation
+        let name = name.with_extension("").iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(".");
+        let Ok(text) = read_source(f).map_err(|e| fail(&e)) else { return 1 };
+        match doc::module(&name, &text, 1) {
+            Ok(d) => out += &d,
+            Err(diags) => {
+                let mut src = Sources::default();
+                src.add(f.display().to_string(), text);
+                show(&src, &diags);
+                return 1;
+            }
+        }
+    }
+    println!("{}", out.trim_end());
+    0
+}
+
+type Files = &'static [(&'static str, &'static str)];
+
+/// The files of `reed new`; `NAME` becomes the name of the project.
+const PLAIN: Files = &[
+    ("reed.toml", "name = \"NAME\"\nversion = \"0.1.0\"\n# What the program may do, for example \"read\", \"read=data\", \"write\", \"env\", \"net=example.com\"\nallow = []\n"),
+    ("src/main.reed", include_str!("../templates/plain/main.reed")),
+    ("src/greeting.reed", include_str!("../templates/plain/greeting.reed")),
+];
+const WEB: Files = &[
+    (
+        "reed.toml",
+        "name = \"NAME\"\nversion = \"0.1.0\"\n# Servers that the page may ask, for example \"net=api.example.com\"\nallow = []\n",
+    ),
+    ("src/main.reed", include_str!("../templates/web/main.reed")),
+    ("src/style.css", include_str!("../templates/web/style.css")),
+    ("assets/picture.svg", include_str!("../templates/web/picture.svg")),
+];
+const API: Files = &[
+    ("reed.toml", "name = \"NAME\"\nversion = \"0.1.0\"\nallow = [\"serve\", \"env\", \"read=data\", \"write=data\"]\n"),
+    ("src/main.reed", include_str!("../templates/api/main.reed")),
+    ("src/api.reed", include_str!("../templates/api/api.reed")),
+    ("data/.gitignore", "*\n!.gitignore\n"),
+];
+
+fn new_project(name: &str, kind: &str) -> i32 {
     let ok = name.len() <= 64
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
@@ -447,22 +534,25 @@ fn new_project(name: &str) -> i32 {
         return usage("a project name uses a-z, 0-9, `-` and `_`, and starts with a letter");
     }
     let dir = Path::new(name);
-    let files = [
-        ("reed.toml", format!("name = \"{name}\"\nversion = \"0.1.0\"\n# What the program may do: \"read\", \"write\", \"env\", or \"read=data\" for one folder\nallow = []\n")),
-        ("src/main.reed", "import greeting\n\nfn main() {\n    print(greeting.hello(\"world\"))\n}\n".into()),
-        ("src/greeting.reed", "pub fn hello(name: Str) -> Str {\n    \"Hello, {name}!\"\n}\n\ntest \"greets by name\" {\n    assert_eq(hello(\"Sana\"), \"Hello, Sana!\")\n}\n".into()),
-        (".gitignore", "*.log\ndist/\n".into()),
-    ];
     if let Err(e) = std::fs::create_dir(dir) {
         return fail(&match e.kind() {
             std::io::ErrorKind::AlreadyExists => format!("`{name}` already exists"),
             _ => format!("cannot create `{name}`: {e}"),
         });
     }
-    let made = std::fs::create_dir(dir.join("src")).and_then(|()| files.iter().try_for_each(|(p, t)| std::fs::write(dir.join(p), t)));
+    let files = match kind {
+        "--web" => WEB,
+        "--api" => API,
+        _ => PLAIN,
+    };
+    let made = files.iter().chain([(".gitignore", "*.log\ndist/\n")].iter()).try_for_each(|(p, t)| {
+        let to = dir.join(p);
+        std::fs::create_dir_all(to.parent().unwrap_or(dir))?;
+        std::fs::write(to, t.replace("\r\n", "\n").replace("NAME", name))
+    });
     if let Err(e) = made {
         return fail(&format!("cannot create the project: {e}"));
     }
-    println!("created {name}\n\n  cd {name}\n  reed run\n  reed test");
+    println!("created {name}\n\n  cd {name}\n  reed {}\n  reed test", if kind == "--web" { "build" } else { "run" });
     0
 }

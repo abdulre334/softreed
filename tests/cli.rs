@@ -275,3 +275,98 @@ fn library_tests_pass() {
         assert_eq!(code, 0, "{out}{err}");
     }
 }
+
+#[test]
+fn every_template_works() {
+    let dir = Dir::new("templates");
+    for kind in ["--web", "--api"] {
+        let name = kind.trim_start_matches('-');
+        assert_eq!(reed(&dir.0, &["new", kind, name], "").0, 0);
+        let p = dir.0.join(name);
+        let (code, out, err) = reed(&p, &["test"], "");
+        assert!(code == 0 && out.contains("1 passed, 0 failed"), "{out}{err}");
+        assert_eq!(reed(&p, &["fmt", "--check"], "").0, 0);
+    }
+    let (code, _, err) = reed(&dir.0.join("web"), &["build"], "");
+    assert_eq!(code, 0, "{err}");
+    let page = std::fs::read_to_string(dir.0.join("web/dist/index.html")).unwrap();
+    assert!(page.contains("connect-src 'none'") && !page.contains("@@CONNECT@@"));
+}
+
+#[test]
+fn packages_from_folders() {
+    let dir = Dir::new("packages");
+    for (f, t) in [
+        ("app/reed.toml", "name = \"app\"\n[dependencies]\nshapes = \"../shapes\"\n"),
+        (
+            "app/src/main.reed",
+            "import shapes\nimport shapes.round\nimport colors\nprint(\"{shapes.square(3)} {round.circle(1)} {colors.name()}\")\n",
+        ),
+        ("app/src/colors.reed", "pub fn name() -> Str { \"mine\" }\n"),
+        ("app/tests/a.reed", "import shapes\ntest \"t\" { assert_eq(shapes.square(2), 4) }\n"),
+        ("shapes/reed.toml", "name = \"shapes\"\n[dependencies]\ncolors = \"../colors\"\n"),
+        ("shapes/src/lib.reed", "import round\npub fn square(n: Int) -> Int { n * n * round.one }\n"),
+        ("shapes/src/round.reed", "import colors\npub const one = 1\npub fn circle(r: Int) -> Str { \"{r} {colors.name()}\" }\n"),
+        ("colors/reed.toml", "name = \"colors\"\n"),
+        ("colors/src/lib.reed", "pub fn name() -> Str { \"theirs\" }\n"),
+    ] {
+        let p = dir.0.join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, t).unwrap();
+    }
+    let app = dir.0.join("app");
+    let run = |args: &[&str]| reed(&app, args, "");
+    let (code, out, err) = run(&["run"]);
+    assert_eq!((code, out.as_str()), (0, "9 1 theirs mine\n"), "{err}");
+    assert_eq!(run(&["test"]).0, 0);
+    // The page carries the packages with it.
+    assert_eq!(run(&["build"]).0, 0);
+    let bad = |toml: &str, main: &str, want: &str| {
+        std::fs::write(app.join("reed.toml"), toml).unwrap();
+        std::fs::write(app.join("src/main.reed"), main).unwrap();
+        let (code, _, err) = run(&["run"]);
+        assert!(code == 1 && err.contains(want), "expected {want}: {err}");
+    };
+    let good = "name = \"app\"\n[dependencies]\nshapes = \"../shapes\"\n";
+    bad(good, "import shapes.nope", "the package `shapes` has no module `shapes.nope`");
+    bad(good, "import theirs", "cannot find");
+    bad("name = \"app\"\n[dependencies]\nshapes = \"../none\"\n", "import shapes", "there is no reed.toml");
+    bad("name = \"app\"\n[dependencies]\nshapes = \"https://x.example/a\"\n", "import shapes", "not supported yet");
+    bad("name = \"app\"\n[dependencies]\nstd = \"../a\"\n", "import shapes", "not a package name");
+}
+
+#[test]
+fn the_debugger_stops_and_shows_values() {
+    let dir = Dir::new("debug");
+    std::fs::write(
+        dir.0.join("d.reed"),
+        "fn double(n: Int) -> Int {\n    let twice = n * 2\n    twice\n}\nlet a = double(4)\nlet b = \"x{a}\"\nprint(b)\n",
+    )
+    .unwrap();
+    let (code, out, err) = reed(&dir.0, &["run", "--break=3", "d.reed"], "v\nw\no\na\nn\nb\nc\n");
+    assert_eq!((code, out.as_str()), (0, "x8\n"), "{err}");
+    for want in [
+        "d.reed:3:5\n    3 |     twice",
+        "  n = 4\n  twice = 8\n",
+        "at d.reed:3:5 in double\n  at d.reed:5:9 in the script",
+        "    6 | let b",
+        "  a = 8",
+        "    7 | print(b)",
+        "  b = \"x8\"",
+    ] {
+        assert!(err.contains(want), "missing {want}:\n{err}");
+    }
+    let (code, out, err) = reed(&dir.0, &["run", "--debug", "d.reed"], "s\n\nq\n");
+    assert!(
+        code == 1 && out.is_empty() && err.contains("5 | let a") && err.contains("2 |     let twice") && err.contains("3 |     twice"),
+        "{err}"
+    );
+    assert!(reed(&dir.0, &["run", "--break=99", "d.reed"], "").2.contains("there is no statement"));
+}
+
+#[test]
+fn the_library_documentation_is_fresh() {
+    let (_, out, _) = reed(&std::env::temp_dir(), &["doc", "--std"], "");
+    let have = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/library.md")).unwrap();
+    assert!(have.replace("\r\n", "\n") == out, "run: reed doc --std > docs/library.md");
+}

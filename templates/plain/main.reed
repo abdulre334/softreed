@@ -1,0 +1,5 @@
+import greeting
+
+fn main() {
+    print(greeting.hello("world"))
+}

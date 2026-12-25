@@ -1,0 +1,188 @@
+// The weather of any town, from the free service open-meteo.com (no key needed).
+//   reed build        makes dist/index.html
+import std.http
+import std.json
+import std.time
+import std.web
+
+struct Place {
+    name: Str
+    country: Str
+    latitude: Float
+    longitude: Float
+}
+
+struct Day {
+    date: Str
+    low: Float
+    high: Float
+    rain: Int
+}
+
+struct Report {
+    place: Place
+    now: Float
+    days: List[Day]
+}
+
+/// What the lower part of the screen shows.
+enum Part {
+    Empty
+    Waiting(Str)
+    Problem(Str)
+    Choose(List[Place])
+    Ready(Report)
+}
+
+struct State {
+    town: Str
+    part: Part
+    /// Counts the searches, so that a late answer to an old one is ignored.
+    round: Int
+}
+
+enum Msg {
+    Town(Str)
+    Search
+    Found(Int, Result[web.Answer])
+    Choose(Place)
+    Weather(Int, Place, Result[web.Answer])
+}
+
+fn read_place(j: json.Json) -> Place? {
+    some(Place {
+        name: j.get("name")?.text()?, country: (j.get("country") ?? json.Json.Null).text() ?? ""
+        latitude: j.get("latitude")?.number()?, longitude: j.get("longitude")?.number()?
+    })
+}
+
+fn read_places(answer: web.Answer) -> Result[List[Place]] {
+    if not answer.is_ok() { return fail("The service answered with status {answer.status}.") }
+    let results = answer.json()?.get("results")
+    var out: List[Place] = []
+    for j in (results ?? json.Json.Array([])).items() ?? [] {
+        out.push(read_place(j).or_fail("The service sent something unexpected.")?)
+    }
+    ok(out)
+}
+
+fn read_report(place: Place, answer: web.Answer) -> Result[Report] {
+    if not answer.is_ok() { return fail("The service answered with status {answer.status}.") }
+    read_days(place, answer.json()?).or_fail("The service sent something unexpected.")
+}
+
+fn read_days(place: Place, j: json.Json) -> Report? {
+    let daily = j.get("daily")?
+    let column = fn(name: Str) { daily.get(name)?.items() }
+    let dates = column("time")?
+    let lows = column("temperature_2m_min")?
+    let highs = column("temperature_2m_max")?
+    let rain = column("precipitation_probability_max")?
+    var days: List[Day] = []
+    for i in 0..dates.len() {
+        days.push(Day {
+            date: dates[i].text()?, low: lows.get(i)?.number()?, high: highs.get(i)?.number()?
+            rain: (rain.get(i) ?? json.Json.Null).int() ?? 0
+        })
+    }
+    some(Report { place: place, now: j.get("current")?.get("temperature_2m")?.number()?, days: days })
+}
+
+fn ask_weather(round: Int, p: Place) -> web.Job[Msg] {
+    let what = "current=temperature_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto"
+    web.fetch("https://api.open-meteo.com/v1/forecast?latitude={p.latitude}&longitude={p.longitude}&{what}", fn(a) { Msg.Weather(round, p, a) })
+}
+
+fn update(old: State, msg: Msg) -> web.Step[State, Msg] {
+    var s = old
+    match msg {
+        Msg.Town(text) => s.town = text
+        Msg.Search => {
+            let town = s.town.trim()
+            if town.len() < 2 {
+                s.part = Part.Problem("Write the name of a town first.")
+                return web.step(s)
+            }
+            s.round += 1
+            s.part = Part.Waiting("Looking for {town}...")
+            let round = s.round
+            let address = "https://geocoding-api.open-meteo.com/v1/search?count=5&name={http.encode(town)}"
+            return web.step_with(s, [web.fetch(address, fn(a) { Msg.Found(round, a) })])
+        }
+        Msg.Found(round, _) if round != s.round => {}
+        Msg.Found(_, answer) => {
+            let places = match answer { ok(a) => read_places(a), err(e) => err(e) }
+            match places {
+                err(e) => s.part = Part.Problem(e.message)
+                ok(list) => {
+                    if list.len() == 1 { return update(s, Msg.Choose(list[0])) }
+                    s.part = if list.is_empty() { Part.Problem("No town with this name.") } else { Part.Choose(list) }
+                }
+            }
+        }
+        Msg.Choose(place) => {
+            s.round += 1
+            s.part = Part.Waiting("Asking for the weather in {place.name}...")
+            return web.step_with(s, [ask_weather(s.round, place)])
+        }
+        Msg.Weather(round, _, _) if round != s.round => {}
+        Msg.Weather(_, place, answer) => {
+            let report = match answer { ok(a) => read_report(place, a), err(e) => err(e) }
+            s.part = match report { ok(r) => Part.Ready(r), err(e) => Part.Problem(e.message) }
+        }
+    }
+    web.step(s)
+}
+
+fn day_name(date: Str) -> Str {
+    let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    match time.parse(date) { ok(t) => names[t.weekday() - 1], err(_) => date }
+}
+
+fn degrees(t: Float) -> Str { "{t.round().fixed(0).replace("-0", "0")}°" }
+
+fn report(r: Report) -> web.Node[Msg] {
+    web.column([
+        web.grid([web.stat("{r.place.name}, {r.place.country}", degrees(r.now)), web.stat("Warmest this week", degrees(r.days.fold(-100.0, fn(m, d) { m.max(d.high) })))]),
+        web.card([
+            web.subheading("Highest temperature of each day"),
+            web.line_chart(r.days.map(fn(d) { web.Bar { label: day_name(d.date), value: d.high } }))
+        ]),
+        web.card([web.table(["Day", "Low", "High", "Rain"], r.days.map(fn(d) {
+            [web.cell(day_name(d.date)), web.cell(degrees(d.low)), web.cell(degrees(d.high)), web.cell("{d.rain}%")]
+        }))])
+    ])
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    web.page("Weather", [
+        web.heading("Weather"),
+        web.form([web.field("Town", s.town, Msg.Town)], "Show the weather", Msg.Search),
+        match s.part {
+            Part.Empty => web.nothing()
+            Part.Waiting(text) => web.note(text)
+            Part.Problem(text) => web.alert(text)
+            Part.Choose(places) => web.column([web.text("Which one?")].concat(places.map(fn(p) {
+                web.button_as(web.Look.Quiet, "{p.name}, {p.country} ({p.latitude.fixed(1)}, {p.longitude.fixed(1)})", Msg.Choose(p))
+            })))
+            Part.Ready(r) => report(r)
+        },
+        web.link("Weather data by Open-Meteo.com", "https://open-meteo.com/")
+    ])
+}
+
+fn main() {
+    let empty = State { town: "", part: Part.Empty, round: 0 }
+    web.launch(web.step(empty), view, update, fn(_) { Msg.Found(-1, fail("")) })
+}
+
+test "an answer becomes a report" {
+    let place = Place { name: "Lahore", country: "Pakistan", latitude: 31.5, longitude: 74.3 }
+    let body = r#"{"current":{"temperature_2m":12},"daily":{"time":["2026-01-05"],"temperature_2m_min":[4.5],"temperature_2m_max":[18],"precipitation_probability_max":[null]}}"#
+    let r = read_report(place, web.Answer { status: 200, body: body })?
+    assert_eq(r.days, [Day { date: "2026-01-05", low: 4.5, high: 18.0, rain: 0 }])
+    assert_eq(day_name("2026-01-05"), "Mon")
+    assert(not read_report(place, web.Answer { status: 200, body: "\{\}" }).is_ok())
+    assert(not read_report(place, web.Answer { status: 500, body: "" }).is_ok())
+    assert(read_places(web.Answer { status: 200, body: "\{\}" })?.is_empty())
+}

@@ -116,7 +116,7 @@ pub struct Start<'a> {
 pub fn start(s: Start) -> (Option<Session>, String) {
     let mut src = Sources::default();
     let module = s.name.trim_end_matches(&format!(".{}", crate::EXT)).to_string();
-    let unit = Unit { name: s.name, module: &module, text: s.text, root: Root::Memory(s.modules), repl: false };
+    let unit = Unit { name: s.name, module: &module, text: s.text, root: Root::Memory(s.modules), mode: Default::default() };
     let mut reply = Reply::new();
     let (code, warnings) = match compile(&mut src, &unit) {
         Ok(x) => x,

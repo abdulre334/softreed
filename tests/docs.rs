@@ -25,7 +25,7 @@ fn documentation_examples_work() {
                     continue;
                 }
                 let mut src = Sources::default();
-                let unit = Unit { name: "doc", module: "doc", text: code, root: Root::None, repl: false };
+                let unit = Unit { name: "doc", module: "doc", text: code, root: Root::None, mode: Default::default() };
                 let r = compile(&mut src, &unit).map_err(|d| d.iter().map(|d| src.render(d)).collect::<String>());
                 match (kind.trim(), r) {
                     ("reject", r) => assert!(r.is_err(), "{}: should be rejected:\n{code}", f.display()),
