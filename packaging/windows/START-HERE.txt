@@ -6,4 +6,4 @@ SoftReed 1.0.0, release candidate 2
 4. README.html      double-click. All documents: first steps, three small projects, every function
 5. examples\        seven complete programs
 
-For VS Code:  code --install-extension softreed.vsix
+For VS Code:  code --install-extension softreed.vsix --force

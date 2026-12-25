@@ -88,7 +88,7 @@ reed run
 
 **Learn:** [Install](docs/install.md) · [Getting started](docs/getting-started.md) · [Three small projects](docs/tutorials.md) · [Browser apps](docs/web-apps.md) · [Web services](docs/backend.md) · [Tools](docs/tools.md) · [Packages](docs/packages.md)
 
-**Look up:** [Language reference](docs/spec.md) · [Standard library](docs/library.md) · [Limitations](docs/known-limitations.md) · [Security model](docs/security-model.md) · [Compatibility](docs/compatibility.md) · [Changelog](CHANGELOG.md)
+**Look up:** [Language reference](docs/spec.md) · [Standard library](docs/library.md) · [Limitations](docs/known-limitations.md) · [Test report](docs/test-report.md) · [Security model](docs/security-model.md) · [Compatibility](docs/compatibility.md) · [Changelog](CHANGELOG.md)
 
 **Take part:** [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Decisions](docs/adr) · [Roadmap](docs/roadmap.md) · [Brand](brand/README.md) · [Reporting a security problem](SECURITY.md) · History: [design report](docs/design-report.md), [audit](docs/audit.md)
 

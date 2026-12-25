@@ -16,18 +16,19 @@
 - Text length and slices count code points, so an emoji made of several counts as several.
 
 ## Library
-- Text only: no type for bytes. A file, an HTTP body or the output of a program that is not UTF-8 text cannot be read, except that the server can send files of any kind and `fs.copy` copies them.
+- Text only: no type for bytes. A file or an HTTP body that is not UTF-8 text cannot be read, except that the server can send files of any kind and `fs.copy` copies them.
 - Dates are in UTC. No time zones, no local time.
 - HTTP server: no HTTPS (use a proxy), one request for each connection, no uploads, no WebSockets, no compression.
 - HTTP client: whole answers up to 64 MB, no streaming, no cookies between requests.
 - SQLite only, without bytes: a query that finds some returns an error; each thread has its own connection; a `:memory:` database belongs to one thread.
-- `process.run` waits for the end and keeps all output in memory; there is no time limit.
+- `process.run` waits for the end and keeps all output in memory; there is no time limit. Output that is not UTF-8 arrives with `�` in the damaged places.
 
 ## Compiler and tools
 - `match` coverage checking gives up on extremely complicated patterns and then asks for a `_` case.
 - The formatter keeps your line breaks and does not split long lines.
 - The prompt compiles everything again for each line and only imports `std` modules.
 - The language server checks the whole file again after every change, and does not see unsaved changes in other files.
+- Messages in the terminal have no colors.
 - The debugger does not stop inside tasks or requests of a server.
 - Packages come from folders only. Two packages that use a third each get a copy of it.
 

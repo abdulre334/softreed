@@ -8,11 +8,11 @@ SoftReed 1.0.0-rc.2; Python 3.13.18; Lua 5.4.6
 
 | Program | SoftReed | Python | Lua |
 |---|---:|---:|---:|
-| hello | 3 ms | 14 ms | 1 ms |
-| fib | 209 ms | 235 ms | 129 ms |
-| sieve | 572 ms, 52 MB | 411 ms, 34 MB | 305 ms, 99 MB |
-| words | 415 ms | 153 ms | 71 ms |
-| nbody | 326 ms | 197 ms | - |
+| hello | 4 ms | 16 ms | 2 ms |
+| fib | 286 ms | 258 ms | 138 ms |
+| sieve | 664 ms, 51 MB | 416 ms, 35 MB | 319 ms, 99 MB |
+| words | 421 ms | 171 ms | 75 ms |
+| nbody | 341 ms | 204 ms | - |
 
 Processor: Intel Xeon at 2.10 GHz, shared virtual machine, so expect some noise. 25 December 2026. Release build with Rust 1.100.1. Python is CPython without its experimental JIT; Lua is the plain interpreter.
 
@@ -30,7 +30,7 @@ Processor: Intel Xeon at 2.10 GHz, shared virtual machine, so expect some noise.
 python bench/run.py target/release/reed 15
 ```
 
-**Against 0.2.** Measured one after the other on the same machine, 0.2 needed 218, 534, 379 and 353 ms for fib, sieve, words and nbody: no difference beyond noise.
+**Against the first candidate.** Both programs were run in turns, 21 times each. Medians for fib, sieve, words and nbody: 236, 595, 372 and 338 ms before, 255, 590, 394 and 345 ms now. So `fib` became about 10% slower and the others stayed within 6%. The source of the engine did not change between the two; the likely reason is where the compiler places its machine code, which is not proven.
 
 **Compiler.** A generated file with 90,000 lines (10,000 functions) was read, checked, compiled and started in 0.5 seconds (version 0.1). The program `reed` is about 9 MB; most of the growth since 0.2 is TLS and SQLite.
 

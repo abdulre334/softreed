@@ -1,5 +1,7 @@
 # Roadmap
 
+What was really run, and where: [test report](test-report.md).
+
 States: **works** (implemented and tested), **partial**, **planned**, **research** (nobody knows yet whether it will work). [Known limitations](known-limitations.md) has the details.
 
 | Area | State | Notes |

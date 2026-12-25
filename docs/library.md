@@ -362,7 +362,7 @@ fn shuffled[T](items: List[T]) -> List[T]
 
 ## std.server
 
-Answers HTTP requests. Needs permission: --allow-serve.
+Answers HTTP requests. Needs permission: --allow-serve. Experimental: may still change in a 1.x release.
 Speaks plain HTTP: put a reverse proxy with HTTPS in front before others use it.
 
 ```text
@@ -425,6 +425,7 @@ max_body: Int   // Longer bodies are refused.
 ## std.sqlite
 
 An SQLite database in one file. Needs --allow-read and --allow-write for that file.
+Experimental: may still change in a 1.x release.
 
 ```text
 fn int(n: Int) -> Cell
@@ -516,7 +517,7 @@ fn text(self) -> Str   // `2026-01-31T09:05:00Z`, the form that `parse` reads.
 
 ## std.web
 
-Apps that run in a browser, written in SoftReed.
+Apps that run in a browser, written in SoftReed. Experimental: may still change in a 1.x release.
 
 A program describes the whole screen as a value; the page works out what changed.
 start value -> view(state) -> screen -> message -> update(state, message) -> new state

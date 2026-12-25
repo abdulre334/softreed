@@ -11,7 +11,7 @@ if not exist "%~dp0reed.exe" (
 if not exist "%SOFTREED_DIR%" mkdir "%SOFTREED_DIR%"
 copy /y "%~dp0reed.exe" "%SOFTREED_DIR%\reed.exe" >nul
 if errorlevel 1 (
-  echo reed.exe could not be copied to %SOFTREED_DIR%
+  echo reed.exe could not be copied to "%SOFTREED_DIR%"
   echo If SoftReed is already installed, it may be running: close VS Code and every program made with it, and try again.
   goto failed
 )
@@ -32,8 +32,9 @@ rem The Path of the account is read and written without replacing the %%NAMES%% 
 powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $d=$env:SOFTREED_DIR; $k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); $p=[string]$k.GetValue('Path','','DoNotExpandEnvironmentNames'); $rest=@($p -split ';' | Where-Object { $_ -and $_ -ne $d }); $k.SetValue('Path',((@($d)+$rest) -join ';'),'ExpandString'); [Environment]::SetEnvironmentVariable('SOFTREED_SETUP',$null,'User')"
 if errorlevel 1 (
   echo reed.exe is installed, but the Path could not be changed. Add this folder yourself:
-  echo   %SOFTREED_DIR%
-  goto failed
+  echo   "%SOFTREED_DIR%"
+  pause
+  exit /b 1
 )
 echo.
 echo Installed in %SOFTREED_DIR%

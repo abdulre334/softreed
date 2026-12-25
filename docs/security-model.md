@@ -53,6 +53,7 @@ Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as
 - On Windows, `.bat` and `.cmd` files interpret their arguments themselves. Do not pass text from outside to them.
 - On Windows, device names such as `CON` and alternate data streams (`file.txt:x`) inside an allowed folder are not handled specially.
 - Error messages from the VM can contain data from your program. Do not show them to strangers.
+- `examples/notes` refuses a name after ten wrong passwords in ten minutes, so somebody who knows a name can keep its owner out. Behind a proxy it cannot tell visitors apart; limit requests for each address in the proxy.
 - Nobody outside the project has reviewed the code.
 
 We do not claim that SoftReed is free of bugs or vulnerabilities.

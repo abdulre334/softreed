@@ -1,4 +1,4 @@
-// Answers HTTP requests. Needs permission: --allow-serve.
+// Answers HTTP requests. Needs permission: --allow-serve. Experimental: may still change in a 1.x release.
 // Speaks plain HTTP: put a reverse proxy with HTTPS in front before others use it.
 import std.json
 

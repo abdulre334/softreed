@@ -231,6 +231,17 @@ test "a form on another site cannot act for a user" {
     assert_eq(server.dispatch(routes(db, true), r).status, 400)
 }
 
+test "old sessions end and are deleted" {
+    let db = sqlite.open(":memory:")?
+    prepare(db)?
+    let all = routes(db, true)
+    let old = session(ask(all, "POST", "/api/register", person("sana", "long enough here"), ""))
+    _ = db.execute("UPDATE sessions SET ends = 1", [])?
+    assert_eq(ask(all, "GET", "/api/me", "", old).status, 401)
+    _ = ask(all, "POST", "/api/login", person("sana", "long enough here"), "")
+    assert_eq(db.first("SELECT count(*) AS n FROM sessions", [])?.expect("a row").int("n"), some(1))
+}
+
 test "guessing passwords is slowed down" {
     let db = sqlite.open(":memory:")?
     prepare(db)?

@@ -1,4 +1,4 @@
-// Apps that run in a browser, written in SoftReed.
+// Apps that run in a browser, written in SoftReed. Experimental: may still change in a 1.x release.
 //
 // A program describes the whole screen as a value; the page works out what changed.
 //   start value -> view(state) -> screen -> message -> update(state, message) -> new state

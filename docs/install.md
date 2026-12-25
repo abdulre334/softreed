@@ -1,6 +1,6 @@
 # Install
 
-SoftReed is one program, `reed`. It needs nothing else, changes nothing on your computer and sends nothing over the network by itself.
+SoftReed is one program, `reed`. It needs nothing else and sends nothing over the network by itself.
 
 ## Windows 10 and 11 (64-bit)
 

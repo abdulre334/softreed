@@ -117,7 +117,7 @@ with sync_playwright() as p:
     g=page("playground.html"); g.click("#run"); wait(g,"document.querySelector('#console').textContent.includes('Hello, world!')"); ok(True,"playground runs hello")
     def code(t): g.locator("#code").fill(t)
     code("trait A { }\nimpl A for Int { }"); ok(g.locator("#paint .k").all_inner_texts()==["trait","impl","for"],"every keyword has its color")
-    ok(g.evaluate("document.fonts.check('14px \\"IBM Plex Mono\\"')") and "Plex Mono" in g.evaluate("getComputedStyle(document.querySelector('#code')).fontFamily"),"code is set in the bundled typeface")
+    ok(g.evaluate("document.fonts.ready.then(() => [...document.fonts].some(f => f.family.includes('IBM Plex Mono') && f.status == 'loaded'))") and "Plex Mono" in g.evaluate("getComputedStyle(document.querySelector('#code')).fontFamily"),"code is set in the bundled typeface")
     code('let x: Int = "a"\n'); g.click("#run"); g.wait_for_selector("#console a"); ok("expected Int, found Str" in g.inner_text("#console"),"compiler error is shown")
     g.screenshot(path=str(work / "err.png")); g.locator("#console a").last.click(); ok(g.evaluate("document.querySelector('#code').selectionStart")==13,"error jumps to the place")
     code("while true { }\n"); g.keyboard.press("Control+Enter"); wait(g,"document.querySelector('#status').textContent.includes('Still running')",timeout=8000); g.click("#stop"); ok("Stopped" in g.inner_text("#status"),"endless loop can be stopped")

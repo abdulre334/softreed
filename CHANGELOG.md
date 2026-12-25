@@ -12,7 +12,7 @@ A quality pass over release candidate 1. No new language features; programs for 
 - Apps: dark form controls in the dark theme, figures of equal width in tables, values below line charts, quieter *Remove* buttons, no box inside a box.
 - The documents come as pages in the Windows package, because Windows opens `.md` files in Notepad.
 
-**Fixed, each with a test**
+**Fixed** (each has a test, unless the line says otherwise)
 - `std.sqlite` turned stored bytes into damaged text without a word. It is an error now.
 - `reed build` and `reed playground` replaced an `.html` file that somebody had written by hand. They refuse now.
 - `reed fmt --check` refused every file with Windows line ends, and `reed fmt` changed them. They stay as they are now.
@@ -21,7 +21,9 @@ A quality pass over release candidate 1. No new language features; programs for 
 - An address with a single `%` opened the start page of an app.
 - A wrong command printed the whole help and hid its own message.
 - The playground did not color `trait` and `impl`.
-- `install.cmd` reported success if the `Path` could not be changed. It also says now why a copy failed, and tries the program. *This one has no test: there is no PowerShell on the test computer.*
+- `install.cmd` reported success if the `Path` could not be changed. It also says now why a copy failed, and tries the program. *No test for the `Path`: there is no PowerShell on the test computer.*
+
+**Marked as experimental:** `std.web`, `std.server`, `std.sqlite`, built pages, the debugger and packages ([what that means](docs/compatibility.md)).
 
 ## 1.0.0-rc.1 (not released)
 
