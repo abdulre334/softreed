@@ -58,11 +58,7 @@ fn real_main(args: Vec<String>) -> i32 {
             _ => usage("`new` needs exactly one project name"),
         },
         "repl" => repl::run(),
-        "build" => match rest {
-            [] => build_page(None),
-            [f] if !f.starts_with("--") => build_page(Some(Path::new(f))),
-            _ => usage("`build` takes one file, or nothing inside a project"),
-        },
+        "build" => build_page(rest),
         "playground" => write_page(Path::new("playground.html"), &page::playground()),
         "version" | "--version" | "-V" => {
             println!("{LANG} {}", env!("CARGO_PKG_VERSION"));
@@ -241,22 +237,66 @@ fn write_page(path: &Path, text: &str) -> i32 {
     }
 }
 
+/// Pictures and fonts in `dir/assets`, named as a program writes them.
+fn assets(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    fn walk(dir: &Path, name: &str, out: &mut Vec<(String, Vec<u8>)>, size: &mut usize) -> Result<(), String> {
+        let list = std::fs::read_dir(dir).map_err(|e| format!("cannot open `{}`: {e}", dir.display()))?;
+        let mut paths: Vec<PathBuf> = list.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        paths.sort();
+        for p in paths {
+            let Some(own) = p.file_name().and_then(|n| n.to_str()).filter(|n| !n.starts_with('.')) else { continue };
+            let name = format!("{name}/{own}");
+            if p.is_dir() {
+                walk(&p, &name, out, size)?;
+            } else {
+                let data = std::fs::read(&p).map_err(|e| format!("cannot read `{}`: {e}", p.display()))?;
+                *size += data.len();
+                if *size > 30 << 20 {
+                    return Err("the folder `assets` holds more than 30 MB, too much for one page".into());
+                }
+                out.push((name, data));
+            }
+        }
+        Ok(())
+    }
+    let (mut out, dir) = (vec![], dir.join("assets"));
+    if dir.is_dir() {
+        walk(&dir, "assets", &mut out, &mut 0)?;
+    }
+    Ok(out)
+}
+
 /// The page holds the source and runs it with the same compiler, built for WebAssembly.
-fn build_page(file: Option<&Path>) -> i32 {
-    let (file, title, out) = match file {
+fn build_page(args: &[String]) -> i32 {
+    let mut perms = Perms::default();
+    let file = match permissions(args, &mut perms) {
+        Ok([]) => None,
+        Ok([f]) if !f.starts_with("--") => Some(Path::new(f)),
+        Ok(_) => return usage("`build` takes one file, or nothing inside a project"),
+        Err(e) => return usage(&e),
+    };
+    let own =
+        |f: &Path| f.parent().map_or(PathBuf::from("."), |p| if p.as_os_str().is_empty() { PathBuf::from(".") } else { p.to_path_buf() });
+    let (file, title, out, base, css) = match file {
         Some(f) => {
             let stem = f.file_stem().map_or("app".into(), |s| s.to_string_lossy().into_owned());
-            (f.to_path_buf(), stem.clone(), PathBuf::from(format!("{stem}.html")))
+            (f.to_path_buf(), stem.clone(), PathBuf::from(format!("{stem}.html")), own(f), f.with_extension("css"))
         }
         None => match project() {
             Err(e) => return fail(&e),
             Ok(None) => return usage("`build` needs a .reed file, or a folder with a reed.toml"),
             Ok(Some(p)) => {
+                for a in p.manifest.allow.iter().filter(|a| a.starts_with("net")) {
+                    if let Err(e) = grant(&mut perms, a, &p.dir) {
+                        return fail(&format!("reed.toml: {e}"));
+                    }
+                }
                 let out = p.dir.join("dist");
                 if let Err(e) = std::fs::create_dir_all(&out) {
                     return fail(&format!("cannot create `{}`: {e}", out.display()));
                 }
-                (p.dir.join("src").join(format!("main.{EXT}")), p.manifest.name, out.join("index.html"))
+                let src = p.dir.join("src");
+                (src.join(format!("main.{EXT}")), p.manifest.name, out.join("index.html"), p.dir, src.join("style.css"))
             }
         },
     };
@@ -264,11 +304,16 @@ fn build_page(file: Option<&Path>) -> i32 {
         Ok(t) => t,
         Err(e) => return fail(&e),
     };
-    let root = file.parent().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p });
+    let css = if css.is_file() { read_source(&css) } else { Ok(String::new()) };
+    let (css, assets) = match (css, assets(&base)) {
+        (Ok(c), Ok(a)) => (c, a),
+        (Err(e), _) | (_, Err(e)) => return fail(&e),
+    };
+    let root = own(&file);
     let name = file.file_name().map_or("main.reed".into(), |n| n.to_string_lossy().into_owned());
     let shown = file.display().to_string();
     let module = name.trim_end_matches(&format!(".{EXT}")).to_string();
-    let unit = Unit { name: &shown, module: &module, text: &text, root: root.map_or(Root::None, Root::Dir), repl: false };
+    let unit = Unit { name: &shown, module: &module, text: &text, root: Root::Dir(&root), repl: false };
     let mut src = Sources::default();
     match compile_with(&mut src, &unit) {
         Err(diags) => {
@@ -278,7 +323,10 @@ fn build_page(file: Option<&Path>) -> i32 {
         Ok((code, _, _)) if code.entry.is_none() => fail(&format!("`{shown}` has no `fn main()` and no statements to run")),
         Ok((_, warnings, modules)) => {
             show(&src, &warnings);
-            write_page(&out, &page::app(&title, &name, &text, &modules, &title))
+            match page::app(page::App { title: &title, name: &name, text: &text, modules: &modules, css, assets, net: perms.net }) {
+                Ok(page) => write_page(&out, &page),
+                Err(e) => fail(&e),
+            }
         }
     }
 }

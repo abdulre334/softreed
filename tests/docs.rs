@@ -17,7 +17,8 @@ fn documentation_examples_work() {
                 let (kind, rest) = part.split_once('\n').unwrap();
                 let code = rest.split("\n```").next().unwrap();
                 if kind.trim() == "web" {
-                    let s = Start { name: "doc.reed", text: code, modules: &[], stdin: "", storage: vec![], clock_ms: 0.0 };
+                    let s =
+                        Start { name: "doc.reed", text: code, modules: &[], stdin: "", storage: vec![], clock_ms: 0.0, seed: 1, path: "/" };
                     let (session, reply) = start(s);
                     assert!(session.is_some() && !reply.contains("\"problem\""), "{}: {reply}", f.display());
                     n += 1;

@@ -1,15 +1,35 @@
-// EXPERIMENTAL. Apps that run in a browser, written in SoftReed.
+// Apps that run in a browser, written in SoftReed.
 //
 // A program describes the whole screen as a value; the page works out what changed.
 //   start value -> view(state) -> screen -> message -> update(state, message) -> new state
 // `M` is your own message type, so a button can only send something `update` understands.
 // Only this module can create elements. Text is always shown as text, never read as HTML.
+import std.json
 
 pub struct Node[M] {
     tag: Str
     text: Str
     attrs: List[Attr[M]]
     children: List[Node[M]]
+
+    /// Adds a class for your own CSS: the file next to the program with the ending `.css`.
+    pub fn class(self, name: Str) -> Node[M] { self.with(Attr.Set("class", name)) }
+    /// Says in words what this is, for people who cannot see it.
+    pub fn described(self, text: Str) -> Node[M] { self.with(Attr.Set("aria-label", text)) }
+    /// Shows a problem below a field; nothing if the text is empty.
+    pub fn error(self, message: Str) -> Node[M] {
+        if message == "" { return self }
+        var n = self.with(Attr.Set("class", "bad"))
+        n.children.push(element("span", [Attr.Set("class", "error"), Attr.Set("role", "alert")], [plain(message)]))
+        n
+    }
+
+    fn with(self, attr: Attr[M]) -> Node[M] {
+        if self.tag == "" { return self }
+        var n = self
+        n.attrs.push(attr)
+        n
+    }
 }
 
 enum Attr[M] {
@@ -33,7 +53,71 @@ pub struct Bar {
 }
 
 /// Shows the app and keeps it running. Build the page with `reed build`.
-pub native fn run[S, M](start: S, view: fn(S) -> Node[M], update: fn(S, M) -> S)
+pub fn run[S, M](start: S, view: fn(S) -> Node[M], update: fn(S, M) -> S) {
+    open(step(start), view, fn(s, m) { step(update(s, m)) }, none)
+}
+
+/// Like `run`, for apps that also ask servers, wait, or have several addresses.
+/// `on_path` makes a message from the address: once at the start, then whenever it changes,
+/// also through the back button. Links to `web.link_to` lead to such addresses.
+pub fn launch[S, M](start: Step[S, M], view: fn(S) -> Node[M], update: fn(S, M) -> Step[S, M], on_path: fn(Str) -> M) {
+    open(start, view, update, some(on_path))
+}
+
+native fn open[S, M](start: Step[S, M], view: fn(S) -> Node[M], update: fn(S, M) -> Step[S, M], on_path: (fn(Str) -> M)?)
+
+/// The new state, and what the page must do next.
+pub struct Step[S, M] {
+    state: S
+    jobs: List[Job[M]]
+}
+
+/// Something that the page does and that may send a message later.
+pub enum Job[M] {
+    Fetch(Str, Str, List[Str], Str, fn(Int, Str) -> M)
+    Wait(Int, M)
+    Go(Str)
+    Back
+}
+
+pub fn step[S, M](state: S) -> Step[S, M] { Step { state: state, jobs: [] } }
+pub fn step_with[S, M](state: S, jobs: List[Job[M]]) -> Step[S, M] { Step { state: state, jobs: jobs } }
+
+pub struct Answer {
+    pub status: Int
+    pub body: Str
+    pub fn is_ok(self) -> Bool { self.status >= 200 and self.status < 300 }
+    pub fn json(self) -> Result[json.Json] { json.parse(self.body) }
+}
+
+/// Asks a server. The app may only reach hosts that `allow` in reed.toml or
+/// `reed build --allow-net=HOST` names; `net=self` is the server that the page came from.
+pub fn fetch[M](address: Str, on_done: fn(Result[Answer]) -> M) -> Job[M] { send("GET", address, [:], "", on_done) }
+
+pub fn post_json[M](address: Str, value: json.Json, on_done: fn(Result[Answer]) -> M) -> Job[M] {
+    send("POST", address, ["content-type": "application/json"], value.encode(), on_done)
+}
+
+/// Any request. An answer like 404 is an `Answer`; an error means that none came.
+pub fn send[M](method: Str, address: Str, headers: Map[Str, Str], body: Str, on_done: fn(Result[Answer]) -> M) -> Job[M] {
+    var pairs: List[Str] = []
+    for name, value in headers {
+        pairs.push(name)
+        pairs.push(value)
+    }
+    Job.Fetch(method, address, pairs, body, fn(status, text) {
+        on_done(if status == 0 { fail(text) } else { ok(Answer { status: status, body: text }) })
+    })
+}
+
+/// Sends a message after some time.
+pub fn after[M](ms: Int, message: M) -> Job[M] { Job.Wait(ms, message) }
+/// Opens another address of this app, for example `/projects/3`; `on_path` hears about it.
+pub fn go[M](path: Str) -> Job[M] { Job.Go(path) }
+/// Like the back button.
+pub fn back[M]() -> Job[M] { Job.Back }
+/// The parts of a path: `/projects/3` is `["projects", "3"]`, and `/` is empty.
+pub fn segments(path: Str) -> List[Str] { path.split("/").filter(fn(p) { p != "" }) }
 
 /// Keeps text in this browser, on this computer. Not secret: anyone using the browser can read it.
 pub native fn save(key: Str, text: Str)
@@ -64,6 +148,15 @@ pub fn alert[M](text: Str) -> Node[M] {
 pub fn link[M](label: Str, address: Str) -> Node[M] {
     element("a", [Attr.Set("href", address)], [plain(label)])
 }
+/// Leads to another address of this app, for example `/projects/3`. Needs `web.launch`.
+pub fn link_to[M](label: Str, path: Str) -> Node[M] {
+    element("a", [Attr.Set("href", "#" + path)], [plain(label)])
+}
+/// A picture from the folder `assets` next to the program: `web.image("assets/logo.svg", "Logo")`.
+/// The second text says what it shows; leave it empty for decoration.
+pub fn image[M](path: Str, description: Str) -> Node[M] {
+    element("img", [Attr.Set("src", path), Attr.Set("alt", description)], [])
+}
 /// A large number with a label.
 pub fn stat[M](label: Str, value: Str) -> Node[M] {
     styled("div", "stat", [styled("span", "note", [plain(label)]), element("strong", [], [plain(value)])])
@@ -75,8 +168,20 @@ pub fn nothing[M]() -> Node[M] { plain("") }
 
 /// The whole screen. The title is also shown in the browser tab.
 pub fn page[M](title: Str, items: List[Node[M]]) -> Node[M] {
-    element("main", [Attr.Set("title", title)], items)
+    element("main", [Attr.Set("page-title", title)], items)
 }
+/// A whole screen without a fixed width, for your own layout of `header`, `content` and `footer`.
+pub fn screen[M](title: Str, items: List[Node[M]]) -> Node[M] {
+    element("div", [Attr.Set("page-title", title), Attr.Set("class", "screen")], items)
+}
+pub fn header[M](items: List[Node[M]]) -> Node[M] { element("header", [], items) }
+pub fn footer[M](items: List[Node[M]]) -> Node[M] { element("footer", [], items) }
+pub fn navigation[M](items: List[Node[M]]) -> Node[M] { styled("nav", "row", items) }
+/// The main part of a `screen`.
+pub fn content[M](items: List[Node[M]]) -> Node[M] { element("main", [], items) }
+/// A plain box for your own CSS.
+pub fn box[M](class: Str, items: List[Node[M]]) -> Node[M] { styled("div", class, items) }
+pub fn list[M](items: List[Node[M]]) -> Node[M] { element("ul", [], items.map(fn(i) { element("li", [], [i]) })) }
 pub fn column[M](items: List[Node[M]]) -> Node[M] { styled("div", "column", items) }
 pub fn row[M](items: List[Node[M]]) -> Node[M] { styled("div", "row", items) }
 /// Equal boxes, as many next to each other as fit.
@@ -100,16 +205,18 @@ fn labelled[M](label: Str, control: Node[M]) -> Node[M] {
     styled("label", "field", [element("span", [], [plain(label)]), control])
 }
 
-fn box[M](kind: Str, label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] {
+fn entry[M](kind: Str, label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] {
     labelled(label, element("input", [Attr.Set("type", kind), Attr.Set("value", value), Attr.Change(on_change)], []))
 }
 
 /// A line of text. `on_change` gets the new text after every key.
-pub fn field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] { box("text", label, value, on_change) }
+pub fn field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] { entry("text", label, value, on_change) }
 /// Hides what is typed. This does not make an app secure; see docs/web-apps.md.
 pub fn secret_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] {
-    box("password", label, value, on_change)
+    entry("password", label, value, on_change)
 }
+/// The value is text like `2026-01-31`, or empty.
+pub fn date_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] { entry("date", label, value, on_change) }
 /// The value is text: read it with `.to_int()` or `.to_float()`.
 pub fn number_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] {
     labelled(label, element("input", [
@@ -165,6 +272,27 @@ pub fn bars[M](items: List[Bar]) -> Node[M] {
             element("span", [], [plain(shorten(b.value))])
         ])
     }))
+}
+
+/// A line through the values, from left to right, for example one for each month.
+pub fn line_chart[M](items: List[Bar]) -> Node[M] {
+    let largest = items.fold(0.0, fn(m, b) { m.max(b.value) })
+    let smallest = items.fold(0.0, fn(m, b) { m.min(b.value) })
+    let height = if largest > smallest { largest - smallest } else { 1.0 }
+    let width = (items.len() - 1).max(1).to_float()
+    var points: List[Str] = []
+    for i in 0..items.len() {
+        let x = i.to_float() * 100.0 / width
+        let y = 38.0 - (items[i].value - smallest) * 36.0 / height
+        points.push("{x.fixed(2)},{y.fixed(2)}")
+    }
+    let words = ", ".join(items.map(fn(b) { "{b.label} {shorten(b.value)}" }))
+    styled("div", "line-chart", [
+        element("svg", [Attr.Set("viewBox", "0 0 100 40"), Attr.Set("preserveAspectRatio", "none"), Attr.Set("role", "img"), Attr.Set("aria-label", words)], [
+            element("polyline", [Attr.Set("points", " ".join(points))], [])
+        ]),
+        styled("div", "line-labels", items.map(fn(b) { element("span", [], [plain(b.label)]) }))
+    ])
 }
 
 fn shorten(n: Float) -> Str { if n == n.round() { n.fixed(0) } else { n.fixed(2) } }

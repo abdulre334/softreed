@@ -1,11 +1,11 @@
 //! Browser apps without a browser: the same session code that runs inside the page.
-use softreed::web::{split_parts, start, Session, Start};
+use softreed::web::{split_parts, start, Event, Session, Start};
 
 include!("../web/fingerprint.rs");
 
 fn open(text: &str, storage: &[(&str, &str)], stdin: &str) -> (Option<Session>, String) {
     let storage = storage.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    start(Start { name: "main.reed", text, modules: &[], stdin, storage, clock_ms: 5000.0 })
+    start(Start { name: "main.reed", text, modules: &[], stdin, storage, clock_ms: 5000.0, seed: 1, path: "/a" })
 }
 
 fn app(body: &str) -> String {
@@ -34,11 +34,11 @@ fn clicks_change_the_screen() {
         assert!(r.contains(r#""c":["n 0"]"#) && r.contains(r#""on":{"click":0}"#), "{r}");
         let mut s = s.unwrap();
         for want in ["n 5", "n 10"] {
-            let (running, r) = s.event(0, "", 1.0);
+            let (running, r) = s.event(Event::Handler(0, ""), 1.0);
             assert!(running && r.contains(want), "{r}");
         }
         // An event nobody offered.
-        let (running, r) = s.event(9, "", 1.0);
+        let (running, r) = s.event(Event::Handler(9, ""), 1.0);
         assert!(!running && r.contains("unknown event"), "{r}");
     });
 }
@@ -47,7 +47,7 @@ fn clicks_change_the_screen() {
 fn a_bug_in_an_app_stops_it_with_a_message() {
     big(|| {
         let (s, _) = open("import std.web\nweb.run(0, fn(n: Int) { web.button(\"x {n}\", 0) }, fn(n, m) { n / m })", &[], "");
-        let (running, r) = s.unwrap().event(0, "", 1.0);
+        let (running, r) = s.unwrap().event(Event::Handler(0, ""), 1.0);
         assert!(!running && r.contains("division by zero") && r.contains("main.reed:2:"), "{r}");
         let (s, r) = open(&app("fn view(n: Int) -> web.Node[Int] { web.text(\"{[1][n + 3]}\") }"), &[], "");
         assert!(s.is_none() && r.contains("out of range"), "{r}");
@@ -107,4 +107,43 @@ fn messages_from_the_page_are_checked() {
     for bad in [&b"5:hell"[..], b"x:a", b"3", b":", b"-1:a", b"18446744073709551615:a", b"1:\xff"] {
         assert_eq!(split_parts(bad), None, "{bad:?}");
     }
+}
+
+#[test]
+fn addresses_requests_and_timers() {
+    let app = r#"
+import std.web
+import std.random
+enum Msg { Path(Str), Got(Result[web.Answer]), Tick, Open, Leave }
+fn view(s: Str) -> web.Node[Msg] {
+    web.page("t", [web.text(s), web.button("o", Msg.Open), web.button("l", Msg.Leave), web.image("assets/a.png", "A").class("x").class("y")])
+}
+fn update(s: Str, m: Msg) -> web.Step[Str, Msg] {
+    match m {
+        Msg.Path(p) => web.step_with("{s} path {p}", [web.fetch("https://x.example/", Msg.Got), web.after(50, Msg.Tick)])
+        Msg.Got(ok(a)) => web.step("{s} got {a.status} {a.body}")
+        Msg.Got(err(e)) => web.step("{s} failed {e.message}")
+        Msg.Tick => web.step("{s} tick")
+        Msg.Open => web.step_with(s, [web.go("/b")])
+        Msg.Leave => web.step_with(s, [web.back()])
+    }
+}
+web.launch(web.step("start"), view, update, Msg.Path)
+"#;
+    big(move || {
+        let (s, r) = open(app, &[], "");
+        let mut s = s.unwrap();
+        assert!(r.contains("start path /a"), "{r}");
+        assert!(r.contains(r#""jobs":[{"do":"fetch","method":"GET","url":"https://x.example/","body":"","headers":{},"id":1},{"do":"wait","ms":50,"id":2}]"#), "{r}");
+        assert!(r.contains(r#""class":"x y""#), "{r}");
+        let mut ev = |e| s.event(e, 1.0).1;
+        assert!(ev(Event::Done(1, 200, "hi")).contains("got 200 hi"));
+        // Each answer counts once.
+        assert_eq!(ev(Event::Done(1, 200, "again")), "{}");
+        assert!(ev(Event::Done(2, 1, "")).contains("hi tick"));
+        assert!(ev(Event::Path("/c")).contains("path /c"));
+        assert!(ev(Event::Done(3, 0, "no net")).contains("failed no net"));
+        assert!(ev(Event::Handler(0, "")).contains(r#"{"do":"go","path":"/b"}"#));
+        assert!(ev(Event::Handler(1, "")).contains(r#"{"do":"back"}"#));
+    });
 }

@@ -147,7 +147,9 @@ fn a_server_answers_and_survives() {
     let mut bytes = vec![];
     c.read_to_end(&mut bytes).unwrap();
     assert!(bytes.ends_with(&[b'\n', 0, 255, 1]) && bytes.windows(9).any(|w| w == b"image/png"));
-    for t in ["/files/../secret.txt", "/files/..%2fsecret.txt", "/files/%2e%2e/secret.txt", "/files/..%5csecret.txt", "/files/none", "/files/"] {
+    for t in
+        ["/files/../secret.txt", "/files/..%2fsecret.txt", "/files/%2e%2e/secret.txt", "/files/..%5csecret.txt", "/files/none", "/files/"]
+    {
         assert!(s.get(t).starts_with("HTTP/1.1 404"), "{t}");
     }
     // Limits and nonsense.
@@ -203,7 +205,10 @@ print(http.get("{{base}}/away").is_ok())
     let want = "200 true a&b ü 1 text/plain; charset=utf-8\nmoved 1\n404\n[1,null]\n303\nfalse\nerr(Error { message: \"\\\"ftp://x/\\\" is not a web address; it must start with http:// or https://\" })\nfalse\n";
     assert_eq!(out, want, "{err}");
     // The last one leads to a host that was not allowed.
-    assert!(code == 101 && err.contains("not allowed to connect to \"example.invalid\"") && err.contains("--allow-net=example.invalid"), "{err}");
+    assert!(
+        code == 101 && err.contains("not allowed to connect to \"example.invalid\"") && err.contains("--allow-net=example.invalid"),
+        "{err}"
+    );
     let (code, _, err) = reed(&dir, &text, &[]);
     assert!(code == 101 && err.contains("--allow-net"), "{err}");
     drop(s);

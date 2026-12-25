@@ -4,7 +4,7 @@
 //! no imports: the module cannot reach the page, the network or anything else by itself.
 //! `#[no_mangle]` is the only reason this crate needs an exception from the `unsafe` rule;
 //! there is no `unsafe` block.
-use softreed::web::{self, Session, Start};
+use softreed::web::{self, Event, Session, Start};
 use softreed::{diag::Sources, fmt};
 use std::cell::{Cell, RefCell};
 
@@ -70,22 +70,31 @@ pub extern "C" fn output_len() -> usize {
     OUTPUT.with(|o| o.borrow().len())
 }
 
-/// Parts: file name, program, text for `input()`, number of modules, then name and text of
+/// Parts: file name, program, text for `input()`, path, seed, number of modules, then name and text of
 /// each module, then key and value of everything saved.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "C" fn start(clock_ms: f64) -> usize {
     SESSION.with(|s| *s.borrow_mut() = None);
-    let Some(parts) = parts().filter(|p| p.len() >= 4) else { return answer(problem("internal error: bad start")) };
-    let count = parts[3].parse::<usize>().unwrap_or(0);
-    let mut pairs: Vec<(String, String)> = parts[4..].chunks_exact(2).map(|p| (p[0].clone(), p[1].clone())).collect();
+    let Some(parts) = parts().filter(|p| p.len() >= 6) else { return answer(problem("internal error: bad start")) };
+    let count = parts[5].parse::<usize>().unwrap_or(0);
+    let mut pairs: Vec<(String, String)> = parts[6..].chunks_exact(2).map(|p| (p[0].clone(), p[1].clone())).collect();
     let storage = pairs.split_off(count.min(pairs.len()));
-    let (session, reply) = web::start(Start { name: &parts[0], text: &parts[1], modules: &pairs, stdin: &parts[2], storage, clock_ms });
+    let (session, reply) = web::start(Start {
+        name: &parts[0],
+        text: &parts[1],
+        modules: &pairs,
+        stdin: &parts[2],
+        storage,
+        clock_ms,
+        path: &parts[3],
+        seed: parts[4].parse().unwrap_or(1),
+    });
     SESSION.with(|s| *s.borrow_mut() = session);
     answer(reply)
 }
 
-/// Parts: number of the handler, value of the field.
+/// Parts: `event`, handler, value of the field; or `path`, path; or `done`, job, status, text.
 #[allow(unsafe_code)]
 #[no_mangle]
 pub extern "C" fn event(clock_ms: f64) -> usize {
@@ -93,8 +102,14 @@ pub extern "C" fn event(clock_ms: f64) -> usize {
     let reply = SESSION.with(|s| {
         let mut s = s.borrow_mut();
         match (s.as_mut(), parts.as_slice()) {
-            (Some(session), [id, value]) => {
-                let (running, reply) = session.event(id.parse().unwrap_or(usize::MAX), value, clock_ms);
+            (Some(session), [kind, first, rest @ ..]) => {
+                let event = match (kind.as_str(), rest) {
+                    ("path", _) => Event::Path(first),
+                    ("done", [status, text]) => Event::Done(first.parse().unwrap_or(0), status.parse().unwrap_or(0), text),
+                    (_, [value, ..]) => Event::Handler(first.parse().unwrap_or(usize::MAX), value),
+                    _ => return "{}".into(),
+                };
+                let (running, reply) = session.event(event, clock_ms);
                 if !running {
                     *s = None;
                 }

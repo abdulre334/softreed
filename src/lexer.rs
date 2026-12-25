@@ -186,8 +186,10 @@ impl Lexer<'_> {
                         match open.pop() {
                             Some((b, _)) if b == want => {}
                             Some((b, s)) => {
-                                return Err(Diag::error(sp, format!("this `{p}` does not match the open `{b}`"))
-                                    .hint(format!("the `{b}` was opened on line {}", self.src[..s.start as usize].matches('\n').count() + 1)))
+                                return Err(Diag::error(sp, format!("this `{p}` does not match the open `{b}`")).hint(format!(
+                                    "the `{b}` was opened on line {}",
+                                    self.src[..s.start as usize].matches('\n').count() + 1
+                                )))
                             }
                             None => return Err(Diag::error(sp, format!("this `{p}` has no matching `{want}`"))),
                         }

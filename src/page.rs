@@ -1,5 +1,6 @@
 //! Makes single .html files: an app, or the playground. Everything is inside the file, so
 //! it opens with a double click and can be put on any web host.
+use softreed::natives::Names;
 use softreed::web::json_text;
 
 const WASM: &[u8] = include_bytes!("../web/reed.wasm");
@@ -51,20 +52,81 @@ fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// `keep` separates the saved data of apps that share one address.
-pub fn app(title: &str, name: &str, text: &str, modules: &[(String, String)], keep: &str) -> String {
+pub struct App<'a> {
+    pub title: &'a str,
+    /// File name of the program, its text and that of its modules
+    pub name: &'a str,
+    pub text: &'a str,
+    pub modules: &'a [(String, String)],
+    pub css: String,
+    /// (path as the program writes it, contents)
+    pub assets: Vec<(String, Vec<u8>)>,
+    pub net: Names,
+}
+
+fn kind(path: &str) -> Option<&'static str> {
+    Some(match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        _ => return None,
+    })
+}
+
+/// Is this name safe inside the security rule of the page?
+fn host(n: &str) -> bool {
+    !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b))
+}
+
+pub fn app(a: App) -> Result<String, String> {
+    let App { title, name, text, modules, mut css, assets, net } = a;
+    let keep = title;
+    let (net, connect) = match &net {
+        Names::None => (vec![], "'none'".to_string()),
+        Names::All => (vec!["*".to_string()], "'self' https: http:".to_string()),
+        Names::Only(v) => {
+            if let Some(n) = v.iter().find(|n| !host(n)) {
+                return Err(format!("`{n}` is not a host name"));
+            }
+            let rule = |n: &String| if n == "self" { "'self'".to_string() } else { format!("https://{n} http://{n}") };
+            (v.clone(), v.iter().map(rule).collect::<Vec<_>>().join(" "))
+        }
+    };
+    let mut pictures = vec![];
+    for (path, data) in &assets {
+        let Some(k) = kind(path) else { continue };
+        let address = format!("data:{k};base64,{}", base64(data));
+        for quote in ["", "\"", "'"] {
+            css = css.replace(&format!("url({quote}{path}{quote})"), &format!("url(\"{address}\")"));
+        }
+        if k.starts_with("image") {
+            pictures.push((path.as_str(), quoted(&address)));
+        }
+    }
+    let net: Vec<String> = net.iter().map(|n| quoted(n)).collect();
     let modules: Vec<(&str, String)> = modules.iter().map(|(n, t)| (n.as_str(), quoted(t))).collect();
     let data = object(&[
         ("name", quoted(name)),
         ("text", quoted(text)),
         ("modules", object(&modules)),
         ("keep", quoted(&format!("softreed:app:{keep}:"))),
+        ("style", quoted(&css)),
+        ("assets", object(&pictures)),
+        ("net", format!("[{}]", net.join(","))),
     ]);
-    shell().replace("@@TITLE@@", &escape_html(title)).replace("@@WASM@@", &base64(WASM)).replace("@@APP@@", &base64(data.as_bytes()))
+    Ok(shell(&connect)
+        .replace("@@TITLE@@", &escape_html(title))
+        .replace("@@WASM@@", &base64(WASM))
+        .replace("@@APP@@", &base64(data.as_bytes())))
 }
 
-fn shell() -> String {
-    APP.replace("@@CSS@@", CSS).replace("@@RUNTIME@@", RUNTIME)
+fn shell(connect: &str) -> String {
+    APP.replace("@@CONNECT@@", connect).replace("@@CSS@@", CSS).replace("@@RUNTIME@@", RUNTIME)
 }
 
 pub fn playground() -> String {
@@ -73,7 +135,7 @@ pub fn playground() -> String {
         .replace("@@CSS@@", CSS)
         .replace("@@RUNTIME@@", RUNTIME)
         .replace("\"@@WASM@@\"", &format!("\"{}\"", base64(WASM)))
-        .replace("\"@@TEMPLATE@@\"", &format!("\"{}\"", base64(shell().as_bytes())))
+        .replace("\"@@TEMPLATE@@\"", &format!("\"{}\"", base64(shell("'none'").as_bytes())))
         .replace("\"@@EXAMPLES@@\"", &format!("\"{}\"", base64(object(&examples).as_bytes())))
 }
 

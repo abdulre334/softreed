@@ -348,7 +348,9 @@ impl Parser {
         let tparams = self.tparams()?;
         let of = self.trait_name()?;
         if !self.eat_kw("for") {
-            return Err(self.unexpected("`for`").hint("write `impl Trait for Type { ... }`; methods of your own type go inside its `struct` or `enum`"));
+            return Err(self
+                .unexpected("`for`")
+                .hint("write `impl Trait for Type { ... }`; methods of your own type go inside its `struct` or `enum`"));
         }
         let target = self.ty()?;
         self.expect("{")?;
@@ -438,8 +440,13 @@ impl Parser {
         self.deeper(|p| {
             let sp = p.span();
             let mut t = if p.eat("(") {
-                p.expect(")").map_err(|d| d.hint("`()` is the empty type; tuples are not supported, use a struct"))?;
-                TypeExpr::Unit(sp)
+                if p.eat(")") {
+                    TypeExpr::Unit(sp)
+                } else {
+                    let inner = p.ty()?;
+                    p.expect(")").map_err(|d| d.hint("tuples are not supported, use a struct"))?;
+                    inner
+                }
             } else if p.eat_kw("fn") {
                 p.expect("(")?;
                 let args = p.list(")", |p| p.ty())?;

@@ -363,7 +363,9 @@ mod tests {
 
     #[test]
     fn requests_are_read_strictly() {
-        let r = try_read("POST /a%20b?x=1 HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\nCookie: a=1\r\ncookie: b=2\r\n\r\nhiEXTRA").unwrap().unwrap();
+        let r = try_read("POST /a%20b?x=1 HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\nCookie: a=1\r\ncookie: b=2\r\n\r\nhiEXTRA")
+            .unwrap()
+            .unwrap();
         assert_eq!(r[..5], ["POST", "/a b", "x=1", "hi", "ip"]);
         assert_eq!(r[9..], ["cookie", "a=1; b=2"]);
         assert_eq!(try_read(""), Ok(None));

@@ -276,7 +276,10 @@ impl Checker<'_> {
         for (mi, m) in self.mods.iter().enumerate() {
             for d in &m.ast.traits {
                 let n = &d.name;
-                if ["Eq", "Ord", "Key", "Self"].contains(&n.name.as_str()) || self.names[mi].types.contains_key(&n.name) || self.names[0].types.contains_key(&n.name) {
+                if ["Eq", "Ord", "Key", "Self"].contains(&n.name.as_str())
+                    || self.names[mi].types.contains_key(&n.name)
+                    || self.names[0].types.contains_key(&n.name)
+                {
                     self.report(Diag::error(n.span, format!("the name `{}` is already in use", n.name)));
                 }
                 let id = self.traits.len() as u32;
@@ -607,7 +610,11 @@ impl Checker<'_> {
                 .iter()
                 .map(|p| {
                     let m = if p.2 { "mut " } else { "" };
-                    if p.0 == "self" { format!("{m}self") } else { format!("{m}{}: {}", p.0, self.show(&p.1.subst(&map))) }
+                    if p.0 == "self" {
+                        format!("{m}self")
+                    } else {
+                        format!("{m}{}: {}", p.0, self.show(&p.1.subst(&map)))
+                    }
                 })
                 .collect();
             let r = w.ret.subst(&map);
@@ -793,7 +800,11 @@ impl Checker<'_> {
             .iter()
             .map(|p| {
                 let m = if p.2 { "mut " } else { "" };
-                if p.0 == "self" { format!("{m}self") } else { format!("{m}{}: {}", p.0, self.show(&p.1)) }
+                if p.0 == "self" {
+                    format!("{m}self")
+                } else {
+                    format!("{m}{}: {}", p.0, self.show(&p.1))
+                }
             })
             .collect();
         let ret = if s.ret == Ty::Unit { String::new() } else { format!(" -> {}", self.show(&s.ret)) };
@@ -807,7 +818,8 @@ impl Checker<'_> {
             out.exprs.push((span, self.show(&t), t.id()));
         }
         for (id, t) in self.types.iter().enumerate() {
-            let mut m: Vec<(String, String)> = t.fields.iter().map(|f| (f.name.clone(), format!("{}: {}", f.name, self.show(&f.ty)))).collect();
+            let mut m: Vec<(String, String)> =
+                t.fields.iter().map(|f| (f.name.clone(), format!("{}: {}", f.name, self.show(&f.ty)))).collect();
             m.extend(t.methods.iter().map(|(n, f)| (n.clone(), self.fn_words(*f))));
             m.extend(t.variants.iter().flatten().map(|v| (v.0.clone(), format!("{}.{}", t.name, v.0))));
             for i in self.impls.iter().filter(|i| i.target == id as u32) {
@@ -1040,7 +1052,16 @@ impl Checker<'_> {
         let cx = self.close();
         let done = H { kind: HK::Make(ids::RESULT, 0, vec![unit(b.span)]), span: b.span };
         let body = H { kind: HK::Block(vec![h, done]), span: b.span };
-        HFn { name, core: false, nparams: 0, mut_params: vec![], captures: vec![], nlocals: cx.locals.len() as u32, names: local_names(&cx), body }
+        HFn {
+            name,
+            core: false,
+            nparams: 0,
+            mut_params: vec![],
+            captures: vec![],
+            nlocals: cx.locals.len() as u32,
+            names: local_names(&cx),
+            body,
+        }
     }
 
     fn pop_scope(&mut self) {
@@ -1277,7 +1298,9 @@ impl Checker<'_> {
                 let before = self.cx().locals.len();
                 let out = all.iter().map(|p| self.pattern(p, ty)).collect();
                 if self.cx().locals.len() > before {
-                    self.report(Diag::error(p.span, "a pattern with `|` cannot give names to values").hint("use `_`, or write separate cases"));
+                    self.report(
+                        Diag::error(p.span, "a pattern with `|` cannot give names to values").hint("use `_`, or write separate cases"),
+                    );
                 }
                 HPat::Or(out)
             }
@@ -1587,7 +1610,8 @@ impl Checker<'_> {
             let ty = self.cx().locals[id as usize].ty.clone();
             if self.index.is_some() {
                 let place = |l: &Local| l.span.filter(|_| l.name == n);
-                let def = self.ctx.iter().rev().find_map(|c| c.scopes.iter().rev().flatten().rev().find_map(|i| place(&c.locals[*i as usize])));
+                let def =
+                    self.ctx.iter().rev().find_map(|c| c.scopes.iter().rev().flatten().rev().find_map(|i| place(&c.locals[*i as usize])));
                 let words = format!("{n}: {}", self.show(&ty));
                 self.use_of(span, def.unwrap_or(span), words);
             }
@@ -1973,7 +1997,8 @@ impl Checker<'_> {
                             [fid] => return self.call_fn(*fid, Some((recv.0, head)), args, f.span, span),
                             _ => {
                                 return self.fail(
-                                    Diag::error(f.span, format!("several traits of this type have a function `{}`", f.name)).hint("rename one of them"),
+                                    Diag::error(f.span, format!("several traits of this type have a function `{}`", f.name))
+                                        .hint("rename one of them"),
                                 )
                             }
                         }

@@ -6,7 +6,8 @@ use crate::driver::{compile, render_trap, Root, Unit};
 use crate::hir::TypeInfo;
 use crate::natives::{Host, Perms};
 use crate::value::{Obj, Value};
-use crate::vm::{Trap, Vm};
+use crate::vm::{Ready, Trap, Vm};
+use std::collections::BTreeMap;
 
 const MAX_NODES: usize = 50_000;
 const MAX_DEPTH: usize = 100;
@@ -15,8 +16,27 @@ pub struct Session {
     src: Sources,
     code: Code,
     host: Host,
-    app: Option<[Value; 3]>,
+    app: Option<[Value; 4]>,
     handlers: Vec<Handler>,
+    ready: Option<Ready>,
+    /// Jobs the page is busy with, by number.
+    waiting: BTreeMap<u64, Waiting>,
+    last_job: u64,
+}
+
+enum Waiting {
+    /// A timer: sends this message.
+    Message(Value),
+    /// A request: makes the message from the status and the text; status 0 means no answer.
+    Answer(Value),
+}
+
+/// What the page reports.
+pub enum Event<'a> {
+    Handler(usize, &'a str),
+    Path(&'a str),
+    /// A job is done: number, status, text.
+    Done(u64, i64, &'a str),
 }
 
 enum Handler {
@@ -86,6 +106,10 @@ pub struct Start<'a> {
     pub stdin: &'a str,
     pub storage: Vec<(String, String)>,
     pub clock_ms: f64,
+    /// Start of the random numbers
+    pub seed: u64,
+    /// The part of the address behind `#`
+    pub path: &'a str,
 }
 
 /// Compiles and runs a program. The session is kept only if it opened an app.
@@ -116,18 +140,24 @@ pub fn start(s: Start) -> (Option<Session>, String) {
     host.storage = s.storage.into_iter().collect();
     host.clock_ms = s.clock_ms;
     host.begin_ms = s.clock_ms;
-    let mut session = Session { src, code, host, app: None, handlers: vec![] };
+    host.random = s.seed;
+    let mut session = Session { src, code, host, app: None, handlers: vec![], ready: None, waiting: BTreeMap::new(), last_job: 0 };
     let mut vm = Vm::new(&session.code, &mut session.host);
     let result = vm.init().and_then(|()| vm.call(entry));
+    session.ready = Some(vm.ready());
     session.app = session.host.app.take();
+    let mut jobs = String::new();
     let result = match result {
         Ok(v) if v.tag() == 1 => Err(format!("error: {}\n", error_text(&v, &session.code.types))),
-        Ok(_) if session.app.is_some() => session.render(),
+        Ok(_) if session.app.is_some() => session.begin(s.path, &mut jobs),
         Ok(_) => Ok(None),
         Err(Trap::Exit(c)) => Err(format!("the program ended with exit code {c}\n")),
         Err(Trap::Panic(m, t)) => Err(render_trap(&session.src, &m, &t)),
     };
     let running = matches!(result, Ok(Some(_)));
+    if !jobs.is_empty() {
+        reply.raw("jobs", &format!("[{jobs}]"));
+    }
     session.finish(&mut reply, result);
     (running.then_some(session), reply.done())
 }
@@ -144,38 +174,135 @@ fn error_text(v: &Value, types: &[TypeInfo]) -> String {
 
 impl Session {
     /// Something happened on the page. `None`: the app stopped and the session must be dropped.
-    pub fn event(&mut self, handler: usize, value: &str, clock_ms: f64) -> (bool, String) {
+    pub fn event(&mut self, event: Event, clock_ms: f64) -> (bool, String) {
         self.host.clock_ms = clock_ms;
         let mut reply = Reply::new();
-        let result = self.handle(handler, value);
+        let mut jobs = String::new();
+        let result = self.handle(event, &mut jobs);
         let running = result.is_ok();
+        if !jobs.is_empty() {
+            reply.raw("jobs", &format!("[{jobs}]"));
+        }
         self.finish(&mut reply, result);
         (running, reply.done())
     }
 
-    fn handle(&mut self, handler: usize, value: &str) -> Result<Option<String>, String> {
-        let (f, arg) = match self.handlers.get(handler) {
-            // The page can only name handlers it was given.
-            None => return Err("internal error: unknown event".into()),
-            Some(Handler::Message(m)) => (None, m.clone()),
-            Some(Handler::Text(f)) => (Some(f.clone()), Value::str(value)),
-            Some(Handler::Bool(f)) => (Some(f.clone()), Value::Bool(value == "true")),
-        };
-        let Some([state, _, update]) = self.app.clone() else { return Err("internal error: no app".into()) };
-        let message = match f {
-            Some(f) => self.call(&f, vec![arg])?,
-            None => arg,
-        };
-        let state = self.call(&update, vec![state, message])?;
-        if let Some(app) = &mut self.app {
-            app[0] = state;
+    /// Takes the first step; an app with addresses also hears where it was opened.
+    fn begin(&mut self, path: &str, jobs: &mut String) -> Result<Option<String>, String> {
+        let Some([first, ..]) = self.app.clone() else { return Ok(None) };
+        self.step(first, jobs)?;
+        if let Some(m) = self.path_message(path)? {
+            return self.update(m, jobs);
         }
         self.render()
     }
 
+    fn path_message(&mut self, path: &str) -> Result<Option<Value>, String> {
+        match self.app.clone() {
+            Some([_, _, _, Value::Obj(on_path)]) => self.call(&on_path.fields[0], vec![Value::str(path)]).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    fn handle(&mut self, event: Event, jobs: &mut String) -> Result<Option<String>, String> {
+        let message = match event {
+            Event::Handler(i, value) => match self.handlers.get(i) {
+                // The page can only name handlers it was given.
+                None => return Err("internal error: unknown event".into()),
+                Some(Handler::Message(m)) => m.clone(),
+                Some(Handler::Text(f)) => {
+                    let f = f.clone();
+                    self.call(&f, vec![Value::str(value)])?
+                }
+                Some(Handler::Bool(f)) => {
+                    let f = f.clone();
+                    self.call(&f, vec![Value::Bool(value == "true")])?
+                }
+            },
+            Event::Path(p) => match self.path_message(p)? {
+                Some(m) => m,
+                None => return Ok(None),
+            },
+            Event::Done(id, status, text) => match self.waiting.remove(&id) {
+                None => return Ok(None),
+                Some(Waiting::Message(m)) => m,
+                Some(Waiting::Answer(f)) => self.call(&f, vec![Value::Int(status), Value::str(text)])?,
+            },
+        };
+        self.update(message, jobs)
+    }
+
+    fn update(&mut self, message: Value, jobs: &mut String) -> Result<Option<String>, String> {
+        let Some([state, _, update, _]) = self.app.clone() else { return Err("internal error: no app".into()) };
+        let step = self.call(&update, vec![state, message])?;
+        self.step(step, jobs)?;
+        self.render()
+    }
+
+    /// Keeps the new state and writes the jobs of a `web.Step` for the page.
+    fn step(&mut self, step: Value, out: &mut String) -> Result<(), String> {
+        let wrong = || "internal error: this is not a step".to_string();
+        let Value::Obj(o) = &step else { return Err(wrong()) };
+        let [state, Value::List(jobs)] = o.fields.as_slice() else { return Err(wrong()) };
+        if let Some(app) = &mut self.app {
+            app[0] = state.clone();
+        }
+        for j in jobs.iter() {
+            let mut r = Reply::new();
+            let (tag, fields) = match j {
+                Value::Obj(j) => (j.tag, j.fields.as_slice()),
+                j => (j.tag(), [].as_slice()),
+            };
+            let waiting = match (tag, fields) {
+                (0, [Value::Str(method), Value::Str(url), Value::List(headers), Value::Str(body), f]) => {
+                    r.text("do", "fetch");
+                    r.text("method", method);
+                    r.text("url", url);
+                    r.text("body", body);
+                    let mut h = Reply::new();
+                    for pair in headers.chunks(2) {
+                        if let [Value::Str(k), Value::Str(v)] = pair {
+                            h.text(k, v);
+                        }
+                    }
+                    r.raw("headers", &h.done());
+                    Some(Waiting::Answer(f.clone()))
+                }
+                (1, [Value::Int(ms), m]) => {
+                    r.text("do", "wait");
+                    r.raw("ms", &ms.clamp(&0, &2_000_000_000).to_string());
+                    Some(Waiting::Message(m.clone()))
+                }
+                (2, [Value::Str(path)]) => {
+                    r.text("do", "go");
+                    r.text("path", path);
+                    None
+                }
+                (3, []) => {
+                    r.text("do", "back");
+                    None
+                }
+                _ => return Err(wrong()),
+            };
+            if let Some(w) = waiting {
+                self.last_job += 1;
+                r.raw("id", &self.last_job.to_string());
+                self.waiting.insert(self.last_job, w);
+            }
+            if !out.is_empty() {
+                out.push(',');
+            }
+            *out += &r.done();
+        }
+        Ok(())
+    }
+
     fn call(&mut self, f: &Value, args: Vec<Value>) -> Result<Value, String> {
-        let mut vm = Vm::new(&self.code, &mut self.host);
-        match vm.init().and_then(|()| vm.call_value(f, args)) {
+        let Some(ready) = self.ready.take() else { return Err("internal error: the program is not running".into()) };
+        let mut vm = Vm::with(&self.code, &mut self.host, ready);
+        let result = vm.call_value(f, args);
+        self.ready = Some(vm.ready());
+        match result {
             Ok(v) => Ok(v),
             Err(Trap::Exit(c)) => Err(format!("the program ended with exit code {c}\n")),
             Err(Trap::Panic(m, t)) => Err(render_trap(&self.src, &m, &t)),
@@ -183,7 +310,7 @@ impl Session {
     }
 
     fn render(&mut self) -> Result<Option<String>, String> {
-        let Some([state, view, _]) = self.app.clone() else { return Ok(None) };
+        let Some([state, view, ..]) = self.app.clone() else { return Ok(None) };
         let tree = self.call(&view, vec![state])?;
         self.handlers.clear();
         let mut out = String::new();
@@ -232,11 +359,15 @@ fn node(v: &Value, handlers: &mut Vec<Handler>, out: &mut String, left: &mut usi
     }
     *out += "{\"t\":";
     json_text(tag, out);
-    let (mut set, mut on) = (Reply::new(), Reply::new());
+    let (mut set, mut on, mut class) = (Reply::new(), Reply::new(), String::new());
     for a in attrs.iter() {
         let Value::Obj(a) = a else { return Err(wrong()) };
         let Obj { tag, fields, .. } = &**a;
         let (event, handler) = match (tag, fields.as_slice()) {
+            (0, [Value::Str(k), Value::Str(v)]) if k.as_str() == "class" => {
+                class = if class.is_empty() { v.to_string() } else { format!("{class} {v}") };
+                continue;
+            }
             (0, [Value::Str(k), Value::Str(v)]) => {
                 set.text(k, v);
                 continue;
@@ -249,6 +380,9 @@ fn node(v: &Value, handlers: &mut Vec<Handler>, out: &mut String, left: &mut usi
         };
         on.raw(event, &handlers.len().to_string());
         handlers.push(handler);
+    }
+    if !class.is_empty() {
+        set.text("class", &class);
     }
     *out += &format!(",\"a\":{},\"on\":{},\"c\":[", set.done(), on.done());
     for (i, c) in children.iter().enumerate() {

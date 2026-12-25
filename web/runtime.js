@@ -35,9 +35,13 @@ function reedWorker() {
     let reply;
     if (m.kind === "start") {
       const modules = Object.entries(m.modules || {}).flat(), saved = Object.entries(m.storage || {}).flat();
-      reply = call("start", [m.name, m.text, m.stdin || "", String(modules.length / 2), ...modules, ...saved], clock);
+      reply = call("start", [m.name, m.text, m.stdin || "", m.path || "/", m.seed || "1", String(modules.length / 2), ...modules, ...saved], clock);
     } else if (m.kind === "event") {
-      reply = call("event", [String(m.handler), m.value], clock);
+      reply = call("event", ["event", String(m.handler), m.value], clock);
+    } else if (m.kind === "path") {
+      reply = call("event", ["path", m.path], clock);
+    } else if (m.kind === "done") {
+      reply = call("event", ["done", String(m.id), String(m.status), m.text], clock);
     } else {
       reply = call("format", [m.text]);
     }
@@ -49,13 +53,15 @@ function reedWorker() {
 
 // ---- drawing ----
 // Only these can appear, whatever a program says. Nothing is ever parsed as HTML.
-const REED_TAGS = new Set("a button div form h1 h2 input label main nav option p progress section select span strong table tbody td textarea th thead tr".split(" "));
-const REED_ATTRS = new Set("aria-current checked class href inputmode max role title type value".split(" "));
+const REED_TAGS = new Set("a button div footer form h1 h2 header img input label li main nav option p polyline progress section select span strong svg table tbody td textarea th thead tr ul".split(" "));
+const REED_ATTRS = new Set("alt aria-current aria-label checked class href inputmode max page-title points preserveAspectRatio role src type value viewBox".split(" "));
+
+const REED_SVG = new Set(["svg", "polyline"]);
 
 function reedCreate(node, send) {
   if (typeof node === "string") return document.createTextNode(node);
   if (!REED_TAGS.has(node.t)) return document.createTextNode("");
-  const el = document.createElement(node.t);
+  const el = REED_SVG.has(node.t) ? document.createElementNS("http://www.w3.org/2000/svg", node.t) : document.createElement(node.t);
   el.reed = { a: {}, on: {}, c: [] };
   reedUpdate(el, node, send, true);
   return el;
@@ -85,8 +91,16 @@ function reedUpdate(el, node, send, fresh) {
         el.setAttribute("href", v);
         el.setAttribute("target", "_blank");
         el.setAttribute("rel", "noopener noreferrer");
+      } else if (/^#\//.test(v || "")) {
+        // Another address of this app.
+        el.setAttribute("href", v);
+        el.removeAttribute("target");
       } else el.removeAttribute("href");
-    } else if (k === "title" && el.tagName === "MAIN") send.title(v || "");
+    } else if (k === "src") {
+      // Only pictures that were built into the page.
+      const data = send.asset(v || "");
+      if (data) el.setAttribute("src", data); else { el.removeAttribute("src"); console.warn("there is no picture " + v + " in the folder assets"); }
+    } else if (k === "page-title") send.title(v || "");
     else if (old.a[k] !== v) { if (v === undefined) el.removeAttribute(k); else el.setAttribute(k, v); }
   }
   el.reed = node;
@@ -98,6 +112,7 @@ function reedUpdate(el, node, send, fresh) {
 
 // ---- one running program ----
 // opts: wasm (bytes), name, text, modules, stdin, place (element), keep (storage prefix),
+//       assets {path: data address}, net (allowed hosts), routes (use the address of the page),
 //       onOutput(text), onProblem(text, fromWarning), onDone(isApp), onTitle(text), onSlow(isSlow)
 class Reed {
   constructor(opts) {
@@ -116,8 +131,12 @@ class Reed {
     const send = (el, event, value) => this.post({ kind: "event", el, event, value });
     send.behind = () => this.answered < this.sent;
     send.title = (t) => this.o.onTitle && this.o.onTitle(t);
+    send.asset = (p) => Object.hasOwn(this.o.assets || {}, p) ? this.o.assets[p] : "";
     this.send = send;
-    this.post({ kind: "start", wasm: opts.wasm, name: opts.name, text: opts.text, modules: opts.modules, stdin: opts.stdin, storage: this.saved() });
+    this.timers = new Set();
+    this.leave = new AbortController();
+    if (opts.routes) addEventListener("hashchange", () => { this.moved = true; this.post({ kind: "path", path: reedPath() }); }, { signal: this.leave.signal });
+    this.post({ kind: "start", wasm: opts.wasm, name: opts.name, text: opts.text, modules: opts.modules, stdin: opts.stdin, path: opts.routes ? reedPath() : "/", seed: reedSeed(), storage: this.saved() });
   }
   // One message at a time. A waiting message remembers its element and event, not the number
   // of the handler, because the numbers change with every new screen.
@@ -156,13 +175,28 @@ class Reed {
       else if (this.root.nodeType === 1 && typeof r.tree === "object" && this.root.reed.t === r.tree.t) reedUpdate(this.root, r.tree, this.send, false);
       else { const now = reedCreate(r.tree, this.send); this.root.replaceWith(now); this.root = now; }
     }
+    if (r.tree && this.moved) { this.moved = false; scrollTo(0, 0); }
+    for (const j of r.jobs || []) this.work(j);
     if (r.problem) { this.stop(); this.o.onProblem(r.problem, false); if (this.o.onDone) this.o.onDone(false); return; }
     if (r.kind === "start" && this.o.onDone) this.o.onDone(!!r.tree);
     if (r.kind === "start" && !r.tree) return this.stop();
     this.next();
   }
+  // What a step asks for: requests, timers, addresses.
+  work(j) {
+    const done = (status, text) => this.post({ kind: "done", id: j.id, status, text });
+    if (j.do === "wait") {
+      const t = setTimeout(() => { this.timers.delete(t); done(1, ""); }, j.ms);
+      this.timers.add(t);
+    } else if (j.do === "go") {
+      if (this.o.routes) location.hash = j.path;
+    } else if (j.do === "back") history.back();
+    else if (j.do === "fetch") reedFetch(j, this.o.net || [], this.leave.signal).then((a) => done(a.status, a.text));
+  }
   stop() {
     clearTimeout(this.timer);
+    this.leave.abort();
+    this.timers.forEach(clearTimeout);
     if (this.worker) this.worker.terminate();
     this.worker = null;
     this.queue = [];
@@ -189,3 +223,39 @@ function reedBytes(base64) {
   return out;
 }
 const reedText = (base64) => new TextDecoder().decode(reedBytes(base64));
+
+// The address behind `#`. A static file has no server that could answer real paths.
+function reedPath() {
+  const p = location.hash.slice(1);
+  try { return decodeURIComponent(p) || "/"; } catch (_) { return "/"; }
+}
+function reedSeed() {
+  return String(crypto.getRandomValues(new BigUint64Array(1))[0] | 1n);
+}
+
+async function reedFetch(j, net, signal) {
+  const no = (text) => ({ status: 0, text });
+  let url;
+  try { url = new URL(j.url, location.href); } catch (_) { return no(`"${j.url}" is not a web address`); }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return no("a page opened as a file has no server of its own; use a full address");
+  const own = url.origin === location.origin;
+  // The browser enforces the same list; this check gives the better message.
+  if (!net.some((n) => n === "*" || n === "self" && own || n === url.hostname || n === url.host)) {
+    return no(`this app is not allowed to connect to "${url.hostname}"; build it with --allow-net=${own ? "self" : url.hostname}`);
+  }
+  try {
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
+    const body = j.method === "GET" || j.method === "HEAD" ? undefined : j.body;
+    const a = await fetch(url, { method: j.method, headers: j.headers, body, signal: limit });
+    return { status: a.status, text: await a.text() };
+  } catch (e) {
+    return no(e.name === "TimeoutError" ? `${url.hostname} did not answer in time` : `cannot reach ${url.hostname}, or it does not allow this page to ask`);
+  }
+}
+
+function reedStyle(css) {
+  if (!css) return;
+  const s = document.createElement("style");
+  s.textContent = css;
+  document.head.append(s);
+}

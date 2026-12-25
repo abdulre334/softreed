@@ -261,7 +261,11 @@ mod imp {
         let go = || -> rusqlite::Result<Vec<Value>> {
             let mut s = c.prepare_cached(&sql)?;
             if !want {
-                let n = if s.column_count() == 0 { s.execute(rusqlite::params_from_iter(params))? } else { return Err(rusqlite::Error::ExecuteReturnedResults) };
+                let n = if s.column_count() == 0 {
+                    s.execute(rusqlite::params_from_iter(params))?
+                } else {
+                    return Err(rusqlite::Error::ExecuteReturnedResults);
+                };
                 let id = c.last_insert_rowid();
                 return Ok(vec![Value::list(vec![cell(1, Value::Int(n as i64)), cell(1, Value::Int(id))])]);
             }
@@ -307,7 +311,10 @@ mod imp {
     pub fn process(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         let (program, args, input) = (get!(a, 0, Str).to_string(), texts(&a[1])?, get!(a, 2, Str).to_string());
         if !h.perms.run.has(&[&program]) {
-            return Err(format!("this program is not allowed to start \"{program}\"\n  to allow it, run with --allow-run or --allow-run={program}").into());
+            return Err(format!(
+                "this program is not allowed to start \"{program}\"\n  to allow it, run with --allow-run or --allow-run={program}"
+            )
+            .into());
         }
         h.flush().map_err(|_| Stop::Exit(1))?;
         use std::process::{Command, Stdio};

@@ -190,7 +190,9 @@ pub fn generate(p: Program) -> Code {
                 gen(f, false, &mut code);
             }
             // Never called: the dispatch table leads to an impl.
-            HFnKind::Abstract => code.funcs.push(Func { code: vec![Op::Unit, Op::Ret], spans: vec![Span::default(); 2], ..Func::default() }),
+            HFnKind::Abstract => {
+                code.funcs.push(Func { code: vec![Op::Unit, Op::Ret], spans: vec![Span::default(); 2], ..Func::default() })
+            }
             HFnKind::Native(name) => {
                 // A small wrapper, used when a native function is passed as a value.
                 let argc = natives::arity(ids[i].unwrap_or(0));

@@ -543,7 +543,10 @@ impl Shape for Int { fn area(self) -> Float { self.to_float() } }
 impl[T: Shape] Shape for List[T] { fn area(self) -> Float { self.fold(0.0, fn(t, s) { t + s.area() }) } }
 fn show_all[T: Shape](xs: List[T]) { for x in xs { print(x.show()) } }
 ";
-    prints(&format!("{shapes}show_all([Circle {{ r: 1.0 }}])\nshow_all([[1, 2], []])\nprint(5.name())"), "circle 3.0\nshape 3.0\nshape 0.0\nshape");
+    prints(
+        &format!("{shapes}show_all([Circle {{ r: 1.0 }}])\nshow_all([[1, 2], []])\nprint(5.name())"),
+        "circle 3.0\nshape 3.0\nshape 0.0\nshape",
+    );
     // `mut self`, more than one trait, and an extra type parameter on the function.
     prints(
         "trait Grow { fn grow(mut self, by: Int) }
@@ -606,6 +609,15 @@ fn several_mistakes_are_reported_at_once() {
     let e = go("let a = = 1\nfn f() {\n    let b 2\n    let c = \n}\nlet d: = 3\nprint(1)").err().unwrap();
     assert_eq!(e.matches("error:").count(), 4, "{e}");
     rejects("let a = (1\nlet b = ]", "opened on line 1");
+}
+
+#[test]
+fn grouped_types() {
+    prints(
+        "fn f(g: (fn(Int) -> Int)?) -> Int { match g { some(h) => h(2), none => 0 } }\nprint([f(none), f(some(fn(x) { x * 3 }))])",
+        "[0, 6]",
+    );
+    rejects("fn f(x: (Int, Int)) { }", "tuples are not supported");
 }
 
 #[test]

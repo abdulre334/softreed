@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- The page may run its own code and nothing else: no network, no other files. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<!-- The page may run its own code and nothing else: no other files, and only the servers named here. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src @@CONNECT@@; base-uri 'none'; form-action 'none'">
 <meta name="generator" content="SoftReed">
 <title>@@TITLE@@</title>
 <style>
@@ -29,8 +29,9 @@ const REED_WASM = "@@WASM@@";
 const REED_APP = "@@APP@@";
 {
   const app = JSON.parse(reedText(REED_APP)), $ = (id) => document.getElementById(id);
+  reedStyle(app.style);
   new Reed({
-    ...app, wasm: reedBytes(REED_WASM), place: $("app"),
+    ...app, routes: true, wasm: reedBytes(REED_WASM), place: $("app"),
     onOutput: (t) => { console.log(t.trimEnd()); if (!$("app").firstChild) $("console").textContent += t; },
     onProblem: (t, mild) => { if (mild) console.warn(t); else $("problem").textContent = t; },
     onDone: (isApp) => { if (isApp) $("console").textContent = ""; },

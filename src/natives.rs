@@ -96,10 +96,10 @@ pub struct Host {
     pub begin_ms: f64,
     /// Lines for `input()` when there is no terminal.
     pub lines: Option<VecDeque<String>>,
-    /// Set by the page: `web.run` is allowed.
+    /// Set by the page: `web.run` and `web.launch` are allowed.
     pub browser: bool,
-    /// What `web.run` was given: start value, view, update.
-    pub app: Option<[Value; 3]>,
+    /// What `web.launch` was given: first step, view, update, what to do with a new address.
+    pub app: Option<[Value; 4]>,
     pub storage: BTreeMap<String, String>,
     /// Keys changed since the page last looked.
     pub saved: BTreeSet<String>,
@@ -766,18 +766,18 @@ pub static TABLE: &[Native] = &[
     ),
     // ---- std.web ----
     (
-        "std.web.run",
+        "std.web.open",
         |h, _, a| {
             if !h.browser {
                 return Err("this is a browser app\n  make its page with `reed build FILE`, then open the .html file".into());
             }
             if h.app.is_some() {
-                return Err("`web.run` was already called; a page shows one app".into());
+                return Err("an app is already running; a page shows one app".into());
             }
-            h.app = Some([take(&mut a[0]), take(&mut a[1]), take(&mut a[2])]);
+            h.app = Some([take(&mut a[0]), take(&mut a[1]), take(&mut a[2]), take(&mut a[3])]);
             Ok(Value::Unit)
         },
-        3,
+        4,
     ),
     (
         "std.web.save",

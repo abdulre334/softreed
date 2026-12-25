@@ -44,4 +44,14 @@
 .reed-app progress::-webkit-progress-bar { background: var(--line); }
 .reed-app progress::-webkit-progress-value { background: var(--main); }
 .reed-app progress::-moz-progress-bar { background: var(--main); }
+.reed-app .screen { min-height: 100vh; display: flex; flex-direction: column; }
+.reed-app .screen > main { flex: 1; width: 100%; }
+.reed-app :is(header, footer) { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; padding: 14px clamp(16px, 4vw, 40px); }
+.reed-app ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.reed-app img { max-width: 100%; height: auto; }
+.reed-app .field.bad :is(input, select, textarea) { border-color: var(--bad); }
+.reed-app .error { color: var(--bad); font-weight: 500; font-size: .875rem; }
+.reed-app .line-chart svg { display: block; width: 100%; height: 180px; overflow: visible; }
+.reed-app .line-chart polyline { fill: none; stroke: var(--main); stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.reed-app .line-labels { display: flex; justify-content: space-between; gap: 8px; color: var(--soft); font-size: .8rem; margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) { .reed-app button:active { transform: none; } }
