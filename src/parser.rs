@@ -117,6 +117,20 @@ impl Parser {
             Tok::Ident(w) if ["elif", "elsif", "elseif", "def", "func", "function", "class", "switch"].contains(&w.as_str()) => Some(w),
             _ => None,
         });
+        // Habits from other languages that end here.
+        let two = |a: &str, b: &str| matches!(before, Some(Tok::P(p)) if *p == a) && self.is(b);
+        if two("+", "+") || two("-", "-") {
+            return d.hint("write `x += 1` or `x -= 1`");
+        }
+        if self.is("=>") {
+            return d.hint("a function value is written `fn(x) { ... }`");
+        }
+        if matches!(before, Some(Tok::P("?"))) && !matches!(self.peek(), Tok::P(_) | Tok::Newline | Tok::Eof) {
+            return d.hint("to choose between two values write `if condition { a } else { b }`");
+        }
+        if matches!(before, Some(Tok::Ident(w)) if w == "print") {
+            return d.hint("write `print(...)`");
+        }
         match word {
             Some(w) => match w.as_str() {
                 "elif" | "elsif" | "elseif" => d.hint("write `else if`"),
@@ -161,7 +175,19 @@ impl Parser {
     fn type_ident(&mut self, what: &str) -> R<Ident> {
         match self.peek().clone() {
             Tok::Type(name) => Ok(Ident { name, span: self.next().span }),
-            Tok::Ident(n) => Err(Diag::error(self.span(), format!("{what} must start with a capital letter, found `{n}`"))),
+            Tok::Ident(n) => {
+                let d = Diag::error(self.span(), format!("{what} must start with a capital letter, found `{n}`"));
+                let right = match n.as_str() {
+                    "int" | "integer" | "number" | "long" => "Int",
+                    "float" | "double" => "Float",
+                    "string" | "str" | "text" => "Str",
+                    "bool" | "boolean" => "Bool",
+                    "list" | "array" => "List[Int]",
+                    "map" | "dict" | "object" => "Map[Str, Int]",
+                    _ => return Err(d),
+                };
+                Err(d.hint(format!("write `{right}`")))
+            }
             _ => Err(self.unexpected(what)),
         }
     }

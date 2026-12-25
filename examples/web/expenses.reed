@@ -31,14 +31,6 @@ enum Msg {
 
 // ---- saving ----
 
-fn to_json(e: Expense) -> json.Json {
-    json.Json.Object([
-        "title": json.Json.Text(e.title),
-        "group": json.Json.Text(e.group),
-        "amount": json.Json.Int(e.amount)
-    ])
-}
-
 fn from_json(j: json.Json) -> Expense? {
     some(Expense { title: j.get("title")?.text()?, group: j.get("group")?.text()?, amount: j.get("amount")?.int()? })
 }
@@ -54,7 +46,7 @@ fn load() -> List[Expense] {
     out
 }
 
-fn save(items: List[Expense]) { web.save("expenses", json.Json.Array(items.map(to_json)).encode()) }
+fn save(items: List[Expense]) { web.save("expenses", json.of(items).encode()) }
 
 // ---- sums ----
 

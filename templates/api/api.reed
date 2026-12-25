@@ -7,19 +7,19 @@ pub fn prepare(db: sqlite.Db) -> Result[()] {
 }
 
 fn item(row: sqlite.Row) -> json.Json {
-    json.Json.Object(["id": json.Json.Int(row.int("id") ?? 0), "name": json.Json.Text(row.text("name") ?? "")])
+    json.of(["id": json.of(row.int("id")), "name": json.of(row.text("name"))])
 }
 
 fn list(db: sqlite.Db) -> Result[server.Response] {
-    ok(server.reply(json.Json.Array(db.query("SELECT id, name FROM items ORDER BY id", [])?.map(item))))
+    ok(server.reply(json.of(db.query("SELECT id, name FROM items ORDER BY id", [])?.map(item))))
 }
 
 fn add(db: sqlite.Db, r: server.Request) -> Result[server.Response] {
     let body = match r.json() { ok(j) => j, err(e) => return ok(server.problem(400, e.message)) }
-    let name = ((body.get("name") ?? json.Json.Null).text() ?? "").trim()
+    let name = (body.at("name").text() ?? "").trim()
     if name == "" or name.len() > 100 { return ok(server.problem(422, "name must have 1 to 100 characters")) }
     let made = db.execute("INSERT INTO items (name) VALUES (?)", [sqlite.text(name)])?
-    ok(server.reply(json.Json.Object(["id": json.Json.Int(made.id), "name": json.Json.Text(name)])).with_status(201))
+    ok(server.reply(json.of(["id": json.of(made.id), "name": json.of(name)])).with_status(201))
 }
 
 fn answer(r: Result[server.Response]) -> server.Response {

@@ -53,7 +53,7 @@ struct Login {
 
 fn read_login(r: server.Request) -> Result[Login, Refused] {
     let body = r.json().map_err(fn(e) { Refused { status: 400, message: e.message } })?
-    let text = fn(name: Str) { (body.get(name) ?? json.Json.Null).text() ?? "" }
+    let text = fn(name: Str) { body.at(name).text() ?? "" }
     ok(Login { name: text("name").trim().lower(), password: text("password") })
 }
 
@@ -132,30 +132,30 @@ fn user_of(db: sqlite.Db, r: server.Request) -> Result[User, Refused] {
     }
 }
 
-fn me(u: User) -> server.Response { server.reply(json.Json.Object(["name": json.Json.Text(u.name)])) }
+fn me(u: User) -> server.Response { server.reply(json.of(["name": u.name])) }
 
 fn note_json(row: sqlite.Row) -> json.Json {
-    json.Json.Object([
-        "id": json.Json.Int(row.int("id") ?? 0),
-        "text": json.Json.Text(row.text("text") ?? ""),
-        "made": json.Json.Text(time.from_ms(row.int("made") ?? 0).text())
+    json.of([
+        "id": json.of(row.int("id")),
+        "text": json.of(row.text("text")),
+        "made": json.of(time.from_ms(row.int("made") ?? 0).text())
     ])
 }
 
 fn list_notes(db: sqlite.Db, r: server.Request) -> Result[server.Response, Refused] {
     let u = user_of(db, r)?
     let rows = db.query("SELECT id, text, made FROM notes WHERE user = ? ORDER BY id DESC LIMIT 200", [sqlite.int(u.id)]).map_err(trouble)?
-    ok(server.reply(json.Json.Array(rows.map(note_json))))
+    ok(server.reply(json.of(rows.map(note_json))))
 }
 
 fn add_note(db: sqlite.Db, r: server.Request) -> Result[server.Response, Refused] {
     let u = user_of(db, r)?
     let body = r.json().map_err(fn(e) { Refused { status: 400, message: e.message } })?
-    let text = ((body.get("text") ?? json.Json.Null).text() ?? "").trim()
+    let text = (body.at("text").text() ?? "").trim()
     if text == "" or text.len() > 2000 { return refuse(422, "a note has 1 to 2000 characters") }
     let made = db.execute("INSERT INTO notes (user, text, made) VALUES (?, ?, ?)", [sqlite.int(u.id), sqlite.text(text), sqlite.int(time.now_ms())]).map_err(trouble)?
     let row = db.first("SELECT id, text, made FROM notes WHERE id = ?", [sqlite.int(made.id)]).map_err(trouble)?
-    ok(server.reply(row.map(note_json) ?? json.Json.Null).with_status(201))
+    ok(server.reply(json.of(row.map(note_json))).with_status(201))
 }
 
 fn delete_note(db: sqlite.Db, r: server.Request) -> Result[server.Response, Refused] {

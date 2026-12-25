@@ -123,6 +123,34 @@ fn bad(span: Span) -> Typed {
     (unit(span), Ty::Error)
 }
 
+/// What a method is called here, for people who know its name from another language.
+fn other_language(name: &str, t: &TypeDef) -> Option<String> {
+    let has = |m: &str| t.methods.contains_key(m);
+    let known = [
+        (&["length", "size", "count", "Length"][..], "len", "use `.len()`"),
+        (&["append", "add", "push_back"], "push", "use `.push(value)`"),
+        (&["toUpperCase", "to_upper", "to_uppercase", "ToUpper"], "upper", "use `.upper()`"),
+        (&["toLowerCase", "to_lower", "to_lowercase", "ToLower"], "lower", "use `.lower()`"),
+        (&["strip"], "trim", "use `.trim()`"),
+        (&["substring", "substr", "slice_from"], "slice", "use `.slice(from, to)`"),
+        (&["indexOf", "index"], "find", "use `.find(part)`"),
+        (&["includes", "has", "contains_key", "containsKey"], "contains", "use `.contains(value)`"),
+        (&["contains", "contains_key", "containsKey", "includes"], "has", "use `.has(key)`"),
+        (&["forEach", "for_each", "each"], "map", "write a loop: `for item in list { ... }`"),
+        (&["reduce", "inject"], "fold", "use `.fold(start, fn(so_far, item) { ... })`"),
+        (&["reverse"], "reversed", "use `.reversed()`"),
+    ];
+    if let Some(k) = known.iter().find(|k| k.0.contains(&name) && has(k.1)) {
+        return Some(k.2.into());
+    }
+    match name {
+        "to_string" | "toString" | "to_str" => Some("write \"{value}\" to turn a value into text".into()),
+        "unwrap" => Some("use `match`, `?`, `??`, or `.expect(\"why this cannot fail\")`".into()),
+        "join" if t.name == "List" => Some("join from the text between: `\", \".join(list)`".into()),
+        _ => None,
+    }
+}
+
 pub fn suggest<'x>(name: &str, options: impl Iterator<Item = &'x str>) -> Option<String> {
     fn distance(a: &str, b: &str) -> usize {
         let b: Vec<char> = b.chars().collect();
@@ -234,9 +262,13 @@ impl Checker<'_> {
         let mut d = Diag::error(span, format!("expected {}, found {}", self.show(want), self.show(got)));
         let hint = match (w.id(), g.id()) {
             (Some(ids::FLOAT), Some(ids::INT)) => Some("numbers are never converted silently; write `2.0` or use `.to_float()`"),
-            (Some(ids::INT), Some(ids::FLOAT)) => Some("numbers are never converted silently; use `.round()` and `.to_int()`"),
+            (Some(ids::INT), Some(ids::FLOAT)) => {
+                Some("numbers are never converted silently; make both Float (`3.0`, `n.to_float()`), or round with `.round().to_int()`")
+            }
             (Some(ids::STR), _) if g != Ty::Unit => Some("turn a value into text with \"{value}\""),
             (Some(ids::INT | ids::FLOAT), Some(ids::STR)) => Some("read a number from text with `.to_int()` or `.to_float()`"),
+            (Some(ids::BOOL), Some(ids::INT)) => Some("a number is not a condition; compare it, like `n != 0`"),
+            (Some(ids::BOOL), Some(ids::STR)) => Some("a text is not a condition; compare it, like `s != \"\"`"),
             (Some(ids::OPTION), Some(ids::RESULT)) => Some("`.to_option()` drops the error on purpose"),
             (Some(ids::OPTION), _) => Some("wrap the value: `some(value)`"),
             (Some(ids::RESULT), _) => Some("wrap the value: `ok(value)`"),
@@ -1706,9 +1738,11 @@ impl Checker<'_> {
         let hint = match n {
             "null" | "nil" | "undefined" => Some("there is no null; an optional value is `some(x)` or `none`".to_string()),
             "this" => Some("the current value is called `self`".into()),
-            "println" | "echo" | "puts" | "printf" => Some("use `print(...)`".into()),
-            _ if self.ctx.iter().all(|c| !c.script) && self.script_var(n) => {
-                Some("functions cannot see variables of the script; pass it as a parameter, or make it a `const`".into())
+            "println" | "echo" | "puts" | "printf" | "console" => Some("use `print(...)`".into()),
+            "len" => Some("write `value.len()`".into()),
+            "str" => Some("write \"{value}\" to turn a value into text".into()),
+            _ if self.script_var(n) => {
+                Some("functions and tests cannot see variables of the script; pass it as a parameter, or make it a `const`".into())
             }
             _ => {
                 let locals = self.ctx.iter().flat_map(|c| c.scopes.iter().flatten().map(|i| c.locals[*i as usize].name.as_str()));
@@ -1862,7 +1896,8 @@ impl Checker<'_> {
                 }
                 let mut e = Diag::error(f.span, format!("{} has no field `{}`", self.show(&bt), f.name));
                 let d = &self.types[id as usize];
-                e.hint = suggest(&f.name, d.fields.iter().map(|x| x.name.as_str()).chain(d.methods.keys().map(|s| s.as_str())));
+                e.hint = other_language(&f.name, d)
+                    .or_else(|| suggest(&f.name, d.fields.iter().map(|x| x.name.as_str()).chain(d.methods.keys().map(|s| s.as_str()))));
                 self.fail(e)
             }
             t => self.no_members(&t, b.span),
@@ -2065,13 +2100,7 @@ impl Checker<'_> {
                         let tn = self.show(&head);
                         let mut e = Diag::error(f.span, format!("{tn} has no method `{}`", f.name));
                         let known = d.methods.keys().map(|s| s.as_str());
-                        e.hint = match f.name.as_str() {
-                            "length" | "size" | "count" if d.methods.contains_key("len") => Some("use `.len()`".into()),
-                            "append" | "add" if d.methods.contains_key("push") => Some("use `.push(value)`".into()),
-                            "to_string" | "to_str" => Some("write \"{value}\" to turn a value into text".into()),
-                            "unwrap" => Some("use `match`, `?`, `??`, or `.expect(\"why this cannot fail\")`".into()),
-                            n => suggest(n, known),
-                        };
+                        e.hint = other_language(&f.name, d).or_else(|| suggest(&f.name, known));
                         return self.fail(e);
                     }
                 }

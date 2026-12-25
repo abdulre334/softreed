@@ -636,3 +636,25 @@ print(n.group_by(fn(x) { x % 2 == 0 }))",
         "[[3, 1], [2], [], [3, 1, 2], [3, 3, 1]]\n[[3, 1, 3], [2]]\n2\n[false: [3, 1, 3], true: [2]]",
     );
 }
+
+#[test]
+fn habits_from_other_languages_get_help() {
+    for (program, hint) in [
+        ("let a: int = 1", "write `Int`"),
+        ("let a: string = \"\"", "write `Str`"),
+        ("var x = 1\nx++", "write `x += 1`"),
+        ("let b = true\nlet a = b ? 1 : 2", "if condition { a } else { b }"),
+        ("let f = x => x + 1", "fn(x) { ... }"),
+        ("print \"hi\"", "write `print(...)`"),
+        ("console.log(\"x\")", "use `print(...)`"),
+        ("let n = \"a\".length", "use `.len()`"),
+        ("let n = [1].includes(1)", "use `.contains(value)`"),
+        ("let n = [\"a\": 1].contains(\"a\")", "use `.has(key)`"),
+        ("let n = [\"a\"].join(\",\")", "join from the text between"),
+        ("if 1 { print(1) }", "like `n != 0`"),
+        ("let a = 3 / 2.0", "make both Float"),
+        ("let a = [1]\ntest \"x\" { assert(a.len() == 1) }", "functions and tests cannot see"),
+    ] {
+        rejects(program, hint);
+    }
+}

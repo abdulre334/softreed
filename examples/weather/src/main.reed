@@ -51,7 +51,7 @@ enum Msg {
 
 fn read_place(j: json.Json) -> Place? {
     some(Place {
-        name: j.get("name")?.text()?, country: (j.get("country") ?? json.Json.Null).text() ?? ""
+        name: j.get("name")?.text()?, country: j.at("country").text() ?? ""
         latitude: j.get("latitude")?.number()?, longitude: j.get("longitude")?.number()?
     })
 }

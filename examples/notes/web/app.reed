@@ -37,7 +37,7 @@ enum Msg {
     Gone(Result[web.Answer])
 }
 
-fn text(j: json.Json, name: Str) -> Str { (j.get(name) ?? json.Json.Null).text() ?? "" }
+fn text(j: json.Json, name: Str) -> Str { j.at(name).text() ?? "" }
 
 /// The message in an answer like \{"error": "..."}.
 fn reason(a: Result[web.Answer]) -> Str {
@@ -49,7 +49,7 @@ fn reason(a: Result[web.Answer]) -> Str {
 
 fn read_notes(a: web.Answer) -> List[Note] {
     match a.json() {
-        ok(j) => (j.items() ?? []).map(fn(n) { Note { id: (n.get("id") ?? json.Json.Null).int() ?? 0, text: text(n, "text"), made: text(n, "made") } })
+        ok(j) => (j.items() ?? []).map(fn(n) { Note { id: n.at("id").int() ?? 0, text: text(n, "text"), made: text(n, "made") } })
         err(_) => []
     }
 }
@@ -60,7 +60,7 @@ fn send_login(s: State, path: Str) -> web.Step[State, Msg] {
     var next = s
     next.busy = true
     next.problem = ""
-    let body = json.Json.Object(["name": json.Json.Text(s.name), "password": json.Json.Text(s.password)])
+    let body = json.of(["name": s.name, "password": s.password])
     web.step_with(next, [web.post_json(path, body, Msg.Who)])
 }
 
@@ -95,7 +95,7 @@ fn update(old: State, msg: Msg) -> web.Step[State, Msg] {
         Msg.Add => {
             if s.draft.trim() != "" and not s.busy {
                 s.busy = true
-                return web.step_with(s, [web.post_json("/api/notes", json.Json.Object(["text": json.Json.Text(s.draft)]), Msg.Changed)])
+                return web.step_with(s, [web.post_json("/api/notes", json.of(["text": s.draft]), Msg.Changed)])
             }
         }
         Msg.Remove(id) => return web.step_with(s, [web.send("DELETE", "/api/notes/{id}", [:], "", Msg.Changed)])
