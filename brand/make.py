@@ -1,15 +1,14 @@
 """Draws every SoftReed logo file. Run it after a change here:
 
     pip install cairosvg fonttools brotli pillow
-    python brand/make.py examples/portfolio/assets/bricolage.woff2
+    python brand/make.py
 
-The word is outlined from Bricolage Grotesque (SIL Open Font License), so no file needs the font.
+The words are outlined from IBM Plex Sans (SIL Open Font License), so no file needs the font.
 """
-import io, pathlib, sys
+import io, pathlib
 import cairosvg
 from PIL import Image
 from fontTools.ttLib import TTFont
-from fontTools.varLib.instancer import instantiateVariableFont
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 
@@ -36,10 +35,9 @@ def ico(text, name, sizes):
     big = [png(text, None, s) for s in sizes]
     big[-1].save(OUT / f"{name}.ico", sizes=[(s, s) for s in sizes], append_images=big[:-1])
 
-font = instantiateVariableFont(TTFont(sys.argv[1]), {a.axisTag: v for a, v in ((a, {"wght": 650}.get(a.axisTag, a.defaultValue)) for a in TTFont(sys.argv[1])["fvar"].axes)})
-glyphs, names, unit = font.getGlyphSet(), font.getBestCmap(), font["head"].unitsPerEm
-
-def word(text, x, baseline, size, color, tight=-0.02):
+def word(text, x, baseline, size, color, weight=600, tight=-0.02):
+    font = TTFont(OUT.parent / f"web/fonts/sans-{weight}.woff2")
+    glyphs, names, unit = font.getGlyphSet(), font.getBestCmap(), font["head"].unitsPerEm
     pen, k = SVGPathPen(glyphs, ntos=lambda n: f"{n:.2f}".rstrip("0").rstrip(".")), size / unit
     for c in text:
         g = names[ord(c)]
@@ -53,11 +51,11 @@ svg("symbol-one-color", "0 0 64 64", mark("currentColor", "currentColor"))
 png(symbol, "symbol-512", 512)
 
 for name, ink, tall, young in (("logo", INK, GREEN, SHOOT), ("logo-dark", "#f1f5f1", "#e8efe9", "#5fd3a0")):
-    path, end = word("SoftReed", 70, 47, 46, ink)
+    path, end = word("SoftReed", 68, 48, 48, ink)
     text = svg(name, f"8 0 {end - 2:.0f} 64", mark(tall, young) + path)
     png(text, name, 1200, round(1200 * 64 / (end - 2)))
 
-app = svg("app-icon", "0 0 64 64", f'<rect width="64" height="64" rx="14" fill="{GREEN}"/><g transform="translate(7.4 8) scale(.75)">{mark("#fff", "#7fe0b4")}</g>')
+app = svg("app-icon", "0 0 64 64", f'<rect width="64" height="64" rx="14" fill="{GREEN}"/><g transform="translate(5.3 5.8) scale(.82)">{mark("#fff", "#7fe0b4")}</g>')
 png(app, "app-icon-512", 512)
 ico(app, "softreed", [16, 24, 32, 48, 64, 128, 256])
 # A favicon is tiny, so the mark fills more of it.
@@ -66,7 +64,7 @@ ico(fav, "favicon", [16, 32, 48])
 page = svg("file-icon", "0 0 64 64", f'<path d="M12 2H40L54 16V58A4 4 0 0 1 50 62H12A4 4 0 0 1 8 58V6A4 4 0 0 1 12 2Z" fill="#fff" stroke="{GREEN}" stroke-width="3" stroke-linejoin="round"/><path d="M39 3V17H53" fill="none" stroke="{GREEN}" stroke-width="3" stroke-linejoin="round"/><g transform="translate(9.6 18) scale(.68)">{mark(GREEN, SHOOT)}</g>', "SoftReed file")
 ico(page, "file-icon", [16, 32, 48, 256])
 
-title, end = word("SoftReed", 452, 330, 150, "#f1f5f1")
-line, _ = word("One small language for programs, web apps and services", 458, 400, 27, "#9db0a5", 0)
+title, end = word("SoftReed", 450, 340, 156, "#f1f5f1")
+line, _ = word("One small language for programs, web apps and services", 456, 404, 28, "#9db0a5", 400, 0)
 social = f'<rect width="1280" height="640" fill="{DARK}"/><g transform="translate(110 150) scale(5.3)">{mark("#e8efe9", "#5fd3a0")}</g>{title}{line}'
 png(svg("social-preview", "0 0 1280 640", social), "social-preview", 1280, 640)

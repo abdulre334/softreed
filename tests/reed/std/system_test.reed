@@ -110,6 +110,11 @@ test "a database keeps every kind of cell" {
     assert(not db.execute("SELECT 1", []).is_ok())
     assert(not db.query("SELEKT", []).is_ok())
     assert(not db.query("SELECT ?", []).is_ok())
+    // Bytes are refused, not changed in silence.
+    match db.query("SELECT x'ff00' AS photo", []) {
+        ok(_) => assert(false)
+        err(e) => assert_eq(e.message, "database: column `photo` holds bytes, not text")
+    }
     // Nothing of a failed transaction stays.
     let failed: Result[Int] = db.transaction(fn() {
         _ = db.execute("DELETE FROM t", [])?
@@ -142,7 +147,7 @@ test "routes" {
     assert_eq(ask("GET", "/notes/7/8").status, 404)
     assert_eq(ask("POST", "/notes/7").status, 405)
     assert_eq(ask("POST", "/notes/7").header("Allow"), some("GET, DELETE"))
-    for bad in ["../x", "a/../../x", ".env", "a\\b", "C:/x", "", "/"] { assert_eq(server.file("public", bad).status, 404) }
+    for bad in ["../x", "a/../../x", ".env", "a\\b", "C:/x", "", "/", "con", "x/AUX.txt", "com1", "a.txt.", "a.txt "] { assert_eq(server.file("public", bad).status, 404) }
     var r = server.request("POST", "/", "\{\"a\": 1\}")
     assert(not r.json().is_ok())
     r.headers["content-type"] = "application/json; charset=utf-8"

@@ -226,8 +226,8 @@ const reedText = (base64) => new TextDecoder().decode(reedBytes(base64));
 
 // The address behind `#`. A static file has no server that could answer real paths.
 function reedPath() {
-  const p = location.hash.slice(1);
-  try { return decodeURIComponent(p) || "/"; } catch (_) { return "/"; }
+  const p = location.hash.slice(1) || "/";
+  try { return decodeURIComponent(p); } catch (_) { return p; } // a lone % is just a %
 }
 function reedSeed() {
   return String(crypto.getRandomValues(new BigUint64Array(1))[0] | 1n);
@@ -281,9 +281,12 @@ function reedProblem(text, place) {
     el.append(t);
     out.append(el);
   };
+  // A message without the usual frame, for example about memory, is one sentence.
+  const framed = /^(error|panic|warning):/m.test(text);
   text.split("\n").forEach((line, i) => {
     if (i) out.append("\n");
     let m;
+    if (!framed) { if (line) add(line, "bad"); return; }
     if ((m = /^(error|panic|warning)(:.*)$/.exec(line))) { add(m[1], m[1] === "warning" ? "mild" : "bad"); add(m[2], "b"); }
     else if ((m = /^(\s*(?:-->|at) )(\S+:\d+:\d+)(.*)$/.exec(line))) { add(m[1], "dim"); if (place) out.append(place(m[2])); else add(m[2]); add(m[3], "dim"); }
     else if ((m = /^(\s*\d* \|)( *\^+)$/.exec(line))) { add(m[1], "dim"); add(m[2], "bad"); }

@@ -3,6 +3,7 @@
 pub struct Output {
     /// 0 usually means that all went well.
     pub code: Int
+    /// What it printed. Bytes that are not UTF-8 become `\u{FFFD}`, the sign for an unknown character.
     pub text: Str
     pub errors: Str
     pub fn is_ok(self) -> Bool { self.code == 0 }

@@ -22,17 +22,15 @@ enum Msg {
     Restart
 }
 
-fn problems(s: State) -> List[Str] {
-    var out: List[Str] = []
+fn email_problem(s: State) -> Str {
     let parts = s.email.trim().split("@")
-    if parts.len() != 2 or parts[0] == "" or not parts[parts.len() - 1].contains(".") {
-        out.push("Write an email address like name@example.com.")
-    }
-    if s.password.len() < 12 { out.push("The password needs at least 12 characters.") }
-    if s.password != s.again { out.push("The two passwords are different.") }
-    if not s.agreed { out.push("Please accept the rules.") }
-    out
+    if parts.len() == 2 and parts[0] != "" and parts[1].contains(".") { "" } else { "Write an email address like name@example.com." }
 }
+fn password_problem(s: State) -> Str { if s.password.len() < 12 { "The password needs at least 12 characters." } else { "" } }
+fn again_problem(s: State) -> Str { if s.password != s.again { "The two passwords are different." } else { "" } }
+fn rules_problem(s: State) -> Str { if s.agreed { "" } else { "Please accept the rules." } }
+
+fn is_complete(s: State) -> Bool { [email_problem(s), password_problem(s), again_problem(s), rules_problem(s)].all(fn(p) { p == "" }) }
 
 fn view(s: State) -> web.Node[Msg] {
     if s.done {
@@ -43,16 +41,16 @@ fn view(s: State) -> web.Node[Msg] {
             web.row([web.button("Start again", Msg.Restart)])
         ])
     }
-    let found = if s.tried { problems(s) } else { [] }
+    // Nobody is told off before the first try.
+    let shown = fn(problem: Str) { if s.tried { problem } else { "" } }
     web.page("Create an account", [
         web.heading("Create an account"),
         web.card([
             web.form([
-                web.field("Email", s.email, Msg.Email),
-                web.secret_field("Password", s.password, Msg.Password),
-                web.secret_field("Password again", s.again, Msg.Again),
-                web.checkbox("I accept the rules", s.agreed, Msg.Agreed),
-                web.column(found.map(fn(p) { web.alert(p) }))
+                web.field("Email", s.email, Msg.Email).error(shown(email_problem(s))),
+                web.secret_field("Password", s.password, Msg.Password).error(shown(password_problem(s))),
+                web.secret_field("Password again", s.again, Msg.Again).error(shown(again_problem(s))),
+                web.checkbox("I accept the rules", s.agreed, Msg.Agreed).error(shown(rules_problem(s)))
             ], "Create account", Msg.Send)
         ]),
         web.note("Demo: nothing you type leaves this page or is saved.")
@@ -68,7 +66,7 @@ fn update(old: State, msg: Msg) -> State {
         Msg.Agreed(yes) => s.agreed = yes
         Msg.Send => {
             s.tried = true
-            if problems(s).is_empty() {
+            if is_complete(s) {
                 s.done = true
                 s.password = ""
                 s.again = ""
@@ -88,5 +86,6 @@ test "a good form passes and forgets the password" {
     let sent = update(good, Msg.Send)
     assert(sent.done)
     assert_eq(sent.password, "")
-    assert_eq(problems(empty()).len(), 3)
+    assert(not is_complete(empty()))
+    assert_eq(email_problem(empty()), "Write an email address like name@example.com.")
 }

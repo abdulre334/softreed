@@ -1,5 +1,7 @@
 # Known limitations and open risks
 
+**The three that matter most:** nobody outside the project has reviewed its security; it has not been verified on real Windows; it is an interpreter and slow for heavy computing.
+
 ## Language
 - No tuples, default arguments, operators for your own types, or bit operators (methods exist).
 - No type "anything with this trait": a list holds one type. Use an enum for mixed lists.
@@ -18,7 +20,7 @@
 - Dates are in UTC. No time zones, no local time.
 - HTTP server: no HTTPS (use a proxy), one request for each connection, no uploads, no WebSockets, no compression.
 - HTTP client: whole answers up to 64 MB, no streaming, no cookies between requests.
-- SQLite only; each thread has its own connection; a `:memory:` database belongs to one thread.
+- SQLite only, without bytes: a query that finds some returns an error; each thread has its own connection; a `:memory:` database belongs to one thread.
 - `process.run` waits for the end and keeps all output in memory; there is no time limit.
 
 ## Compiler and tools
@@ -42,7 +44,7 @@
 - `.len()` and `.slice()` on text read the whole text. `json.parse` is written in SoftReed and slow for texts of many megabytes.
 
 ## Not verified
-- **Windows:** the owner used version 0.1 on real Windows. This version has passed the complete test suite only as Windows programs under Wine. Not tried on real Windows: the server, HTTPS with the certificates of Windows, `install.cmd`, `self-check.cmd`.
+- **Windows:** the owner used version 0.1 on real Windows. This version has only run as a Windows program under Wine, which is not proof for Windows. Not tried on real Windows: the server, HTTPS with the certificates of Windows, `install.cmd` (above all its change of the `Path`), `self-check.cmd`, the look of the fonts.
 - **Browsers:** Google Chrome 159 on Linux only. Not Chrome on Windows, nor Firefox, Safari or Edge.
 - **macOS and ARM:** never tried.
 - **VS Code:** the extension was tested in VS Code 1.117 running in a browser on Linux (code-server), not in the Windows program.

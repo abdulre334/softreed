@@ -5,7 +5,7 @@ SoftReed is one program, `reed`. It needs nothing else, changes nothing on your 
 ## Windows 10 and 11 (64-bit)
 
 1. Unpack `softreed-windows.zip`.
-2. Double-click `install.cmd`.
+2. Double-click `install.cmd`. If Windows shows a blue box, choose *More info*, then *Run anyway*.
 
 It copies `reed.exe` to `%LOCALAPPDATA%\Programs\SoftReed`, adds that folder to the `Path` of your account, and gives `.reed` files their icon. It needs no administrator. `install.cmd remove` undoes all of it.
 
@@ -48,7 +48,7 @@ Cargo downloads the crates that `Cargo.lock` names, once. The program is `target
 ## VS Code
 
 ```text
-code --install-extension softreed.vsix
+code --install-extension softreed.vsix --force
 ```
 
 If `reed` is not in your `Path`, set `softreed.path` in the settings. More in [tools](tools.md).

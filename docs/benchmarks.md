@@ -4,7 +4,7 @@
 
 Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39, 2 CPU(s), 15 rounds, median
 
-SoftReed 1.0.0-rc.1; Python 3.13.18; Lua 5.4.6 
+SoftReed 1.0.0-rc.2; Python 3.13.18; Lua 5.4.6 
 
 | Program | SoftReed | Python | Lua |
 |---|---:|---:|---:|

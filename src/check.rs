@@ -123,7 +123,7 @@ fn bad(span: Span) -> Typed {
     (unit(span), Ty::Error)
 }
 
-fn suggest<'x>(name: &str, options: impl Iterator<Item = &'x str>) -> Option<String> {
+pub fn suggest<'x>(name: &str, options: impl Iterator<Item = &'x str>) -> Option<String> {
     fn distance(a: &str, b: &str) -> usize {
         let b: Vec<char> = b.chars().collect();
         let mut row: Vec<usize> = (0..=b.len()).collect();

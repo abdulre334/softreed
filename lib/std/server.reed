@@ -108,12 +108,19 @@ const kinds = [
 /// names that lead out of the folder, and names that start with a dot, are not found.
 pub fn file(folder: Str, path: Str) -> Response {
     let parts = path.split("/").filter(fn(p) { p != "" })
-    if parts.is_empty() or parts.any(fn(p) { p.starts_with(".") or p.contains("\\") or p.contains(":") }) { return problem(404, "not found") }
+    if parts.is_empty() or parts.any(is_bad_name) { return problem(404, "not found") }
     let name = parts[parts.len() - 1]
     let kind = if name.contains(".") { kinds.get(name.split(".").last() ?? "") } else { none }
     Response {
         status: 200, headers: ["content-type", kind ?? "application/octet-stream"], kind: "file", content: "{folder}/" + "/".join(parts)
     }
+}
+
+// Windows opens a device for names like `con` or `aux.txt`, and drops dots and spaces at the end.
+fn is_bad_name(part: Str) -> Bool {
+    let stem = part.split(".")[0].trim().lower()
+    let device = ["con", "prn", "aux", "nul"].contains(stem) or stem.len() == 4 and (stem.starts_with("com") or stem.starts_with("lpt"))
+    part.starts_with(".") or part.ends_with(".") or part.ends_with(" ") or part.contains("\\") or part.contains(":") or device
 }
 
 /// Makes text safe inside HTML.

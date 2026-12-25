@@ -2,9 +2,10 @@
 
     python packaging/make.py path/to/reed.exe path/to/softreed.vsix path/to/linux/reed out-folder
 
-The Linux program makes the pages and checks that it has the same version.
+Needs: pip install markdown. The Linux program makes the pages and checks that it has the same version.
 """
 import hashlib, pathlib, shutil, subprocess, sys, zipfile
+import pages
 root = pathlib.Path(__file__).resolve().parents[1]
 exe, vsix, reed, out = (pathlib.Path(a).resolve() for a in sys.argv[1:5])
 version = subprocess.run([reed, "version"], capture_output=True, text=True, check=True).stdout.split()[1]
@@ -20,10 +21,11 @@ shutil.copy(exe, to / "reed.exe")
 shutil.copy(vsix, to / "softreed.vsix")
 shutil.copy(root / "brand/file-icon.ico", to)
 # Only what Git knows: no databases, reports or finished pages of a test run.
-known = subprocess.run(["git", "ls-files", "examples", "docs", "brand", "README.md", "CHANGELOG.md", "SECURITY.md", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.txt"], cwd=root, capture_output=True, text=True, check=True).stdout.split("\n")
+known = subprocess.run(["git", "ls-files", "examples", "docs", "brand", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.txt"], cwd=root, capture_output=True, text=True, check=True).stdout.split("\n")
 for f in filter(None, known):
     (to / f).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(root / f, to / f)
+pages.make(to, root)
 subprocess.run([reed, "playground"], cwd=to, check=True, stdout=subprocess.DEVNULL)
 subprocess.run([reed, "build", "web/app.reed", "--allow-net=self", "--out=public/index.html"], cwd=to / "examples/notes", check=True, stdout=subprocess.DEVNULL)
 sums = "".join(f"{hashlib.sha256((to / f).read_bytes()).hexdigest()}  {f}\n" for f in ("reed.exe", "softreed.vsix", "playground.html"))

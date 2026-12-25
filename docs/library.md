@@ -343,7 +343,7 @@ fn run_with_input(program: Str, arguments: List[Str], input: Str) -> Result[Outp
 
 ```text
 code: Int   // 0 usually means that all went well.
-text: Str
+text: Str   // What it printed. Bytes that are not UTF-8 become `\u{FFFD}`, the sign for an unknown character.
 errors: Str
 fn is_ok(self) -> Bool
 ```

@@ -79,11 +79,9 @@ fn start_session(db: sqlite.Db, user: Int, secure: Bool, r: server.Response) -> 
 fn register(db: sqlite.Db, secure: Bool, r: server.Request) -> Result[server.Response, Refused] {
     let l = read_login(r)?
     if let some(problem) = check_new(l) { return refuse(422, problem) }
-    if db.first("SELECT 1 FROM users WHERE name = ?", [sqlite.text(l.name)]).map_err(trouble)?.is_some() {
-        return refuse(409, "this name is taken")
-    }
     let hash = crypto.hash_password(l.password).map_err(trouble)?
-    let user = db.execute("INSERT INTO users (name, password) VALUES (?, ?)", [sqlite.text(l.name), sqlite.text(hash)]).map_err(trouble)?
+    let user = db.execute("INSERT INTO users (name, password) VALUES (?, ?) ON CONFLICT DO NOTHING", [sqlite.text(l.name), sqlite.text(hash)]).map_err(trouble)?
+    if user.rows == 0 { return refuse(409, "this name is taken") }
     start_session(db, user.id, secure, me(User { id: user.id, name: l.name }).with_status(201))
 }
 
@@ -91,7 +89,12 @@ fn login(db: sqlite.Db, secure: Bool, r: server.Request) -> Result[server.Respon
     let l = read_login(r)?
     let now = time.now_ms()
     _ = db.execute("DELETE FROM tries WHERE at < ?", [sqlite.int(now - ten_minutes)]).map_err(trouble)?
-    let tries = db.first("SELECT count(*) AS n FROM tries WHERE name = ? OR address = ?", [sqlite.text(l.name), sqlite.text(r.address)]).map_err(trouble)?
+    _ = db.execute("DELETE FROM sessions WHERE ends < ?", [sqlite.int(now)]).map_err(trouble)?
+    // Behind the HTTPS proxy everybody has its address; counting that would lock out all at once.
+    let direct = if secure { 0 } else { 1 }
+    let tries = db.first("SELECT count(*) AS n FROM tries WHERE name = ? OR (address = ? AND ? = 1)", [
+        sqlite.text(l.name), sqlite.text(r.address), sqlite.int(direct)
+    ]).map_err(trouble)?
     let count = tries.map(fn(row) { row.int("n") ?? 0 }) ?? 0
     if count >= max_tries { return refuse(429, "too many tries; wait ten minutes") }
     let row = db.first("SELECT id, password FROM users WHERE name = ?", [sqlite.text(l.name)]).map_err(trouble)?
@@ -235,4 +238,7 @@ test "guessing passwords is slowed down" {
     _ = ask(all, "POST", "/api/register", person("sana", "long enough here"), "")
     for _ in 0..max_tries { assert_eq(ask(all, "POST", "/api/login", person("sana", "wrong wrong wrong"), "").status, 401) }
     assert_eq(ask(all, "POST", "/api/login", person("sana", "long enough here"), "").status, 429)
+    // Others behind the same proxy can still log in.
+    _ = ask(all, "POST", "/api/register", person("ali", "another long one"), "")
+    assert_eq(ask(all, "POST", "/api/login", person("ali", "another long one"), "").status, 200)
 }

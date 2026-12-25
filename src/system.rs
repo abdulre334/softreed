@@ -269,18 +269,22 @@ mod imp {
                 let id = c.last_insert_rowid();
                 return Ok(vec![Value::list(vec![cell(1, Value::Int(n as i64)), cell(1, Value::Int(id))])]);
             }
-            let names = s.column_names().map(|n| cell(3, Value::str(n))).collect::<Vec<_>>();
+            let names: Vec<String> = s.column_names().map(String::from).collect();
             let width = names.len();
-            let mut out = vec![Value::list(names)];
+            let mut out = vec![Value::list(names.iter().map(|n| cell(3, Value::str(n.as_str()))).collect())];
             let mut rows = s.query(rusqlite::params_from_iter(params))?;
             while let Some(r) = rows.next()? {
                 let mut row = Vec::with_capacity(width);
-                for i in 0..width {
+                for (i, name) in names.iter().enumerate() {
                     row.push(match r.get_ref(i)? {
                         ValueRef::Null => Value::Tag(ty, 0),
                         ValueRef::Integer(n) => cell(1, Value::Int(n)),
                         ValueRef::Real(f) => cell(2, Value::Float(f)),
-                        ValueRef::Text(t) | ValueRef::Blob(t) => cell(3, Value::str(String::from_utf8_lossy(t))),
+                        // Other bytes would come back changed; say so instead.
+                        ValueRef::Text(t) if std::str::from_utf8(t).is_ok() => cell(3, Value::str(String::from_utf8_lossy(t))),
+                        ValueRef::Text(_) | ValueRef::Blob(_) => {
+                            return Err(rusqlite::Error::InvalidColumnType(i, name.clone(), rusqlite::types::Type::Blob));
+                        }
                     });
                 }
                 out.push(Value::list(row));
@@ -289,6 +293,7 @@ mod imp {
         };
         Ok(match go() {
             Ok(v) => Value::ok(Value::list(v)),
+            Err(rusqlite::Error::InvalidColumnType(_, name, _)) => Value::fail(format!("database: column `{name}` holds bytes, not text")),
             Err(rusqlite::Error::ExecuteReturnedResults) => Value::fail("this statement gives rows; use `query` for it"),
             Err(e) => Value::fail(format!("database: {e}")),
         })

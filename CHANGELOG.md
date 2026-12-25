@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.0.0-rc.2 (not released)
+
+A quality pass over release candidate 1. No new language features; programs for rc.1 run unchanged.
+
+**Look**
+- One type system everywhere: IBM Plex Sans for text, IBM Plex Mono for code, inside every page. [Why](brand/README.md#type).
+- The playground has the colors and the mark of the project, a light and a dark theme, and one row less on phones.
+- Messages of the compiler in pages show what matters first: the kind in red, the sentence in bold, the frame around the code in gray.
+- The name in the logo is set in IBM Plex Sans; the mark is unchanged and a little larger in the app icon.
+- Apps: dark form controls in the dark theme, figures of equal width in tables, values below line charts, quieter *Remove* buttons, no box inside a box.
+- The documents come as pages in the Windows package, because Windows opens `.md` files in Notepad.
+
+**Fixed, each with a test**
+- `std.sqlite` turned stored bytes into damaged text without a word. It is an error now.
+- `reed build` and `reed playground` replaced an `.html` file that somebody had written by hand. They refuse now.
+- `reed fmt --check` refused every file with Windows line ends, and `reed fmt` changed them. They stay as they are now.
+- `server.file` passed on names that Windows opens as devices, such as `con` or `aux.txt`, or shortens, such as `a.txt.`.
+- `examples/notes`: behind a proxy, ten wrong passwords of one visitor locked out everybody. Old sessions are deleted now, and two people who choose the same name at the same moment get a clear answer.
+- An address with a single `%` opened the start page of an app.
+- A wrong command printed the whole help and hid its own message.
+- The playground did not color `trait` and `impl`.
+- `install.cmd` reported success if the `Path` could not be changed. It also says now why a copy failed, and tries the program. *This one has no test: there is no PowerShell on the test computer.*
+
 ## 1.0.0-rc.1 (not released)
 
 The first version meant to stay. Programs written for 0.2 keep working, except as listed under *Changed*.

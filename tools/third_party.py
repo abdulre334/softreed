@@ -17,8 +17,9 @@ for p in sorted(meta["packages"], key=lambda p: p["name"]):
     for f in sorted(pathlib.Path(p["manifest_path"]).parent.iterdir()):
         if f.is_file() and f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE")):
             texts.setdefault(f.read_text(errors="replace").strip(), []).append(f"{p['name']} {p['version']} ({f.name})")
-out = "SoftReed contains the following crates. Many offer a choice of licences.\nSQLite itself, inside libsqlite3-sys, is in the public domain.\n\n" + "\n".join(rows) + "\n"
+out = "SoftReed contains the following crates and two typefaces (at the end). Many offer a choice of licences.\nSQLite itself, inside libsqlite3-sys, is in the public domain.\n\n" + "\n".join(rows) + "\n"
 for text, who in sorted(texts.items(), key=lambda t: t[1][0]):
     out += "\n" + "=" * 80 + "\n" + ", ".join(who) + "\n" + "-" * 80 + "\n" + text + "\n"
+out += "\n" + "=" * 80 + "\nIBM Plex Sans and IBM Plex Mono, the typefaces inside the pages (web/fonts)\n" + "-" * 80 + "\n" + (root / "web/fonts/LICENSE.txt").read_text().strip() + "\n"
 (root / "THIRD-PARTY.txt").write_text(out, encoding="utf-8", newline="\n")
 print(len(rows), "crates,", len(out) // 1024, "KB")

@@ -40,7 +40,7 @@ print("{total} minutes")
 - **Nothing without permission.** Files, network, other programs and settings are closed until you open them.
 - **The same language on both sides.** `reed build` makes one `.html` file; `std.server` answers it.
 
-## Status: 1.0.0, release candidate 1
+## Status: 1.0.0, release candidate 2
 
 It works and is tested on Linux, in Chrome, and as a Windows program under Wine. It becomes 1.0.0 after a check on real Windows ([what is missing](docs/roadmap.md#before-the-final-100)). Please read before you build on it:
 

@@ -121,6 +121,8 @@ Put CSS into the file with the same name as your program: `shop.css` next to `sh
 
 A part keeps its element when the screen changes, so CSS transitions and animations work when you change a class.
 
+Text is set in IBM Plex Sans and code in IBM Plex Mono; both are inside the page. For another typeface set `--font`, or `font-family` on `.reed-app`. Letters they do not have, such as Urdu, come from the system.
+
 Pictures and fonts go into the folder `assets`, next to `src` or next to a single file. `reed build` puts them inside the page: `web.image("assets/logo.svg", "Our logo")`, or `url(assets/font.woff2)` in the CSS. `assets/icon.svg` becomes the icon of the browser tab.
 
 ## Addresses, servers and time
@@ -187,7 +189,7 @@ fn main() { web.launch(web.step(State { path: "/", quote: "" }), view, update, M
 
 ## Limits
 
-- A page is about 1 MB, because it contains the SoftReed compiler and VM. Your source code is inside the page and can be read.
+- A page is about 1.4 MB, because it contains the SoftReed compiler and VM. Your source code is inside the page and can be read.
 - Saved data: 2 MB for each app. In pages opened by double click, Chrome decides how long it keeps it; clearing browser data deletes it.
 - A screen can have 50,000 parts and 100 levels.
 - Programs run about half as fast as in the terminal.

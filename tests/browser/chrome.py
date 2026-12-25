@@ -71,7 +71,7 @@ with sync_playwright() as p:
     ok(not g.errs,"expenses: no browser errors "+str(g.errs))
     # signup
     g=page("signup_form.html"); g.get_by_label("Email").fill("a@b.pk"); g.get_by_label("Password",exact=True).fill("long enough here"); g.get_by_label("Password again").fill("long enough her")
-    g.get_by_label("Password again").press("Enter"); g.wait_for_selector(".alert"); ok(g.locator(".alert").count()==2,"form lists both problems")
+    g.get_by_label("Password again").press("Enter"); g.wait_for_selector(".error"); ok(g.locator(".error").count()==2,"form lists both problems")
     ok(g.get_by_label("Password",exact=True).get_attribute("type")=="password","password is hidden")
     g.get_by_label("Password again").fill("long enough here"); g.get_by_label("I accept the rules").check(); g.get_by_role("button",name="Create account").click(); g.get_by_text("The form is complete").wait_for(); ok(True,"complete form is accepted")
     ok("long enough" not in json.dumps(g.evaluate("({...localStorage})")),"password is not stored")
@@ -89,6 +89,7 @@ with sync_playwright() as p:
     h=page("portfolio/dist/index.html#/contact"); h.get_by_role("button",name="Write the email").click(); h.wait_for_selector(".error"); ok(h.locator(".error").count()==2,"an address opens directly; empty fields explain themselves")
     h.get_by_label("Your name").fill("A&B"); h.get_by_label("What do you need?").fill("A site, please"); h.get_by_role("button",name="Write the email").click(); ok("A%26B" in h.get_by_role("link",name="Open it in your email app").get_attribute("href"),"the mail link is safe")
     h.goto(base+"portfolio/dist/index.html#/nothing"); h.get_by_text("There is nothing at this address").wait_for(); ok(True,"an unknown address is explained")
+    h.goto(base+"portfolio/dist/index.html#/100%"); h.reload(); h.get_by_text("There is nothing at this address").wait_for(); ok(True,"a lone % in an address is no start page")
     h.set_viewport_size({"width":380,"height":760}); h.goto(base+"portfolio/dist/index.html#/"); h.wait_for_selector(".tile"); ok(h.evaluate("document.documentElement.scrollWidth")<=380,"portfolio fits a phone")
     ok(not g.errs and not h.errs,"portfolio: no browser errors "+str(g.errs+h.errs))
     # weather: requests, with a pretend service, because a test must not depend on the internet
@@ -115,8 +116,10 @@ with sync_playwright() as p:
     # playground
     g=page("playground.html"); g.click("#run"); wait(g,"document.querySelector('#console').textContent.includes('Hello, world!')"); ok(True,"playground runs hello")
     def code(t): g.locator("#code").fill(t)
-    code('let x: Int = "a"\n'); g.click("#run"); g.wait_for_selector("#console .bad a"); ok("expected Int, found Str" in g.inner_text("#console"),"compiler error is shown")
-    g.screenshot(path=str(work / "err.png")); g.locator("#console .bad a").last.click(); ok(g.evaluate("document.querySelector('#code').selectionStart")==13,"error jumps to the place")
+    code("trait A { }\nimpl A for Int { }"); ok(g.locator("#paint .k").all_inner_texts()==["trait","impl","for"],"every keyword has its color")
+    ok(g.evaluate("document.fonts.check('14px \\"IBM Plex Mono\\"')") and "Plex Mono" in g.evaluate("getComputedStyle(document.querySelector('#code')).fontFamily"),"code is set in the bundled typeface")
+    code('let x: Int = "a"\n'); g.click("#run"); g.wait_for_selector("#console a"); ok("expected Int, found Str" in g.inner_text("#console"),"compiler error is shown")
+    g.screenshot(path=str(work / "err.png")); g.locator("#console a").last.click(); ok(g.evaluate("document.querySelector('#code').selectionStart")==13,"error jumps to the place")
     code("while true { }\n"); g.keyboard.press("Control+Enter"); wait(g,"document.querySelector('#status').textContent.includes('Still running')",timeout=8000); g.click("#stop"); ok("Stopped" in g.inner_text("#status"),"endless loop can be stopped")
     code('var s = [1]\nwhile true { s = s.concat(s) }\n'); g.click("#run"); g.wait_for_selector("#console .bad",timeout=60000); ok("memory" in g.inner_text("#console"),"running out of memory is explained: "+g.inner_text("#console")[:70].replace("\n"," "))
     code('while true { print("spam") }\n'); g.click("#run"); g.wait_for_timeout(4000); print("     spam status:",g.inner_text("#status")); 

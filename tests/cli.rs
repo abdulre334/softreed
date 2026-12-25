@@ -370,3 +370,38 @@ fn the_library_documentation_is_fresh() {
     let have = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/library.md")).unwrap();
     assert!(have.replace("\r\n", "\n") == out, "run: reed doc --std > docs/library.md");
 }
+
+#[test]
+fn a_page_made_by_hand_is_not_replaced() {
+    let d = Dir::new("replace");
+    d.write("index.reed", "print(1)\n");
+    d.write("index.html", "<h1>my own page</h1>");
+    let (code, _, err) = reed(&d.0, &["build", "index.reed"], "");
+    assert!(code == 1 && err.contains("was not made by reed"), "{err}");
+    assert_eq!(d.read("index.html"), "<h1>my own page</h1>");
+    // Its own pages it does replace, and the same program always makes the same page.
+    assert_eq!(reed(&d.0, &["build", "index.reed", "--out=a.html"], "").0, 0);
+    let first = d.read("a.html");
+    assert_eq!(reed(&d.0, &["build", "index.reed", "--out=a.html"], "").0, 0);
+    assert_eq!(d.read("a.html"), first);
+    assert_eq!(reed(&d.0, &["playground"], "").0, 0);
+    assert_eq!(reed(&d.0, &["playground"], "").0, 0);
+}
+
+#[test]
+fn files_from_windows_keep_their_line_ends() {
+    let d = Dir::new("crlf");
+    d.write("a.reed", "print( 1 )\r\nprint(2)\r\n");
+    assert_eq!(reed(&d.0, &["fmt", "a.reed"], "").0, 0);
+    assert_eq!(d.read("a.reed"), "print(1)\r\nprint(2)\r\n");
+    assert_eq!(reed(&d.0, &["fmt", "--check", "a.reed"], "").0, 0);
+}
+
+#[test]
+fn a_typing_mistake_gets_a_short_answer() {
+    let (code, _, err) = reed(&std::env::temp_dir(), &["buld", "x.reed"], "");
+    assert_eq!(
+        (code, err.as_str()),
+        (2, "error: unknown command `buld`; did you mean `build`?\n  `reed help` lists every command and option\n")
+    );
+}

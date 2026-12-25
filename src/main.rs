@@ -47,7 +47,7 @@ fn main() {
 }
 
 fn usage(msg: &str) -> i32 {
-    eprintln!("error: {msg}\n\n{HELP}");
+    eprintln!("error: {msg}\n  `reed help` lists every command and option");
     2
 }
 
@@ -84,7 +84,11 @@ fn real_main(args: Vec<String>) -> i32 {
             0
         }
         f if f.ends_with(&format!(".{EXT}")) => usage(&format!("to run a file write `reed run {f}`")),
-        c => usage(&format!("unknown command `{c}`")),
+        c => {
+            let all = ["run", "check", "test", "fmt", "new", "doc", "repl", "build", "playground", "lsp", "version", "help"];
+            let near = softreed::check::suggest(c, all.into_iter()).map_or(String::new(), |s| format!("; {s}"));
+            usage(&format!("unknown command `{c}`{near}"))
+        }
     }
 }
 
@@ -259,6 +263,14 @@ fn run(args: &[String]) -> i32 {
 }
 
 fn write_page(path: &Path, text: &str) -> i32 {
+    // `reed build index.reed` must not replace a page that somebody wrote by hand.
+    let ours = |old: String| old.contains("name=\"generator\" content=\"SoftReed\"") || old.contains("<title>SoftReed Playground</title>");
+    if path.exists() && !std::fs::read_to_string(path).is_ok_and(ours) {
+        return fail(&format!(
+            "`{}` exists and was not made by reed; move it away, or choose another name with --out=FILE",
+            path.display()
+        ));
+    }
     match std::fs::write(path, text) {
         Ok(()) => {
             println!("made {}\nopen it in Chrome with a double click", path.display());
@@ -450,7 +462,10 @@ fn format(args: &[String]) -> i32 {
                 continue;
             }
         };
-        match fmt::format(&text) {
+        // Files from Windows keep their line ends; mixed ones become plain.
+        let windows = text.contains("\r\n") && text.matches("\r\n").count() == text.matches('\n').count();
+        let formatted = fmt::format(&text).map(|new| if windows { new.replace('\n', "\r\n") } else { new });
+        match formatted {
             Ok(new) if new == text => {}
             Ok(new) => {
                 changed += 1;

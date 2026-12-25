@@ -1,4 +1,4 @@
-# SoftReed 1.0.0, release candidate 1
+# SoftReed 1.0.0, release candidate 2
 
 SoftReed can now do a whole job: a program in the terminal, an app in the browser, and the service with a database behind it, in one small language and with one program to install.
 
@@ -10,13 +10,15 @@ SoftReed can now do a whole job: a program in the terminal, an app in the browse
 - **Tools:** a VS Code extension with errors, completion and formatting; a debugger; documentation from comments; packages from folders.
 - **Seven example apps**, guides, and a language and library reference whose code is run by the tests.
 
+**New since the first candidate:** a professional pass over the look, the installer and the documents, and nine corrected faults. No new features.
+
 **Read this before you use it**
 
-- This is a *candidate*. It has not yet run on real Windows; under Wine it passes every test. `self-check.cmd` tells you in a minute whether it works on yours. Please send us `self-check.txt`.
+- This is a *candidate*. It has not yet run on real Windows; under Wine it passes every test, which proves little about Windows. `self-check.cmd` tells you in a minute whether it works on yours. Please send us `self-check.txt`.
 - Nobody outside the project has reviewed its security. Do not put data at risk with it.
 - It is an interpreter and slower than Python in most of our measurements.
 - The name has not been checked against trademarks.
 
-What was tested, and where: 73 tests in Rust and 34 in SoftReed on Linux and, as Windows programs, under Wine; 61 checks in Google Chrome 159 on Linux; 300,000 damaged programs without a crash; the VS Code extension in VS Code 1.117. No known vulnerability in the crates it uses on 25 December 2026.
+What was tested, where, and what was not: [test report](test-report.md).
 
 Everything that changed is in the [changelog](../CHANGELOG.md); everything that is missing is in the [limitations](known-limitations.md).
