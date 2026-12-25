@@ -1,5 +1,7 @@
 # Test report
 
+**1.0.0-rc.4 (26 December 2026)** adds `web.canvas`. Run again for it: `cargo test` on Linux (87 passed), clippy, and the Chrome check (67 passed, with exact pixels of a drawing). Everything below is from rc.3 and was **not** repeated for rc.4, also not on real Windows.
+
 SoftReed 1.0.0-rc.3, 25 December 2026. The programs were built from commit `3f4d17f`; only documents, packaging and the text of the VS Code extension changed after it. Every line was run on that day.
 
 | Where | Result |

@@ -100,6 +100,7 @@ web.run(State { name: "", loud: false }, view, update)
 | Layout | `page column row grid card`, and for your own design `screen header navigation content footer box` |
 | Controls | `button button_as field number_field date_field secret_field text_area checkbox choice form tabs` |
 | Data | `table bars line_chart` |
+| Drawing | `canvas` with `Shape.Rect Shape.Line Shape.Circle` |
 | On any part | `.class(name)`, `.error(message)`, `.described(text)` |
 | Keeping data | `save load` |
 | Addresses, servers, time | `launch step step_with go back segments fetch post_json send after` |

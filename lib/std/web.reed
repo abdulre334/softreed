@@ -46,6 +46,16 @@ pub enum Look {
     Danger
 }
 
+/// One part of a drawing: a place and size in pixels, counted from the top left, then a CSS color like `#0b5cff`.
+pub enum Shape {
+    /// x, y, width, height. A width and height of 1 is one pixel.
+    Rect(Int, Int, Int, Int, Str)
+    /// From x, y to x, y, then how thick.
+    Line(Int, Int, Int, Int, Int, Str)
+    /// x and y of the middle, then the radius.
+    Circle(Int, Int, Int, Str)
+}
+
 /// One bar of a chart.
 pub struct Bar {
     pub label: Str
@@ -293,6 +303,25 @@ pub fn line_chart[M](items: List[Bar]) -> Node[M] {
         ]),
         styled("div", "line-labels", items.map(fn(b) { element("span", [], [element("span", [], [plain(b.label)]), element("strong", [], [plain(shorten(b.value))])]) }))
     ])
+}
+
+/// A drawing of `width` times `height` pixels. Later shapes cover earlier ones.
+/// The text says what it shows, for people who cannot see it. At most 4096 pixels wide and high.
+pub fn canvas[M](description: Str, width: Int, height: Int, shapes: List[Shape]) -> Node[M] {
+    let lines = shapes.map(fn(s) {
+        match s {
+            Shape.Rect(x, y, w, h, color) => "r {x} {y} {w} {h} {color.replace("\n", " ")}"
+            Shape.Line(x1, y1, x2, y2, thick, color) => "l {x1} {y1} {x2} {y2} {thick} {color.replace("\n", " ")}"
+            Shape.Circle(x, y, radius, color) => "c {x} {y} {radius} {color.replace("\n", " ")}"
+        }
+    })
+    element("canvas", [
+        Attr.Set("role", "img"),
+        Attr.Set("aria-label", description),
+        Attr.Set("width", "{width}"),
+        Attr.Set("height", "{height}"),
+        Attr.Set("draw", "\n".join(lines))
+    ], [])
 }
 
 fn shorten(n: Float) -> Str { if n == n.round() { n.fixed(0) } else { n.fixed(2) } }

@@ -38,7 +38,7 @@
 
 ## Browser
 - Changes in long lists are found by position, so removing the first of many rows redraws the rest.
-- No drawing surface, sound, file upload or cookies. Line and bar charts only.
+- No sound, file upload or cookies. `web.canvas` draws rectangles, lines and circles: no text or pictures inside, no clicks on a place, and the whole drawing is made again after each change.
 - The address is the part behind `#`, because a page opened as a file has no server for real paths.
 - `web.run` cannot be used in the prompt.
 
@@ -49,6 +49,7 @@
 - `.len()` and `.slice()` on text read the whole text. JSON of many megabytes needs about ten times its size in memory.
 
 ## Not verified
+- **Windows may refuse to start `reed.exe`**, because it is not signed ("An Application Control policy has blocked this file"). This happened on the one Windows computer that was tried. Signing needs a paid certificate.
 - **Windows:** the self-check passed on one computer ([what was tried](test-report.md#windows-native)). Never tried on Windows: packages from Git, the new functions of VS Code, the complete test suite.
 - **Browsers:** Google Chrome 159 on Linux only. Not Chrome on Windows, nor Firefox, Safari or Edge.
 - **macOS and ARM:** never tried.

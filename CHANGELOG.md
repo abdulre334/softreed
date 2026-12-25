@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-rc.4 (not released)
+
+**New**
+- **`web.canvas`** draws rectangles, lines and circles on real pixels, for maps, plots and games ([decision 24](docs/adr/0024-canvas.md)). Programs for rc.3 run unchanged.
+
 ## 1.0.0-rc.3 (not released)
 
 The parts that real projects missed. The language itself did not change; programs for rc.2 run unchanged, with one exception below.

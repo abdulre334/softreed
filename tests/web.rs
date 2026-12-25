@@ -102,6 +102,18 @@ fn only_the_library_can_make_elements() {
 }
 
 #[test]
+fn a_drawing_is_shapes_and_a_description() {
+    big(|| {
+        let shapes = r##"[web.Shape.Rect(1, 2, 3, 4, "red\nr 0 0 9 9 blue"), web.Shape.Line(0, 0, 5, 5, 2, "#fff"), web.Shape.Circle(7, 8, -1, "x\"y")]"##;
+        let (s, r) = open(&app(&format!("fn view(n: Int) -> web.Node[Int] {{ web.canvas(\"map {{n}}\", 40, 20, {shapes}) }}")), &[], "");
+        assert!(s.is_some() && r.contains(r#""t":"canvas""#) && r.contains(r#""aria-label":"map 0""#), "{r}");
+        assert!(r.contains(r#""width":"40""#) && r.contains(r#""height":"20""#), "{r}");
+        // A color cannot add a shape of its own.
+        assert!(r.contains(r##""draw":"r 1 2 3 4 red r 0 0 9 9 blue\u000al 0 0 5 5 2 #fff\u000ac 7 8 -1 x\"y""##), "{r}");
+    });
+}
+
+#[test]
 fn messages_from_the_page_are_checked() {
     assert_eq!(split_parts(b"5:hello0:2:hi"), Some(vec!["hello".into(), String::new(), "hi".into()]));
     for bad in [&b"5:hell"[..], b"x:a", b"3", b":", b"-1:a", b"18446744073709551615:a", b"1:\xff"] {

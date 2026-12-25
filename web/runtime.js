@@ -53,7 +53,7 @@ function reedWorker() {
 
 // ---- drawing ----
 // Only these can appear, whatever a program says. Nothing is ever parsed as HTML.
-const REED_TAGS = new Set("a button div footer form h1 h2 header img input label li main nav option p polyline progress section select span strong svg table tbody td textarea th thead tr ul".split(" "));
+const REED_TAGS = new Set("a button canvas div footer form h1 h2 header img input label li main nav option p polyline progress section select span strong svg table tbody td textarea th thead tr ul".split(" "));
 const REED_ATTRS = new Set("alt aria-current aria-label checked class href inputmode max page-title points preserveAspectRatio role src type value viewBox".split(" "));
 
 const REED_SVG = new Set(["svg", "polyline"]);
@@ -103,11 +103,37 @@ function reedUpdate(el, node, send, fresh) {
     } else if (k === "page-title") send.title(v || "");
     else if (old.a[k] !== v) { if (v === undefined) el.removeAttribute(k); else el.setAttribute(k, v); }
   }
+  if (node.t === "canvas" && ["draw", "width", "height"].some((k) => fresh || old.a[k] !== node.a[k])) reedDraw(el, node.a);
   el.reed = node;
   if (node.on.click !== undefined) el.onclick = () => send(el, "click", ""); else el.onclick = null;
   if (node.on.input !== undefined) el.oninput = () => send(el, "input", el.value); else el.oninput = null;
   if (node.on.toggle !== undefined) el.onchange = () => send(el, "toggle", String(el.checked)); else el.onchange = null;
   if (node.t === "form") el.onsubmit = (e) => { e.preventDefault(); if (el.reed.on.submit !== undefined) send(el, "submit", ""); };
+}
+
+// `web.canvas`: one shape for each line, a letter, whole numbers, and the rest is the color.
+const REED_SHAPES = { r: 4, l: 5, c: 3 };
+function reedDraw(el, a) {
+  const size = (v) => Math.min(4096, Math.max(1, Number(v) || 1)), w = size(a.width), h = size(a.height);
+  // Sharp on screens with more pixels, within what browsers can hold.
+  const scale = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(w, h));
+  el.width = Math.round(w * scale); el.height = Math.round(h * scale);
+  el.style.width = w + "px"; el.style.aspectRatio = w + " / " + h;
+  const g = el.getContext("2d");
+  if (!g) return;
+  g.setTransform(el.width / w, 0, 0, el.height / h, 0, 0);
+  g.lineCap = "round";
+  for (const line of (a.draw || "").split("\n")) {
+    const parts = line.split(" "), kind = parts[0], count = Object.hasOwn(REED_SHAPES, kind) ? REED_SHAPES[kind] : 0;
+    if (!count) continue;
+    const n = parts.slice(1, count + 1).map(Number);
+    // A color that the browser does not know leaves black.
+    g.fillStyle = g.strokeStyle = "#000";
+    g.fillStyle = g.strokeStyle = parts.slice(count + 1).join(" ");
+    if (kind === "r") g.fillRect(...n);
+    else if (kind === "c") { if (n[2] > 0) { g.beginPath(); g.arc(n[0], n[1], n[2], 0, 2 * Math.PI); g.fill(); } }
+    else if (n[4] > 0) { g.lineWidth = n[4]; g.beginPath(); g.moveTo(n[0], n[1]); g.lineTo(n[2], n[3]); g.stroke(); }
+  }
 }
 
 // ---- one running program ----

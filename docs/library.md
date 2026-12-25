@@ -699,6 +699,7 @@ fn table[M](headers: List[Str], rows: List[List[Node[M]]]) -> Node[M]
 fn cell[M](text: Str) -> Node[M]   // Text inside a table cell or a row, without the space of a paragraph.
 fn bars[M](items: List[Bar]) -> Node[M]   // A horizontal bar chart. Bars are compared with the largest value.
 fn line_chart[M](items: List[Bar]) -> Node[M]   // A line through the values, from left to right, for example one for each month.
+fn canvas[M](description: Str, width: Int, height: Int, shapes: List[Shape]) -> Node[M]   // A drawing of `width` times `height` pixels. Later shapes cover earlier ones. The text says what it shows, for people who cannot see it. At most 4096 pixels wide and high.
 ```
 
 ### Node[M]
@@ -715,6 +716,16 @@ fn error(self, message: Str) -> Node[M]   // Shows a problem below a field; noth
 Primary
 Quiet
 Danger
+```
+
+### Shape
+
+One part of a drawing: a place and size in pixels, counted from the top left, then a CSS color like `#0b5cff`.
+
+```text
+Rect(Int, Int, Int, Int, Str)   // x, y, width, height. A width and height of 1 is one pixel.
+Line(Int, Int, Int, Int, Int, Str)   // From x, y to x, y, then how thick.
+Circle(Int, Int, Int, Str)   // x and y of the middle, then the radius.
 ```
 
 ### Bar

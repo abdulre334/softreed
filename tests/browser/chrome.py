@@ -54,6 +54,25 @@ with sync_playwright() as p:
     ok(f.input_value()=="1234567890"*5,"fast typing loses nothing"); 
     f.click(); g.keyboard.press("Home"); g.keyboard.type("99"); g.wait_for_timeout(200); ok(f.input_value().startswith("991234"),"typing in the middle keeps the cursor")
     ok(not g.errs,"calculator: no browser errors "+str(g.errs)); g.screenshot(path=str(work / "calc.png"))
+    # drawing: what counts is the color of real pixels
+    (work / "draw.reed").write_text("""import std.web
+fn view(n: Int) -> web.Node[Int] {
+    web.column([
+        web.canvas("a red square", 60, 40, [
+            web.Shape.Rect(0, 0, 60, 40, "#0000ff"), web.Shape.Rect(10 + n, 10, 1, 1, "#ff0000"),
+            web.Shape.Circle(40, 20, 6, "#00ff00"), web.Shape.Line(0, 35, 60, 35, 4, "#ffffff"), web.Shape.Rect(0, 0, 5, 5, "no color")
+        ]),
+        web.button("move", 5)
+    ])
+}
+web.run(0, view, fn(n: Int, m: Int) { n + m })
+""")
+    subprocess.run([reed, "build", "draw.reed"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+    g=page("draw.html"); g.wait_for_selector("canvas")
+    at=lambda x,y: g.evaluate("([x,y]) => [...document.querySelector('canvas').getContext('2d').getImageData(x,y,1,1).data].join()",[x,y])
+    ok([at(10,10),at(11,10),at(40,20),at(30,35),at(2,2)]==["255,0,0,255","0,0,255,255","0,255,0,255","255,255,255,255","0,0,0,255"],"canvas draws exact pixels")
+    g.get_by_role("button",name="move").click(); wait(g,"document.querySelector('canvas').getContext('2d').getImageData(15,10,1,1).data[0]==255"); ok(at(10,10)=="0,0,255,255","canvas is drawn again after a change")
+    ok(g.get_by_role("img",name="a red square").count()==1 and not g.errs,"canvas has a description "+str(g.errs))
     # expenses
     g=page("expenses.html"); g.get_by_role("button",name="Add an expense").click()
     g.get_by_role("button",name="Add expense").click(); g.wait_for_selector(".alert"); ok("what the money" in g.inner_text(".alert"),"empty form is refused")
