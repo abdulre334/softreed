@@ -6,7 +6,7 @@ SoftReed 1.0.0-rc.3, 25 December 2026. The programs were built from commit `3f4d
 |---|---|
 | Linux, native | All tests pass. One self-check question could not be tried |
 | Wine | 85 of 86 tests pass; the last one needs `git`, which Wine did not have. **This does not prove that it works on Windows** |
-| **Windows, native** | **This candidate: not verified.** The one before passed |
+| Windows, native | Self-check: 9 of 9 on one computer. The full test suite has not run there |
 | Chrome 159 on Linux | All checks pass |
 | VS Code 1.117 on Linux, in a browser | What was tried works |
 | macOS | **Never tried** |
@@ -41,9 +41,9 @@ Wine imitates Windows on Linux. It has no real PowerShell, and its console, font
 
 ## Windows, native
 
-**1.0.0-rc.3: not verified.**
+**1.0.0-rc.3**, on the owner's computer, 25 December 2026, 18:55 UTC: `self-check.cmd` 9 of 9. That includes the 42 tests of the library, so also tasks, channels, bytes, uploads, regular expressions, JSON and signatures. The report does not name the version of Windows.
 
-1.0.0-rc.2, on the owner's computer, 25 December 2026: `self-check.cmd` 9 of 9; `install.cmd`, after which `reed` worked in a new terminal; `reed test`, `new --web`, `build`; a page in Chrome with typing and clicking; and a chat app with its own server that asks a service over HTTPS.
+1.0.0-rc.2, on the same computer and day: `self-check.cmd` 9 of 9; `install.cmd`, after which `reed` worked in a new terminal; `reed test`, `new --web`, `build`; a page in Chrome with typing and clicking; and a chat app with its own server that asks a service over HTTPS.
 
 Never tried on Windows: packages from Git, `reed build --exe`, `install.cmd remove`, rename in VS Code.
 

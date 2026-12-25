@@ -1,6 +1,6 @@
 # Known limitations and open risks
 
-**The three that matter most:** nobody outside the project has reviewed its security; this candidate has not run on real Windows yet; it is an interpreter and slow for heavy computing.
+**The three that matter most:** nobody outside the project has reviewed its security; it has been checked on only one Windows computer; it is an interpreter and slow for heavy computing.
 
 ## Language
 - No tuples, default arguments, operators for your own types, or bit operators (methods exist).
@@ -49,7 +49,7 @@
 - `.len()` and `.slice()` on text read the whole text. JSON of many megabytes needs about ten times its size in memory.
 
 ## Not verified
-- **Windows:** rc.2 passed on one computer ([what was tried](test-report.md#windows-native)). rc.3 has only run under Wine. Never tried on Windows: packages from Git, the new functions of VS Code, the complete test suite.
+- **Windows:** the self-check passed on one computer ([what was tried](test-report.md#windows-native)). Never tried on Windows: packages from Git, the new functions of VS Code, the complete test suite.
 - **Browsers:** Google Chrome 159 on Linux only. Not Chrome on Windows, nor Firefox, Safari or Edge.
 - **macOS and ARM:** never tried.
 - **VS Code:** the extension was tested in VS Code 1.117 running in a browser on Linux (code-server), not in the Windows program.

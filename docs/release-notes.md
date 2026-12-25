@@ -14,7 +14,7 @@ SoftReed can now do a whole job: a program in the terminal, an app in the browse
 
 **Read this before you use it**
 
-- This is a *candidate*. The candidate before it passed its self-check on one real Windows computer; **this one has only run under Wine**. `self-check.cmd` tells you in a minute whether it works on yours. Please send us `self-check.txt` if it finds a problem.
+- This is a *candidate*. Its self-check passed on one real Windows computer; the full test suite ran only under Wine. `self-check.cmd` tells you in a minute whether it works on yours. Please send us `self-check.txt` if it finds a problem.
 - Nobody outside the project has reviewed its security. Do not put data at risk with it.
 - It is an interpreter: slower than Python in most of our measurements, and 10 to 40 times slower than Go or Rust at pure computing.
 - The name has not been checked against trademarks.
