@@ -46,15 +46,15 @@ fn chrome() -> Str? {
     none
 }
 
-/// The finished page, after its program has run.
-fn rendered(address: Str) -> Result[Str] {
+/// Chrome loads the page without a window and ends by itself. The page reports to the server.
+fn chrome_opens(address: Str) -> Result[()] {
     let program = chrome().or_fail("Google Chrome was not found; set CHROME to its full path")?
     let profile = env.get("SELF_CHECK_FOLDER").or_fail("SELF_CHECK_FOLDER is missing")?
-    let o = process.run(program, [
+    _ = process.run(program, [
         "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
         "--user-data-dir={profile}/chrome", "--dump-dom", address
     ])?
-    ok(o.text)
+    ok()
 }
 
 /// Starts a server, asks it, and stops it again.
@@ -77,9 +77,8 @@ fn server_and_page(address: Str) -> List[Check] {
                     need(r.body == "all good", "the server answered {r.status}: {r.body}")
                 }),
                 check("a page in Chrome: everything but clicks", fn() {
-                    let dom = rendered("{address}/")?
-                    let parts = dom.split("RESULT ")
-                    let result = if parts.len() > 1 { parts[1].split("<")[0] } else { "nothing" }
+                    _ = chrome_opens("{address}/")?
+                    let result = match fs.read_text("{folder}/done") { ok(t) => t, err(_) => "nothing" }
                     need(result == "address, saved data, timer, server, picture, style", "the page got as far as: {result}")
                 })
             ]
@@ -91,7 +90,7 @@ fn server_and_page(address: Str) -> List[Check] {
 }
 
 fn main() -> Result[()] {
-    if fs.is_dir(folder) { return fail("please delete the folder `{folder}` first; it is from an earlier check") }
+    if fs.is_dir(folder) { return fail("start self-check.cmd, or delete the folder `{folder}` first") }
     fs.create_dir(folder)?
     let system = env.get("OS") ?? "not Windows"
     var checks = [

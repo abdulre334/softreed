@@ -11,15 +11,15 @@ const file = "self-check-files/check.db"
 const done = "self-check-files/done"
 
 // The app runs in a frame; the script around it looks at what a visitor would see.
-const frame = r#"<!doctype html><p id="r"></p><iframe id="f" src="/app#/start" width="600" height="400"></iframe><img src="/hold">
+const frame = r#"<!doctype html><iframe id="f" src="/app#/start" width="600" height="400"></iframe><img src="/hold">
 <script>
 const look = setInterval(() => {
   const d = document.getElementById("f").contentDocument, main = d && d.querySelector("main");
   if (!main || !main.innerText.includes("END")) return;
   clearInterval(look);
   const i = d.querySelector("img");
-  document.getElementById("r").textContent = "RESULT " + main.innerText.split("LOG ")[1].split(" END")[0] + (i.complete && i.naturalWidth ? ", picture" : "") + (i.clientWidth === 40 ? ", style" : "");
-  fetch("/done");
+  const r = main.innerText.split("LOG ")[1].split(" END")[0] + (i.complete && i.naturalWidth ? ", picture" : "") + (i.clientWidth === 40 ? ", style" : "");
+  fetch("/done?r=" + encodeURIComponent(r));
 }, 50);
 </script>"#
 
@@ -43,8 +43,8 @@ fn main() -> Result[()] {
         server.get("/work", fn(_) { match work() { ok(t) => server.text(t), err(e) => server.problem(500, e.message) } }),
         server.get("/", fn(_) { server.html(frame) }),
         server.get("/app", fn(_) { server.html(fs.read_text(page).expect("the page was built")) }),
-        server.get("/done", fn(_) {
-            fs.write_text(done, "").expect("this folder is ours")
+        server.get("/done", fn(r) {
+            fs.write_text(done, r.query.get("r") ?? "").expect("this folder is ours")
             server.text("")
         }),
         // Chrome prints the page once this has answered.
