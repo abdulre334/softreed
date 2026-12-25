@@ -140,7 +140,7 @@ fn manifest_permissions_and_errors() {
     for (bad, want) in [
         ("", "needs a line"),
         ("name = a", "double quotes"),
-        ("name = \"a\"\n[dependencies]", "not supported yet"),
+        ("name = \"a\"\n[other]", "the only section"),
         ("nam = \"a\"", "unknown key"),
         ("name = \"a\"\nallow = [\"all\"]", "unknown permission"),
     ] {

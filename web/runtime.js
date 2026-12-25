@@ -259,3 +259,13 @@ function reedStyle(css) {
   s.textContent = css;
   document.head.append(s);
 }
+
+// `assets/icon.svg` or `assets/icon.png` becomes the icon of the browser tab.
+function reedIcon(assets) {
+  const data = assets && (assets["assets/icon.svg"] || assets["assets/icon.png"]);
+  if (!data) return;
+  const l = document.createElement("link");
+  l.rel = "icon";
+  l.href = data;
+  document.head.append(l);
+}

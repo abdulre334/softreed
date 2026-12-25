@@ -514,7 +514,7 @@ const WEB: Files = &[
     ),
     ("src/main.reed", include_str!("../templates/web/main.reed")),
     ("src/style.css", include_str!("../templates/web/style.css")),
-    ("assets/picture.svg", include_str!("../templates/web/picture.svg")),
+    ("assets/icon.svg", include_str!("../templates/web/icon.svg")),
 ];
 const API: Files = &[
     ("reed.toml", "name = \"NAME\"\nversion = \"0.1.0\"\nallow = [\"serve\", \"env\", \"read=data\", \"write=data\"]\n"),

@@ -5,7 +5,7 @@
 
 Uses the Chrome that Playwright finds unless a path is given.
 """
-import sys, re, json, os, subprocess, tempfile, time, pathlib
+import sys, re, json, os, shutil, subprocess, tempfile, time, pathlib
 from playwright.sync_api import sync_playwright
 reed = os.path.abspath(sys.argv[1])
 chrome = sys.argv[2] if len(sys.argv) > 2 else None
@@ -15,6 +15,15 @@ base = work.as_uri() + "/"
 subprocess.run([reed, "playground"], cwd=work, check=True, stdout=subprocess.DEVNULL)
 for f in ["web/calculator", "web/expenses", "web/signup_form", "tour"]:
     subprocess.run([reed, "build", str(root / "examples" / (f + ".reed"))], cwd=work, check=True, stdout=subprocess.DEVNULL)
+# Projects are built in a copy, so the test leaves nothing behind.
+def project(name, *args):
+    to = work / name
+    shutil.copytree(root / "examples" / name, to, ignore=shutil.ignore_patterns("dist", "*.db*"))
+    subprocess.run([reed, "build", *args], cwd=to, check=True, stdout=subprocess.DEVNULL)
+    return to
+project("portfolio"); project("weather")
+notes = project("notes", "web/app.reed", "--allow-net=self", "--out=public/index.html")
+subprocess.run([reed, "build", str(work / "weather/src/main.reed"), "--out=closed.html"], cwd=work, check=True, stdout=subprocess.DEVNULL)
 fails=[]
 def wait(g,expr,arg=None,timeout=8000):
     end=time.time()+timeout/1000
@@ -26,7 +35,8 @@ def ok(c,what):
     print(("ok    " if c else "FAIL  ")+what)
     if not c: fails.append(what)
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path=chrome) if chrome else p.chromium.launch(channel="chrome")
+    direct = ["--no-proxy-server"]  # the notes service runs on this computer
+    b=p.chromium.launch(executable_path=chrome,args=direct) if chrome else p.chromium.launch(channel="chrome",args=direct)
     print("browser", b.version)
     cx=b.new_context(viewport={"width":1280,"height":800},accept_downloads=True)
     def page(name):
@@ -69,6 +79,39 @@ with sync_playwright() as p:
     g=page("tour.html"); wait(g,"document.querySelector('#console').textContent.includes('the  ###')"); ok(True,"terminal program runs as a page")
     # network is closed
     r=g.evaluate("fetch('https://example.com').then(()=>'open').catch(()=>'closed')"); ok(r=="closed","the page cannot use the network")
+    # portfolio: own style, fonts, pictures, addresses
+    g=page("portfolio/dist/index.html"); g.wait_for_selector(".tile"); ok(g.locator(".tile").count()==4,"portfolio shows every project")
+    ok(g.evaluate("[...document.images].length>0 && [...document.images].every(i=>i.complete&&i.naturalWidth>0)"),"pictures are inside the page")
+    ok(g.evaluate("document.fonts.ready.then(()=>document.fonts.check('600 20px Bricolage'))") and g.evaluate("getComputedStyle(document.querySelector('.action')).backgroundColor")=="rgb(242, 92, 51)","own CSS and fonts are used")
+    g.get_by_role("button",name="Shop").click(); wait(g,"document.querySelectorAll('.tile').length==2"); ok(True,"filter works")
+    g.get_by_role("link",name="Good Seed").click(); g.get_by_role("heading",name="Good Seed").wait_for(); ok(g.url.endswith("#/work/good-seed") and g.title().startswith("Good Seed"),"a project has its own address")
+    g.go_back(); g.wait_for_selector(".tile"); ok(g.locator(".tile").count()==2,"the back button returns, with the filter as it was"); g.go_forward(); g.get_by_role("heading",name="Good Seed").wait_for(); ok(True,"and forward")
+    h=page("portfolio/dist/index.html#/contact"); h.get_by_role("button",name="Write the email").click(); h.wait_for_selector(".error"); ok(h.locator(".error").count()==2,"an address opens directly; empty fields explain themselves")
+    h.get_by_label("Your name").fill("A&B"); h.get_by_label("What do you need?").fill("A site, please"); h.get_by_role("button",name="Write the email").click(); ok("A%26B" in h.get_by_role("link",name="Open it in your email app").get_attribute("href"),"the mail link is safe")
+    h.goto(base+"portfolio/dist/index.html#/nothing"); h.get_by_text("There is nothing at this address").wait_for(); ok(True,"an unknown address is explained")
+    h.set_viewport_size({"width":380,"height":760}); h.goto(base+"portfolio/dist/index.html#/"); h.wait_for_selector(".tile"); ok(h.evaluate("document.documentElement.scrollWidth")<=380,"portfolio fits a phone")
+    ok(not g.errs and not h.errs,"portfolio: no browser errors "+str(g.errs+h.errs))
+    # weather: requests, with a pretend service, because a test must not depend on the internet
+    g=page("weather/dist/index.html"); free={"access-control-allow-origin":"*"}
+    place=lambda c,y: {"name":"Lahore","country":c,"latitude":y,"longitude":1}
+    g.route("https://geocoding-api.open-meteo.com/**",lambda r:r.fulfill(json={"results":[place("Pakistan",31.5),place("Elsewhere",9)]},headers=free))
+    g.route("https://api.open-meteo.com/**",lambda r:r.fulfill(json={"current":{"temperature_2m":13.4},"daily":{"time":["2026-12-25","2026-12-26"],"temperature_2m_max":[19.1,20],"temperature_2m_min":[6,-0.2],"precipitation_probability_max":[None,80]}},headers=free))
+    g.get_by_label("Town").fill("Lahore"); g.keyboard.press("Enter"); g.get_by_role("button",name="Pakistan").click(); g.wait_for_selector("polyline")
+    ok("13°" in g.inner_text("main") and g.locator("tbody tr").count()==2 and "Fri" in g.inner_text("table"),"an answer from a server becomes numbers, a chart and a table")
+    g.unroute("https://geocoding-api.open-meteo.com/**"); g.route("https://geocoding-api.open-meteo.com/**",lambda r:r.fulfill(status=503,body="",headers=free)); g.get_by_role("button",name="Show the weather").click(); g.wait_for_selector(".alert"); ok("503" in g.inner_text(".alert"),"an error status is explained")
+    g.unroute("https://geocoding-api.open-meteo.com/**"); g.route("https://geocoding-api.open-meteo.com/**",lambda r:r.abort()); g.get_by_role("button",name="Show the weather").click(); wait(g,"document.querySelector('.alert')?.textContent.includes('cannot reach')"); ok(True,"no answer is explained")
+    ok(g.evaluate("fetch('https://example.com').then(()=>'open').catch(()=>'closed')")=="closed","only the named servers can be asked")
+    g=page("closed.html"); g.get_by_label("Town").fill("Lahore"); g.keyboard.press("Enter"); g.wait_for_selector(".alert"); ok("not allowed" in g.inner_text(".alert") and "--allow-net=geocoding" in g.inner_text(".alert"),"without permission there is no request")
+    # notes: browser, server and database together
+    srv=subprocess.Popen([reed,"run"],cwd=notes,env={**os.environ,"PORT":"0"},stderr=subprocess.PIPE,text=True)
+    try:
+        at=next(l for l in srv.stderr if l.startswith("listening")).split()[2]
+        g=cx.new_page(); g.goto(at); g.get_by_label("Name").fill("sana"); g.get_by_label("Password").fill("short"); g.get_by_role("button",name="Create a new account").click(); g.wait_for_selector(".alert"); ok("12 characters" in g.inner_text(".alert"),"the server refuses a short password")
+        g.get_by_label("Password").fill("long enough here"); g.get_by_role("button",name="Create a new account").click(); g.get_by_label("New note").fill(evil); g.get_by_role("button",name="Keep it").click(); g.get_by_text(evil,exact=True).wait_for(); ok(g.evaluate("window.pwned") is None,"a note with HTML stays text")
+        ok(g.evaluate("document.cookie")=="","scripts cannot read the session"); g.reload(); g.get_by_text(evil,exact=True).wait_for(); ok(True,"notes and login survive a reload")
+        other=b.new_context().new_page(); other.goto(at); other.get_by_label("Name").wait_for(); ok("pwned" not in other.inner_text("main"),"others see nothing")
+        g.get_by_role("button",name="Remove").click(); g.get_by_text("Nothing here yet.").wait_for(); g.get_by_role("button",name="Log out").click(); g.get_by_label("Name").wait_for(); ok(True,"remove and log out")
+    finally: srv.kill()
     # playground
     g=page("playground.html"); g.click("#run"); wait(g,"document.querySelector('#console').textContent.includes('Hello, world!')"); ok(True,"playground runs hello")
     def code(t): g.locator("#code").fill(t)

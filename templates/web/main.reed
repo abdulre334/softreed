@@ -22,7 +22,7 @@ fn update(old: State, msg: Msg) -> State {
 
 fn view(s: State) -> web.Node[Msg] {
     web.page("NAME", [
-        web.image("assets/picture.svg", "").class("picture"),
+        web.image("assets/icon.svg", "").class("picture"),
         web.heading(if s.name == "" { "Hello!" } else { "Hello, {s.name}!" }),
         web.field("Your name", s.name, Msg.Name),
         web.row([web.button("Count", Msg.More), web.text("{s.count}")])

@@ -15,9 +15,9 @@
           ]
         },
         { "name": "constant.numeric.reed", "match": "\\b(0x[0-9a-fA-F_]+|0b[01_]+|0o[0-7_]+|[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][+-]?[0-9_]+)?)\\b" },
-        { "name": "keyword.control.reed", "match": "\\b(if|else|for|in|while|match|return|break|continue|import|where)\\b" },
+        { "name": "keyword.control.reed", "match": "\\b(if|else|for|in|while|match|return|break|continue|import|where|impl)\\b" },
         { "name": "keyword.operator.word.reed", "match": "\\b(and|or|not)\\b" },
-        { "name": "storage.type.reed", "match": "\\b(fn|let|var|const|struct|enum|test|native|pub|mut)\\b" },
+        { "name": "storage.type.reed", "match": "\\b(fn|let|var|const|struct|enum|trait|test|native|pub|mut)\\b" },
         { "name": "constant.language.reed", "match": "\\b(true|false|none|some|ok|err)\\b" },
         { "name": "variable.language.reed", "match": "\\bself\\b" },
         { "name": "entity.name.type.reed", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" },

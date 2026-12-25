@@ -1389,6 +1389,9 @@ impl Checker<'_> {
             (_, Want::Ty(t)) => return self.value(e, Some(t)),
         };
         // A value in statement position.
+        if self.index.is_some() {
+            self.seen.push((e.span, t.clone()));
+        }
         match self.infer.head(&t) {
             Ty::Unit | Ty::Never | Ty::Error => return (h, t),
             Ty::Named(ids::RESULT, _) => {

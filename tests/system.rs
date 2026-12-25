@@ -36,8 +36,11 @@ impl Server {
         let mut child = c.spawn().unwrap();
         let mut err = BufReader::new(child.stderr.take().unwrap());
         let mut line = String::new();
-        err.read_line(&mut line).unwrap();
-        let Some(rest) = line.strip_prefix("listening on http://") else { panic!("{line}") };
+        // Warnings of the compiler may come first.
+        while !line.contains("listening on http://") {
+            assert!(err.read_line(&mut line).unwrap() > 0, "{line}");
+        }
+        let rest = line.split("listening on http://").last().unwrap();
         let at = rest.split(' ').next().unwrap().to_string();
         std::thread::spawn(move || std::io::copy(&mut err, &mut std::io::sink()));
         Server(child, at)
@@ -268,6 +271,6 @@ print(task.map([1, 2], fn(n) {{ if n == 2 {{ panic("in task {{n}}") }} else {{ n
     let (code, out, err) = reed(&dir, &text, &["--allow-read", "--allow-write=.", "--allow-run"]);
     let want = "8080 a=b 2\n3 [\"a b\", \"\\\"; rm\"]\nsome(\"line\") e\nfalse\n[\"d/e/x.txt\", \"d/z.txt\"]\n3 true false\n";
     assert_eq!(out, want, "{err}");
-    assert!(code == 101 && err.contains("Z warn  a\\nb\n") && err.contains("panic: in task 2\n  at t.reed:21"), "{err}");
+    assert!(code == 101 && err.contains("Z warn  a\\nb\n") && err.contains("panic: in task 2\n  at t.reed:20"), "{err}");
     std::fs::remove_dir_all(dir).ok();
 }

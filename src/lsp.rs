@@ -206,7 +206,12 @@ impl Server {
             let before = text[..cut].char_indices().rev().take_while(|(_, c)| c.is_alphanumeric() || *c == '_').last().map_or(cut, |w| w.0);
             let name = &text[before..cut];
             let module = k.index.modules.iter().find(|m| m.0 == format!("std.{name}") || m.0 == name || m.0.ends_with(&format!(".{name}")));
-            let e = k.index.exprs.iter().filter(|e| e.0.file == 1 && e.0.end as usize == cut).max_by_key(|e| e.0.end - e.0.start);
+            let e = k
+                .index
+                .exprs
+                .iter()
+                .filter(|e| e.0.file == 1 && e.0.end as usize == cut && e.2.is_some())
+                .max_by_key(|e| e.0.end - e.0.start);
             return match (e.and_then(|e| e.2), module) {
                 (Some(t), _) => Some(k.index.members[t as usize].iter().map(item).collect()),
                 (None, Some(m)) => Some(m.1.iter().map(item).collect()),
@@ -379,6 +384,8 @@ mod tests {
         assert!(labels(&all[2]).contains(&"push".into()));
         let part = "import std.math\nlet n = math.gc\n";
         assert!(labels(&talk(part, &[("completion", part.len() - 1)])[2]).contains(&"gcd".into()));
+        let part = "let names = [1]\nnames.\n";
+        assert!(labels(&talk(part, &[("completion", part.len() - 1)])[2]).contains(&"push".into()));
         let part = "import std.\n";
         assert!(labels(&talk(part, &[("completion", part.len() - 1)])[2]).contains(&"sqlite".into()));
         let part = "let total = 1\nprint(total)\npr\n";

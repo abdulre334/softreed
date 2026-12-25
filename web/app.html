@@ -30,6 +30,7 @@ const REED_APP = "@@APP@@";
 {
   const app = JSON.parse(reedText(REED_APP)), $ = (id) => document.getElementById(id);
   reedStyle(app.style);
+  reedIcon(app.assets);
   new Reed({
     ...app, routes: true, wasm: reedBytes(REED_WASM), place: $("app"),
     onOutput: (t) => { console.log(t.trimEnd()); if (!$("app").firstChild) $("console").textContent += t; },
