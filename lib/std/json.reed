@@ -58,5 +58,11 @@ native fn convert[T](value: T, empty: Json) -> Json
 /// Stops the program for functions, bytes and channels, and for a map whose keys are not Str or Int.
 pub fn of[T](value: T) -> Json { convert(value, Json.Null) }
 
+/// Makes a value of your own type: `let notes: List[Note] = json.to(j)?`. The opposite of `of`.
+/// An error says where: `[2].age: expected a whole number, found text`. A missing field is an
+/// error, or `none` if it is optional; names that the type does not have are ignored.
+/// The type must be known at the call, and must not have private fields of another module.
+pub native fn to[T](j: Json) -> Result[T]
+
 /// Reads JSON text. A name that appears twice is an error, and so is nesting deeper than 200.
 pub fn parse(text: Str) -> Result[Json] { read(text, Json.Null) }

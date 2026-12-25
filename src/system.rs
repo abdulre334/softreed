@@ -21,7 +21,7 @@ natives! {
     "std.sqlite.connect" db_connect 1,
     "std.sqlite.run" db_run 5,
     "std.sqlite.script" db_script 2,
-    "std.process.start" process 3,
+    "std.process.start" process 4,
     "std.crypto.hash_password" hash_password 1,
     "std.crypto.verify_password" verify_password 2,
     "std.crypto.random_token" random_token 0,
@@ -63,7 +63,7 @@ mod imp {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Write};
     use std::rc::Rc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     const MAX_BODY: u64 = 64 << 20;
 
@@ -337,7 +337,7 @@ mod imp {
 
     // ---- processes ----
 
-    /// (program, arguments, input) -> [exit code, output, error output]
+    /// (program, arguments, input, time limit or -1) -> [exit code, output, error output]
     pub fn process(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         let (program, args, input) = (get!(a, 0, Str).to_string(), texts(&a[1])?, get!(a, 2, Str).to_string());
         if !h.perms.run.has(&[&program]) {
@@ -358,13 +358,59 @@ mod imp {
             // The program may end without reading everything; that is not a mistake.
             stdin.map(|mut s| s.write_all(input.as_bytes()).ok())
         });
-        let out = child.wait_with_output();
+        // Both outputs are read at the same time, or a full one would block the program.
+        let (tell, hear) = std::sync::mpsc::channel();
+        let pipes: [Option<Box<dyn Read + Send>>; 2] =
+            [child.stdout.take().map(|p| Box::new(p) as _), child.stderr.take().map(|p| Box::new(p) as _)];
+        for (i, pipe) in pipes.into_iter().enumerate() {
+            let tell = tell.clone();
+            std::thread::spawn(move || {
+                let mut bytes = vec![];
+                let read = pipe.map_or(Ok(0), |mut p| p.read_to_end(&mut bytes));
+                tell.send((i, read.map(|_| bytes))).ok();
+            });
+        }
+        let begin = Instant::now();
+        let limit = u64::try_from(*get!(a, 3, Int)).ok().map(Duration::from_millis);
+        let stop = |mut child: std::process::Child| {
+            // It may have ended by itself in this moment.
+            child.kill().ok();
+            child.wait().ok();
+        };
+        let (mut texts, mut missing) = ([String::new(), String::new()], 2);
+        let mut status = None;
+        while missing > 0 || status.is_none() {
+            if h.cancel.as_ref().is_some_and(|c| c.wanted()) {
+                stop(child);
+                return Err(crate::task::STOPPED.into());
+            }
+            if limit.is_some_and(|l| begin.elapsed() >= l) {
+                stop(child);
+                let ms = limit.unwrap_or_default().as_millis();
+                return Ok(Value::fail(format!("\"{program}\" took longer than {ms} ms and was stopped")));
+            }
+            if status.is_none() {
+                status = match child.try_wait() {
+                    Ok(s) => s,
+                    Err(e) => return Ok(Value::fail(format!("\"{program}\" failed: {e}"))),
+                };
+            }
+            if missing == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+                continue;
+            }
+            let rest = limit.map_or(Duration::from_millis(20), |l| l.saturating_sub(begin.elapsed()).min(Duration::from_millis(20)));
+            if let Ok((i, read)) = hear.recv_timeout(rest) {
+                missing -= 1;
+                match read {
+                    Ok(bytes) => texts[i] = String::from_utf8_lossy(&bytes).into_owned(),
+                    Err(e) => return Ok(Value::fail(format!("\"{program}\" failed: {e}"))),
+                }
+            }
+        }
         writer.join().ok();
-        let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
-        Ok(match out {
-            Ok(o) => Value::ok(strs(vec![o.status.code().unwrap_or(-1).to_string(), text(o.stdout), text(o.stderr)])),
-            Err(e) => Value::fail(format!("\"{program}\" failed: {e}")),
-        })
+        let [out, errors] = texts;
+        Ok(Value::ok(strs(vec![status.and_then(|s| s.code()).unwrap_or(-1).to_string(), out, errors])))
     }
 
     // ---- secrets ----

@@ -9,13 +9,23 @@ pub struct Output {
     pub fn is_ok(self) -> Bool { self.code == 0 }
 }
 
-native fn start(program: Str, arguments: List[Str], input: Str) -> Result[List[Str]]
+native fn start(program: Str, arguments: List[Str], input: Str, limit: Int) -> Result[List[Str]]
 
 /// Starts a program and waits until it ends. No shell is involved: each argument arrives
-/// exactly as written, so text from outside cannot add commands.
+/// exactly as written, so text from outside cannot add commands. Waits as long as it takes:
+/// use `run_within` for programs that may hang.
 pub fn run(program: Str, arguments: List[Str]) -> Result[Output] { run_with_input(program, arguments, "") }
 
 pub fn run_with_input(program: Str, arguments: List[Str], input: Str) -> Result[Output] {
-    let parts = start(program, arguments, input)?
+    output(start(program, arguments, input, -1)?)
+}
+
+/// Like `run`, but stops the program after `ms` milliseconds and then gives an error.
+/// Programs that it started itself are not stopped.
+pub fn run_within(ms: Int, program: Str, arguments: List[Str]) -> Result[Output] {
+    output(start(program, arguments, "", ms.max(0))?)
+}
+
+fn output(parts: List[Str]) -> Result[Output] {
     ok(Output { code: parts[0].to_int() ?? -1, text: parts[1], errors: parts[2] })
 }

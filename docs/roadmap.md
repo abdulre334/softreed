@@ -26,7 +26,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 
 This release candidate becomes 1.0.0 when all of these are true:
 
-1. `self-check.cmd` passes on real Windows, with Chrome, for this candidate. **Passed on 25 December 2026** with 1.0.0-rc.3, 9 of 9. Not yet repeated for rc.4, which adds `web.canvas`.
+1. `self-check.cmd` passes on real Windows, with Chrome, for this candidate. **Passed on 25 December 2026** with 1.0.0-rc.3, 9 of 9. Not yet repeated for rc.4 and rc.5.
 2. The CI workflow has run on GitHub, on Windows and Linux.
 3. The owner has settled the name. Nobody has searched trademark registers for "SoftReed".
 

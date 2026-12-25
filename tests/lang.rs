@@ -658,3 +658,24 @@ fn habits_from_other_languages_get_help() {
         rejects(program, hint);
     }
 }
+
+#[test]
+fn typed_json_needs_a_type_that_json_can_hold() {
+    let to = |ty: &str| {
+        format!("import std.json\nstruct F {{ f: fn(Int) -> Int }}\nstruct G[T] {{ next: G[List[T]]? }}\nlet v: Result[{ty}] = json.to(json.Json.Null)\nprint(v)")
+    };
+    prints(&to("Int?"), "ok(none)");
+    prints(&to("()"), "ok(())");
+    rejects(&to("F"), "fn(Int) -> Int cannot be read from JSON");
+    rejects(&to("Map[Bool, Int]"), "only maps with Str or Int as keys");
+    rejects(&to("G[Int]"), "too large");
+    rejects(&to("Error"), "Error cannot be read from JSON");
+    rejects("import std.json\nprint(json.to(json.Json.Null).is_ok())", "cannot work out which type to read");
+    rejects("import std.json\nlet f = json.to", "can only be called directly");
+    rejects(
+        "import std.json\nfn load[T](j: json.Json) -> Result[T] { json.to(j) }\nlet a: Result[Int] = load(json.Json.Null)",
+        "needs a real type here, not a type parameter",
+    );
+    // A module that makes its values itself keeps that right.
+    rejects("import std.json\nimport std.web\nlet v: Result[web.Step[Int, Int]] = json.to(json.Json.Null)", "cannot be read from JSON");
+}

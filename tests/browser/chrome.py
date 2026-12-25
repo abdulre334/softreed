@@ -73,6 +73,45 @@ web.run(0, view, fn(n: Int, m: Int) { n + m })
     ok([at(10,10),at(11,10),at(40,20),at(30,35),at(2,2)]==["255,0,0,255","0,0,255,255","0,255,0,255","255,255,255,255","0,0,0,255"],"canvas draws exact pixels")
     g.get_by_role("button",name="move").click(); wait(g,"document.querySelector('canvas').getContext('2d').getImageData(15,10,1,1).data[0]==255"); ok(at(10,10)=="0,0,255,255","canvas is drawn again after a change")
     ok(g.get_by_role("img",name="a red square").count()==1 and not g.errs,"canvas has a description "+str(g.errs))
+    # keys, places on a drawing, the clipboard
+    (work / "input.reed").write_text("""import std.web
+struct State { said: Str, held: Set[Str] }
+enum Msg { Path(Str), Key(Str, Bool), At(Int, Int, Bool), Name(Str), Copy, Copied(Bool)}
+fn view(s: State) -> web.Node[Msg] {
+    web.page("Input", [
+        web.text(s.said), web.text("held {s.held}"), web.field("Name", "", Msg.Name),
+        web.canvas("board", 100, 50, [web.Shape.Rect(0, 0, 100, 50, "#eee")]).class("big").on_point(Msg.At),
+        web.button("copy", Msg.Copy)
+    ]).on_key(Msg.Key)
+}
+fn update(old: State, m: Msg) -> web.Step[State, Msg] {
+    var s = old
+    match m {
+        Msg.Path(p) => if p == "/alone" { return web.step_with(s, [web.copy("nobody asked", Msg.Copied)]) }
+        Msg.Key(name, down) => { _ = if down { s.held.add(name) } else { s.held.remove(name) } }
+        Msg.At(x, y, first) => s.said = "{s.said} {x},{y},{first}"
+        Msg.Name(_) => s.said = "typed"
+        Msg.Copy => return web.step_with(s, [web.copy("Salam \\"SoftReed\\" 1", Msg.Copied)])
+        Msg.Copied(done) => s.said = "copied {done}"
+    }
+    web.step(s)
+}
+web.launch(web.step(State { said: "", held: Set.from([]) }), view, update, Msg.Path)
+""")
+    (work / "input.css").write_text(".reed-app .big { width: 400px !important; }")
+    subprocess.run([reed, "build", "input.reed"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+    cx.grant_permissions(["clipboard-read","clipboard-write"])
+    g=page("input.html"); g.wait_for_selector("canvas"); held=lambda t: wait(g,"t => document.querySelectorAll('main > p')[1].textContent=='held '+t",t)
+    g.keyboard.down("w"); g.keyboard.down("ArrowLeft"); held('Set["ArrowLeft", "w"]'); g.keyboard.up("w"); held('Set["ArrowLeft"]'); ok(True,"two keys at once, and letting go")
+    g.evaluate("dispatchEvent(new Event('blur'))"); held('Set[]'); g.keyboard.up("ArrowLeft"); ok(True,"leaving the window lets go of keys")
+    g.get_by_label("Name").press("w"); g.wait_for_timeout(200); ok("held Set[]" in g.inner_text("main") and "typed" in g.inner_text("main"),"typing in a field is not a key for the app")
+    g.locator("h1,main").first.evaluate("() => document.activeElement.blur()"); g.keyboard.press("Control+b"); g.wait_for_timeout(150); ok("held Set[]" in g.inner_text("main"),"shortcuts stay with the browser")
+    box=g.locator("canvas").bounding_box(); g.mouse.move(box["x"]+4*10+1,box["y"]+4*5+1); g.mouse.down(); g.wait_for_timeout(120); g.mouse.move(box["x"]+4*99+1,box["y"]+4*49+1); g.wait_for_timeout(120); g.mouse.up(); g.mouse.move(box["x"]+9,box["y"]+9); g.wait_for_timeout(120)
+    ok("10,5,true 99,49,false" in g.inner_text("main") and "2,2" not in g.inner_text("main"),"places on a stretched canvas: "+g.inner_text("main p >> nth=0"))
+    g.get_by_role("button",name="copy").click(); g.get_by_text("copied true").wait_for(); ok(g.evaluate("navigator.clipboard.readText()")=='Salam "SoftReed" 1',"copy fills the clipboard")
+    # Whatever this test asks a page counts as a click for Chrome, so it waits first.
+    h=page("input.html#/alone"); h.wait_for_timeout(1500); h.get_by_text("copied false").wait_for(); ok(g.evaluate("navigator.clipboard.readText()").startswith("Salam"),"an app cannot fill the clipboard before anybody clicked"); h.close(); g.bring_to_front()
+    ok(not g.errs,"input: no browser errors "+str(g.errs))
     # expenses
     g=page("expenses.html"); g.get_by_role("button",name="Add an expense").click()
     g.get_by_role("button",name="Add expense").click(); g.wait_for_selector(".alert"); ok("what the money" in g.inner_text(".alert"),"empty form is refused")

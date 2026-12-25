@@ -133,6 +133,25 @@ pub struct TypeInfo {
     pub native: bool,
 }
 
+/// What `json.to` expects at one place, worked out by the checker. Numbers point into `Program::shapes`.
+#[derive(Clone, Debug)]
+pub enum Shape {
+    Unit,
+    Int,
+    Float,
+    Bool,
+    Str,
+    /// `Json` itself: taken as it is.
+    Json,
+    List(u32),
+    Set(u32),
+    /// Are the keys numbers? Then the values.
+    Map(bool, u32),
+    Option(u32),
+    Struct(TypeId, Vec<(String, u32)>),
+    Enum(TypeId, Vec<(String, Vec<u32>)>),
+}
+
 pub enum HFnKind {
     Reed(HFn),
     Native(String),
@@ -145,6 +164,7 @@ pub struct Program {
     pub lambdas: Vec<HFn>,
     pub consts: Vec<HFn>,
     pub types: Vec<TypeInfo>,
+    pub shapes: Vec<Shape>,
     /// For each trait function: which function to call for which type.
     pub dispatch: Vec<Vec<(TypeId, FnId)>>,
     pub entry: Option<HFn>,

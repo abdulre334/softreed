@@ -120,6 +120,7 @@ pub struct Host {
     pub debugger: Option<Debugger>,
     /// State of the random numbers; 0 means: not started.
     pub random: u64,
+    pub shapes: Arc<Vec<crate::hir::Shape>>,
     /// Patterns that were read already.
     patterns: BTreeMap<String, regex_lite::Regex>,
     #[cfg(feature = "native")]
@@ -170,6 +171,7 @@ impl Host {
             deeper: vec![],
             debugger: None,
             random: 0,
+            shapes: Arc::default(),
             patterns: BTreeMap::new(),
             #[cfg(feature = "native")]
             dbs: vec![],
@@ -210,6 +212,9 @@ impl Host {
             Access::None => Err(denied()),
             Access::All => Ok(p.to_path_buf()),
             Access::Under(roots) => {
+                if cfg!(windows) && special_on_windows(path) {
+                    return Err(denied());
+                }
                 let full = resolve(p).ok_or_else(denied)?;
                 if roots.iter().any(|r| full.starts_with(r)) {
                     Ok(full)
@@ -235,6 +240,22 @@ impl Host {
     pub fn write_path(&self, p: &str) -> Result<PathBuf, Stop> {
         self.allow(&self.perms.write, "write", p)
     }
+}
+
+/// Names that Windows does not treat as a file in that folder: devices like `CON`, also with an
+/// ending, and hidden streams like `notes.txt:secret`. A limit to a folder must not let them through.
+pub fn special_on_windows(path: &str) -> bool {
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    let bytes = path.as_bytes();
+    let drive = bytes.len() > 1 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    path[if drive { 2 } else { 0 }..].split(['/', '\\']).any(|part| {
+        let name = part.split(['.', ':']).next().unwrap_or("").trim_end().to_lowercase();
+        let port = name.strip_prefix("com").or(name.strip_prefix("lpt")).is_some_and(|n| {
+            let mut n = n.chars();
+            n.next().is_some_and(|c| c.is_ascii_digit() || "¹²³".contains(c)) && n.next().is_none()
+        });
+        part.contains(':') || port || ["con", "prn", "aux", "nul", "conin$", "conout$"].contains(&name.as_str())
+    })
 }
 
 /// The real path; for something that does not exist yet, that of its nearest existing parent.
@@ -882,6 +903,17 @@ pub static TABLE: &[Native] = &[
         },
         2,
     ),
+    (
+        "std.json.to",
+        |h, _, a| {
+            let shape = u32::try_from(*get!(a, 1, Int)).map_err(|_| wrong())?;
+            Ok(match crate::json::decode(&a[0], shape, &h.shapes) {
+                Ok(v) => Value::ok(v),
+                Err(e) => Value::fail(e),
+            })
+        },
+        2,
+    ),
     ("std.json.write", |_, _, a| crate::json::write(&a[0]).map(Value::str).ok_or_else(wrong), 1),
     // ---- Bytes ----
     ("Bytes.len", |_, _, a| Ok(int(get_bytes(&a[0])?.len())), 1),
@@ -1075,4 +1107,51 @@ fn table() -> impl Iterator<Item = &'static Native> {
 pub fn get(id: u16) -> &'static Native {
     let i = id as usize;
     TABLE.get(i).unwrap_or_else(|| &crate::system::TABLE[i - TABLE.len()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::special_on_windows;
+
+    #[test]
+    fn names_that_are_not_files_on_windows() {
+        let special = [
+            "CON",
+            "data/nul",
+            r"data\aux.txt",
+            "Com1",
+            "lpt9.log.txt",
+            "con .txt",
+            "a/prn/b",
+            "notes.txt:hidden",
+            "a.txt::$DATA",
+            "COM¹",
+            r"C:\x\nul",
+            r"\\?\C:\x\con",
+            "c:x:y",
+            "CONOUT$",
+        ];
+        for p in special {
+            assert!(special_on_windows(p), "{p}");
+        }
+        let normal = [
+            "data/notes.db",
+            r"C:\Users\Hp\console.txt",
+            r"\\?\C:\data\a.txt",
+            "com",
+            "com10",
+            "computer",
+            "null",
+            "auxiliary/a.txt",
+            "..",
+            ".",
+            "",
+            "D:data",
+            "naïve.txt",
+            "c",
+        ];
+        for p in normal {
+            assert!(!special_on_windows(p), "{p}");
+        }
+    }
 }

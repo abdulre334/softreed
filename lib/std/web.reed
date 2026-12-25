@@ -23,6 +23,14 @@ pub struct Node[M] {
         n.children.push(element("span", [Attr.Set("class", "error"), Attr.Set("role", "alert")], [plain(message)]))
         n
     }
+    /// Hears every key while this part is on the screen, except while somebody types in a field:
+    /// the name (`"a"`, `"ArrowLeft"`, `" "`), then `true` when it goes down and `false` when it
+    /// comes up. Offer buttons too: phones have no keys.
+    pub fn on_key(self, message: fn(Str, Bool) -> M) -> Node[M] { self.with(Attr.Key(message)) }
+    /// For `canvas`: x and y in its pixels when somebody presses there, and again while they move
+    /// with the button down. The last value is `true` for the first place. Offer another way for
+    /// people who use the keyboard.
+    pub fn on_point(self, message: fn(Int, Int, Bool) -> M) -> Node[M] { self.with(Attr.Point(message)) }
 
     fn with(self, attr: Attr[M]) -> Node[M] {
         if self.tag == "" { return self }
@@ -38,6 +46,8 @@ enum Attr[M] {
     Change(fn(Str) -> M)
     Toggle(fn(Bool) -> M)
     Submit(M)
+    Key(fn(Str, Bool) -> M)
+    Point(fn(Int, Int, Bool) -> M)
 }
 
 pub enum Look {
@@ -78,7 +88,8 @@ native fn open[S, M](start: Step[S, M], view: fn(S) -> Node[M], update: fn(S, M)
 
 /// The new state, and what the page must do next.
 pub struct Step[S, M] {
-    state: S
+    /// For tests: `update(s, Msg.Add).state`.
+    pub state: S
     jobs: List[Job[M]]
 }
 
@@ -88,6 +99,7 @@ pub enum Job[M] {
     Wait(Int, M)
     Go(Str)
     Back
+    Copy(Str, fn(Int, Str) -> M)
 }
 
 pub fn step[S, M](state: S) -> Step[S, M] { Step { state: state, jobs: [] } }
@@ -122,6 +134,11 @@ pub fn send[M](method: Str, address: Str, headers: Map[Str, Str], body: Str, on_
 
 /// Sends a message after some time.
 pub fn after[M](ms: Int, message: M) -> Job[M] { Job.Wait(ms, message) }
+/// Puts text into the clipboard, as an answer to a click or a key. The message gets `false` if the
+/// browser refused; show the text then, so that people can copy it themselves.
+pub fn copy[M](text: Str, on_done: fn(Bool) -> M) -> Job[M] {
+    Job.Copy(text, fn(status, _) { on_done(status == 1) })
+}
 /// Opens another address of this app, for example `/projects/3`; `on_path` hears about it.
 pub fn go[M](path: Str) -> Job[M] { Job.Go(path) }
 /// Like the back button.

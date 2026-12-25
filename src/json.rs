@@ -1,7 +1,7 @@
 //! Reading and writing JSON (RFC 8259) for `std.json`. In Rust because services do little
 //! else; the same code runs in the browser build. The variants of `Json` are numbered in
 //! the order of `lib/std/json.reed`.
-use crate::hir::TypeInfo;
+use crate::hir::{Shape, TypeInfo};
 use crate::types::ids;
 use crate::value::{Obj, Value};
 use std::collections::BTreeMap;
@@ -412,4 +412,136 @@ pub fn convert(v: &Value, ty: u32, types: &[TypeInfo]) -> Result<Value, String> 
         }
     }
     done.pop().ok_or_else(|| "internal error: nothing converted".into())
+}
+
+/// Makes a value of a known type from a `Json` value, or says what does not fit and where.
+pub fn decode(v: &Value, shape: u32, shapes: &[Shape]) -> Result<Value, String> {
+    let mut path = String::new();
+    Decoder { shapes }.value(v, shape, &mut path, 0)
+}
+
+struct Decoder<'a> {
+    shapes: &'a [Shape],
+}
+
+impl Decoder<'_> {
+    fn value(&self, v: &Value, shape: u32, path: &mut String, depth: usize) -> Result<Value, String> {
+        let at = |path: &str| if path.is_empty() { "the value".to_string() } else { path.trim_start_matches('.').to_string() };
+        // `parse` stops at 200 too; a program can build deeper ones itself.
+        if depth > MAX_DEPTH {
+            return Err(format!("{}: nested more than {MAX_DEPTH} levels deep", at(path)));
+        }
+        let inside = match v {
+            Value::Obj(o) => o.fields.first(),
+            _ => None,
+        };
+        let wrong = |path: &str, want: &str| {
+            let found = match (v.tag(), inside) {
+                (NULL, _) => "null",
+                (BOOL, _) => "true or false",
+                (INT, _) => "a whole number",
+                (FLOAT, _) => "a number with decimals",
+                (TEXT, _) => "text",
+                (ARRAY, _) => "a list",
+                _ => "an object",
+            };
+            Err(format!("{}: expected {want}, found {found}", at(path)))
+        };
+        let step = |path: &mut String, part: &str, v: &Value, shape: u32| {
+            let before = path.len();
+            // A message needs the start of a path, not all of it.
+            if before < 300 {
+                *path += part;
+            }
+            let out = self.value(v, shape, path, depth + 1);
+            path.truncate(before);
+            out
+        };
+        let items = |path: &mut String, list: &[Value], shape: u32| -> Result<Vec<Value>, String> {
+            list.iter().enumerate().map(|(i, v)| step(path, &format!("[{i}]"), v, shape)).collect()
+        };
+        Ok(match (self.shapes.get(shape as usize).ok_or("internal error: unknown shape")?, v.tag(), inside) {
+            (Shape::Json, ..) => v.clone(),
+            (Shape::Unit, NULL, _) => Value::Unit,
+            (Shape::Unit, ..) => return wrong(path, "null"),
+            (Shape::Int, INT, Some(n)) => n.clone(),
+            (Shape::Int, ..) => return wrong(path, "a whole number"),
+            (Shape::Float, FLOAT, Some(n)) => n.clone(),
+            (Shape::Float, INT, Some(Value::Int(n))) => Value::Float(*n as f64),
+            (Shape::Float, ..) => return wrong(path, "a number"),
+            (Shape::Bool, BOOL, Some(b)) => b.clone(),
+            (Shape::Bool, ..) => return wrong(path, "true or false"),
+            (Shape::Str, TEXT, Some(t)) => t.clone(),
+            (Shape::Str, ..) => return wrong(path, "text"),
+            (Shape::Option(_), NULL, _) => Value::NONE,
+            (Shape::Option(s), ..) => Value::some(self.value(v, *s, path, depth + 1)?),
+            (Shape::List(s), ARRAY, Some(Value::List(l))) => Value::list(items(path, l, *s)?),
+            (Shape::Set(s), ARRAY, Some(Value::List(l))) => Value::Set(Rc::new(items(path, l, *s)?.into_iter().collect())),
+            (Shape::List(_) | Shape::Set(_), ..) => return wrong(path, "a list"),
+            (Shape::Map(numbers, s), OBJECT, Some(Value::Map(m))) => {
+                let mut out = BTreeMap::new();
+                for (k, v) in m.iter() {
+                    let Value::Str(name) = k else { return Err("internal error: a name is not text".into()) };
+                    let key = match name.parse::<i64>() {
+                        _ if !numbers => k.clone(),
+                        // `json.of` writes numbers like this; anything else could make two names one.
+                        Ok(n) if n.to_string() == name.as_str() => Value::Int(n),
+                        _ => return Err(format!("{}: the name \"{}\" is not a whole number", at(path), short(name))),
+                    };
+                    out.insert(key, step(path, &format!(".{}", short(name)), v, *s)?);
+                }
+                Value::Map(Rc::new(out))
+            }
+            (Shape::Struct(ty, fields), OBJECT, Some(Value::Map(m))) => {
+                let mut out = Vec::with_capacity(fields.len());
+                for (name, s) in fields {
+                    out.push(match m.get(&Value::str(name.as_str())) {
+                        Some(v) => step(path, &format!(".{name}"), v, *s)?,
+                        None if matches!(self.shapes.get(*s as usize), Some(Shape::Option(_))) => Value::NONE,
+                        None => return Err(format!("{}: `{name}` is missing", at(path))),
+                    });
+                }
+                Value::make(*ty, 0, out)
+            }
+            (Shape::Map(..) | Shape::Struct(..), ..) => return wrong(path, "an object"),
+            (Shape::Enum(ty, variants), tag, inside) => {
+                let (name, content) = match (tag, inside) {
+                    (TEXT, Some(Value::Str(name))) => (name.as_str(), None),
+                    (OBJECT, Some(Value::Map(m))) if m.len() == 1 => match m.iter().next() {
+                        Some((Value::Str(name), v)) => (name.as_str(), Some(v)),
+                        _ => return wrong(path, "one variant"),
+                    },
+                    _ => return wrong(path, "the name of a variant, or an object with one name"),
+                };
+                let names = || variants.iter().map(|v| v.0.as_str()).take(12).collect::<Vec<_>>().join(", ");
+                let Some(i) = variants.iter().position(|v| v.0 == name) else {
+                    return Err(format!("{}: \"{}\" is not one of {}", at(path), short(name), names()));
+                };
+                let payload = &variants[i].1;
+                let part = format!(".{name}");
+                let fields = match (payload.as_slice(), content) {
+                    ([], None) => vec![],
+                    ([one], Some(v)) => vec![step(path, &part, v, *one)?],
+                    ([_, _, ..], Some(Value::Obj(o))) if o.tag == ARRAY => match &o.fields[0] {
+                        Value::List(l) if l.len() == payload.len() => {
+                            let each = l.iter().zip(payload).enumerate();
+                            each.map(|(i, (v, s))| step(path, &format!("{part}[{i}]"), v, *s)).collect::<Result<_, _>>()?
+                        }
+                        _ => return Err(format!("{}: \"{name}\" needs a list of {} values", at(path), payload.len())),
+                    },
+                    ([], Some(_)) => return Err(format!("{}: \"{name}\" has no contents, write only its name", at(path))),
+                    (_, _) => return Err(format!("{}: \"{name}\" needs its contents: {{\"{name}\": ...}}", at(path))),
+                };
+                Value::make(*ty, i as u32, fields)
+            }
+        })
+    }
+}
+
+/// The start of a text from outside, for a message.
+fn short(s: &str) -> String {
+    match s.char_indices().nth(40) {
+        Some((i, _)) => format!("{}...", &s[..i]),
+        None => s.into(),
+    }
 }

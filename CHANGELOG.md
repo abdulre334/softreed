@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0-rc.5 (not released)
+
+What building real apps showed to be missing. Programs for rc.4 run unchanged.
+
+**New**
+- **`json.to`** makes your own types from JSON: `let notes: List[Note] = json.to(j)?`. Errors name the place: `[2].age: expected a whole number, found text`. A missing field is an error, never a silent zero ([decision 25](docs/adr/0025-typed-json.md)).
+- **Browser:** keys (`.on_key`), places on a canvas (`.on_point`) and the clipboard (`web.copy`) ([decision 26](docs/adr/0026-keys-places-clipboard.md)).
+- **`process.run_within`** stops a program that takes too long. `task.within` now stops programs started inside it; before, it waited for them.
+- `update(...).state`: apps made with `web.launch` can be tested.
+
+**Fixed**
+- **Security, Windows:** a permission for one folder let a program write hidden streams like `notes.txt:x` in it (seen under Wine). Now refused, and so are all device names like `CON`.
+- The README still said release candidate 3.
+
+**Speed:** three of four measured programs are as fast as in rc.4; the sieve is about 5% slower. No code on its path changed, so the likely reason is where the compiler puts the machine code; this is not proven.
+
 ## 1.0.0-rc.4 (not released)
 
 **New**

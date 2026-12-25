@@ -335,3 +335,29 @@ fn main() -> Result[()] {
     });
     assert!(s.get("/hit").ends_with("\r\n\r\n81"));
 }
+
+#[test]
+fn programs_that_hang_can_be_stopped() {
+    let dir = folder("hang");
+    std::fs::write(dir.join("slow.reed"), "import std.time\nprint(\"started\")\ntime.sleep(20000)").unwrap();
+    std::fs::write(dir.join("big.reed"), "for i in 0..60000 { print(\"line {i}\")\neprint(\"{i}\") }").unwrap();
+    let text = format!(
+        r#"
+import std.process
+import std.task
+import std.time
+let program = "{}"
+let begin = time.now_ms()
+match process.run_within(400, program, ["run", "slow.reed"]) {{ ok(_) => print("?"), err(e) => print(e.message.contains("took longer than 400 ms")) }}
+// The limit of a task counts too.
+match task.within(400, fn() {{ process.run(program, ["run", "slow.reed"]) }}) {{ some(_) => print("?"), none => print("stopped") }}
+print(time.now_ms() - begin < 8000)
+let o = process.run_within(60000, program, ["run", "big.reed"])?
+print("{{o.code}} {{o.text.lines().len()}} {{o.errors.lines().len()}}")
+"#,
+        REED.replace('\\', "\\\\")
+    );
+    let (code, out, err) = reed(&dir, &text, &["--allow-run"]);
+    assert_eq!((code, out.as_str()), (0, "true\nstopped\ntrue\n0 60000 60000\n"), "{err}");
+    std::fs::remove_dir_all(dir).ok();
+}

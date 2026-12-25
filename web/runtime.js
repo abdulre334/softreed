@@ -108,6 +108,8 @@ function reedUpdate(el, node, send, fresh) {
   if (node.on.click !== undefined) el.onclick = () => send(el, "click", ""); else el.onclick = null;
   if (node.on.input !== undefined) el.oninput = () => send(el, "input", el.value); else el.oninput = null;
   if (node.on.toggle !== undefined) el.onchange = () => send(el, "toggle", String(el.checked)); else el.onchange = null;
+  send.keys(el, node.on.key !== undefined);
+  if (node.t === "canvas") reedPoints(el, node.on.point !== undefined ? send : null);
   if (node.t === "form") el.onsubmit = (e) => { e.preventDefault(); if (el.reed.on.submit !== undefined) send(el, "submit", ""); };
 }
 
@@ -136,6 +138,33 @@ function reedDraw(el, a) {
   }
 }
 
+// Places on a drawing, counted in its own pixels whatever its size on the screen.
+function reedPoints(el, send) {
+  const at = (e, first) => {
+    const box = el.getBoundingClientRect(), a = el.reed.a;
+    const place = (v, size) => Math.max(0, Math.min(Number(size) - 1, Math.floor(v * size)));
+    send(el, "point", [place((e.clientX - box.left) / box.width, a.width), place((e.clientY - box.top) / box.height, a.height), first ? 1 : 0].join(" "));
+  };
+  el.style.touchAction = send ? "none" : "";
+  el.onpointerdown = send && ((e) => { if (e.button === 0) { el.setPointerCapture(e.pointerId); at(e, true); } });
+  // When the program is slower than the hand, places in between are left out.
+  el.onpointermove = send && ((e) => { if (el.hasPointerCapture(e.pointerId) && !send.behind()) at(e, false); });
+}
+
+// Only while the browser still remembers a click or key: a page must not fill the clipboard by itself.
+async function reedCopy(text) {
+  if (navigator.userActivation && !navigator.userActivation.isActive) return false;
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch (_) { /* no such right here, for example inside a frame: the old way */ }
+  const was = document.activeElement, area = document.createElement("textarea");
+  area.value = text; area.style.position = "fixed"; area.style.opacity = "0";
+  document.body.append(area); area.select();
+  let done = false;
+  try { done = document.execCommand("copy"); } catch (_) { /* refused */ }
+  area.remove(); if (was) was.focus({ preventScroll: true });
+  return done;
+}
+
 // ---- one running program ----
 // opts: wasm (bytes), name, text, modules, stdin, place (element), keep (storage prefix),
 //       assets {path: data address}, net (allowed hosts), routes (use the address of the page),
@@ -161,8 +190,28 @@ class Reed {
     this.send = send;
     this.timers = new Set();
     this.leave = new AbortController();
+    this.keys();
     if (opts.routes) addEventListener("hashchange", () => { this.moved = true; this.post({ kind: "path", path: reedPath() }); }, { signal: this.leave.signal });
     this.post({ kind: "start", wasm: opts.wasm, name: opts.name, text: opts.text, modules: opts.modules, stdin: opts.stdin, path: opts.routes ? reedPath() : "/", seed: reedSeed(), storage: this.saved() });
+  }
+  keys() {
+    const parts = new Set(), down = new Map(), on = { signal: this.leave.signal };
+    this.send.keys = (el, wants) => { if (wants) parts.add(el); else parts.delete(el); };
+    const tell = (text) => { for (const el of parts) if (el.isConnected) this.send(el, "key", text); else parts.delete(el); };
+    const typing = (el) => el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+    const release = (code) => { const name = down.get(code); if (down.delete(code)) tell("0" + name); };
+    addEventListener("keydown", (e) => {
+      // Shortcuts belong to the browser.
+      if (!parts.size || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || typing(e.target)) return;
+      if ((e.key === " " || e.key === "Enter") && e.target instanceof HTMLElement && ["BUTTON", "A"].includes(e.target.tagName)) return;
+      if (e.key === " " || e.key.startsWith("Arrow")) e.preventDefault(); // or the page scrolls
+      if (e.repeat || down.has(e.code)) return;
+      down.set(e.code, e.key);
+      tell("1" + e.key);
+    }, on);
+    addEventListener("keyup", (e) => release(e.code), on);
+    // Keys let go in another window are never heard of.
+    addEventListener("blur", () => { for (const code of [...down.keys()]) release(code); }, on);
   }
   // One message at a time. A waiting message remembers its element and event, not the number
   // of the handler, because the numbers change with every new screen.
@@ -217,6 +266,7 @@ class Reed {
     } else if (j.do === "go") {
       if (this.o.routes) location.hash = j.path;
     } else if (j.do === "back") history.back();
+    else if (j.do === "copy") reedCopy(j.text).then((ok) => done(ok ? 1 : 0, ""));
     else if (j.do === "fetch") reedFetch(j, this.o.net || [], this.leave.signal).then((a) => done(a.status, a.text));
   }
   stop() {

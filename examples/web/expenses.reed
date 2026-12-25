@@ -31,16 +31,13 @@ enum Msg {
 
 // ---- saving ----
 
-fn from_json(j: json.Json) -> Expense? {
-    some(Expense { title: j.get("title")?.text()?, group: j.get("group")?.text()?, amount: j.get("amount")?.int()? })
-}
-
 fn load() -> List[Expense] {
     var out: List[Expense] = []
     let text = web.load("expenses") ?? "[]"
     if let some(data) = json.parse(text).to_option() {
         for item in data.items() ?? [] {
-            if let some(e) = from_json(item) { out.push(e) }
+            // One damaged entry must not hide the others.
+            if let ok(e) = json.to(item) { out.push(e) }
         }
     }
     out

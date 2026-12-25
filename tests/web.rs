@@ -127,6 +127,7 @@ fn addresses_requests_and_timers() {
 import std.web
 import std.random
 enum Msg { Path(Str), Got(Result[web.Answer]), Tick, Open, Leave }
+test "steps" { assert_eq(update("s", Msg.Tick).state, "s tick") }
 fn view(s: Str) -> web.Node[Msg] {
     web.page("t", [web.text(s), web.button("o", Msg.Open), web.button("l", Msg.Leave), web.image("assets/a.png", "A").class("x").class("y")])
 }
@@ -157,5 +158,43 @@ web.launch(web.step("start"), view, update, Msg.Path)
         assert!(ev(Event::Done(3, 0, "no net")).contains("failed no net"));
         assert!(ev(Event::Handler(0, "")).contains(r#"{"do":"go","path":"/b"}"#));
         assert!(ev(Event::Handler(1, "")).contains(r#"{"do":"back"}"#));
+    });
+}
+
+#[test]
+fn keys_places_and_copying() {
+    let app = r#"
+import std.web
+enum Msg { Path(Str), Key(Str, Bool), At(Int, Int, Bool), Copy, Copied(Bool) }
+fn view(s: Str) -> web.Node[Msg] {
+    web.column([web.text(s), web.button("c", Msg.Copy), web.canvas("d", 20, 10, []).on_point(Msg.At)]).on_key(Msg.Key)
+}
+fn update(s: Str, m: Msg) -> web.Step[Str, Msg] {
+    match m {
+        Msg.Path(_) => web.step(s)
+        Msg.Key(name, down) => web.step("key [{name}] {down}")
+        Msg.At(x, y, first) => web.step("at {x} {y} {first}")
+        Msg.Copy => web.step_with(s, [web.copy("a\n\"b\"", Msg.Copied)])
+        Msg.Copied(done) => web.step("copied {done}")
+    }
+}
+web.launch(web.step("start"), view, update, Msg.Path)
+"#;
+    big(move || {
+        let (s, r) = open(app, &[], "");
+        let mut s = s.unwrap();
+        // Handlers are numbered in the order of the screen, the outer part first.
+        assert!(r.contains(r#""on":{"key":0}"#) && r.contains(r#""on":{"point":2}"#), "{r}");
+        let mut ev = |e| s.event(e, 1.0).1;
+        assert!(ev(Event::Handler(0, "1ArrowLeft")).contains("key [ArrowLeft] true"));
+        assert!(ev(Event::Handler(0, "01")).contains("key [1] false"));
+        assert!(ev(Event::Handler(0, "1 ")).contains("key [ ] true"));
+        assert!(ev(Event::Handler(2, "3 9 1")).contains("at 3 9 true"));
+        assert!(ev(Event::Handler(2, "4 9 0")).contains("at 4 9 false"));
+        assert!(ev(Event::Handler(1, "")).contains(r#""jobs":[{"do":"copy","text":"a\u000a\"b\"","id":1}]"#));
+        assert!(ev(Event::Done(1, 0, "")).contains("copied false"));
+        // Damaged messages stop the app with a message, not with a crash.
+        let (running, r) = s.event(Event::Handler(2, "1 x 1"), 1.0);
+        assert!(!running && r.contains("not a place"), "{r}");
     });
 }

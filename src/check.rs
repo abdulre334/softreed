@@ -90,6 +90,9 @@ struct Checker<'a> {
     diags: Vec<Diag>,
     infer: Infer,
     pending: Vec<Pending>,
+    /// Calls of `json.to` whose type is not known yet: (type, place in `shapes`, where)
+    decodes: Vec<(Ty, usize, Span)>,
+    shapes: Vec<Shape>,
     ctx: Vec<FnCtx>,
     /// Type parameters visible here.
     scope: Vec<(String, u32)>,
@@ -199,6 +202,8 @@ pub fn check(mods: &[LoadedModule], entry: u32, mode: Mode) -> Checked {
         diags: vec![],
         infer: Infer::default(),
         pending: vec![],
+        decodes: vec![],
+        shapes: vec![],
         ctx: vec![],
         scope: vec![],
         wheres: vec![],
@@ -468,7 +473,8 @@ impl Checker<'_> {
                 self.impls.iter().filter(|i| i.of == *t).map(|i| (i.target, i.methods.get(name).copied().unwrap_or(default))).collect()
             })
             .collect();
-        Program { fns, lambdas: std::mem::take(&mut self.lambdas), consts, types, dispatch, entry: entry_fn, tests }
+        let shapes = std::mem::take(&mut self.shapes);
+        Program { fns, lambdas: std::mem::take(&mut self.lambdas), consts, types, shapes, dispatch, entry: entry_fn, tests }
     }
 
     fn new_name(&mut self, mi: usize, n: &Ident) {
@@ -993,6 +999,97 @@ impl Checker<'_> {
                 _ => {}
             }
         }
+        for (ty, slot, span) in std::mem::take(&mut self.decodes) {
+            let ty = self.infer.full(&ty);
+            if matches!(ty, Ty::Error | Ty::Never) {
+                continue;
+            }
+            // The first entry of each call is reserved, so the program can name it already.
+            let mut known = vec![(ty.clone(), slot as u32)];
+            let made = self.shape(&ty, &mut known).map(|s| self.shapes[slot] = s);
+            if let Err((why, hint)) = made {
+                self.report(Diag::error(span, why).hint(hint));
+            }
+        }
+    }
+
+    /// The number of the shape of a type, for the inside of another one.
+    fn shape_of(&mut self, ty: &Ty, known: &mut Vec<(Ty, u32)>) -> Result<u32, (String, String)> {
+        if let Some((_, i)) = known.iter().find(|(t, _)| t == ty) {
+            return Ok(*i);
+        }
+        if known.len() >= 1000 {
+            return Err(("the type to read is too large".into(), "read parts of it with `.at(name)`".into()));
+        }
+        let i = self.shapes.len() as u32;
+        self.shapes.push(Shape::Unit);
+        known.push((ty.clone(), i));
+        self.shapes[i as usize] = self.shape(ty, known)?;
+        Ok(i)
+    }
+
+    fn shape(&mut self, ty: &Ty, known: &mut Vec<(Ty, u32)>) -> Result<Shape, (String, String)> {
+        let cannot = |s: &Self, why: &str| Err((format!("{} cannot be read from JSON", s.show(ty)), why.to_string()));
+        let (id, args) = match ty {
+            Ty::Unit => return Ok(Shape::Unit),
+            Ty::Named(id, args) => (*id, args),
+            Ty::Param(_) => return cannot(self, "`json.to` needs a real type here, not a type parameter; call it where the type is known"),
+            Ty::Fn(..) => return cannot(self, "JSON holds data, not functions"),
+            _ => {
+                return Err((
+                    "cannot work out which type to read".into(),
+                    "write the type, for example `let notes: List[Note] = json.to(j)?`".into(),
+                ))
+            }
+        };
+        let d = &self.types[id as usize];
+        let trusted = self.mods[d.module as usize].trusted;
+        match id {
+            ids::INT => return Ok(Shape::Int),
+            ids::FLOAT => return Ok(Shape::Float),
+            ids::BOOL => return Ok(Shape::Bool),
+            ids::STR => return Ok(Shape::Str),
+            ids::LIST => return Ok(Shape::List(self.shape_of(&args[0], known)?)),
+            ids::SET => return Ok(Shape::Set(self.shape_of(&args[0], known)?)),
+            ids::OPTION => return Ok(Shape::Option(self.shape_of(&args[0], known)?)),
+            ids::MAP => {
+                let numbers = match args[0].id() {
+                    Some(ids::STR) => false,
+                    Some(ids::INT) => true,
+                    _ => return cannot(self, "names in JSON are text, so only maps with Str or Int as keys can be read"),
+                };
+                return Ok(Shape::Map(numbers, self.shape_of(&args[1], known)?));
+            }
+            _ if trusted && d.name == "Json" => return Ok(Shape::Json),
+            _ if trusted => return cannot(self, "use a struct, an enum, or a built-in type like List and Map"),
+            _ => {}
+        }
+        // Reading must not get around a module that makes its values itself.
+        if d.module != self.m && d.fields.iter().any(|f| !f.public) {
+            return cannot(self, "it has private fields; let the module that defines it read it");
+        }
+        let map: Vec<(u32, Ty)> = d.params.iter().copied().zip(args.iter().cloned()).collect();
+        if let Some(variants) = &d.variants {
+            let variants: Vec<(String, Vec<Ty>)> =
+                variants.iter().map(|(n, p)| (n.clone(), p.iter().map(|t| t.subst(&map)).collect())).collect();
+            let mut out = vec![];
+            for (name, payload) in variants {
+                let inside = payload.iter().map(|t| self.shape_of(t, known)).collect::<Result<_, _>>()?;
+                out.push((name, inside));
+            }
+            return Ok(Shape::Enum(id, out));
+        }
+        let fields: Vec<(String, Ty)> = d.fields.iter().map(|f| (f.name.clone(), f.ty.subst(&map))).collect();
+        let mut out = vec![];
+        for (name, t) in fields {
+            out.push((name, self.shape_of(&t, known)?));
+        }
+        Ok(Shape::Struct(id, out))
+    }
+
+    fn is_json_to(&self, f: FnId) -> bool {
+        let f = &self.fns[f as usize];
+        f.name == "to" && self.mods[f.module as usize].name == "std.json"
     }
 
     // ---- bodies ----
@@ -1780,6 +1877,9 @@ impl Checker<'_> {
             let n = s.name.clone();
             return self.fail(Diag::error(span, format!("`{n}` has a `mut` parameter, so it can only be called directly")));
         }
+        if self.is_json_to(f) {
+            return self.fail(Diag::error(span, "`json.to` can only be called directly").hint("write `fn(j) { json.to(j) }`"));
+        }
         if self.index.is_some() {
             let words = self.fn_words(f);
             self.use_of(span, self.fns[f as usize].decl.name.span, words);
@@ -2204,6 +2304,12 @@ impl Checker<'_> {
             return self.fail(
                 Diag::error(span, "the type of this value is too large").hint("use a struct without type parameters for part of it"),
             );
+        }
+        if self.is_json_to(f) {
+            let wanted = map.last().map_or(Ty::Error, |m| m.1.clone());
+            out.push((false, H { kind: HK::Lit(Lit::Int(self.shapes.len() as i64)), span }));
+            self.decodes.push((wanted, self.shapes.len(), at));
+            self.shapes.push(Shape::Unit);
         }
         (H { kind: HK::Call(f, out), span }, ty)
     }

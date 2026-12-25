@@ -20,7 +20,7 @@ In a project, `allow = ["read=data", "env"]` in `reed.toml` does the same. **Rea
 
 A program made with `reed build --exe` carries its permissions. **Starting somebody's `.exe` is like starting any other program**: whoever made it chose the permissions, and could have changed the machine inside.
 
-Folder limits resolve links and `..` before comparing. A link that points outside, or to nothing, is refused.
+Folder limits resolve links and `..` before comparing, and on Windows they refuse device names such as `CON` and hidden streams such as `file.txt:x`. A link that points outside, or to nothing, is refused.
 
 ## In a browser
 
@@ -53,7 +53,6 @@ Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as
 - **This is not a sandbox for hostile code.** A program can use all memory and processor time. One text or list operation is limited to 1 GB, but a loop is not. For hostile code use a container or virtual machine as well.
 - Between checking a path and using it, another program could swap a folder for a link. Do not give folder permission to a place where untrusted users can write.
 - On Windows, `.bat` and `.cmd` files interpret their arguments themselves. Do not pass text from outside to them.
-- On Windows, device names such as `CON` and alternate data streams (`file.txt:x`) inside an allowed folder are not handled specially.
 - Error messages from the VM can contain data from your program. Do not show them to strangers.
 - `examples/notes` refuses a name after ten wrong passwords in ten minutes, so somebody who knows a name can keep its owner out. Behind a proxy it cannot tell visitors apart; limit requests for each address in the proxy.
 - A task can use a processor forever unless you set a limit with `task.within`; a request to a server is stopped after some ten seconds of computing, but not while it waits for a channel.

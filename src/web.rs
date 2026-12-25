@@ -46,6 +46,10 @@ enum Handler {
     Text(Value),
     /// Makes the message from the state of a checkbox.
     Bool(Value),
+    /// Makes the message from a key and whether it went down: `1ArrowLeft`, `0ArrowLeft`.
+    Key(Value),
+    /// Makes the message from a place on a drawing and whether it is the first: `12 40 1`.
+    Point(Value),
 }
 
 /// Splits `5:hello2:hi` into its parts; lengths are in bytes.
@@ -218,6 +222,17 @@ impl Session {
                     let f = f.clone();
                     self.call(&f, vec![Value::Bool(value == "true")])?
                 }
+                Some(Handler::Key(f)) => {
+                    let f = f.clone();
+                    let name = value.strip_prefix(['0', '1']).ok_or("internal error: not a key")?;
+                    self.call(&f, vec![Value::str(name), Value::Bool(value.starts_with('1'))])?
+                }
+                Some(Handler::Point(f)) => {
+                    let f = f.clone();
+                    let n: Vec<i64> = value.split(' ').filter_map(|n| n.parse().ok()).collect();
+                    let [x, y, first] = n.as_slice() else { return Err("internal error: not a place".into()) };
+                    self.call(&f, vec![Value::Int(*x), Value::Int(*y), Value::Bool(*first == 1)])?
+                }
             },
             Event::Path(p) => match self.path_message(p)? {
                 Some(m) => m,
@@ -281,6 +296,11 @@ impl Session {
                 (3, []) => {
                     r.text("do", "back");
                     None
+                }
+                (4, [Value::Str(text), f]) => {
+                    r.text("do", "copy");
+                    r.text("text", text);
+                    Some(Waiting::Answer(f.clone()))
                 }
                 _ => return Err(wrong()),
             };
@@ -376,6 +396,8 @@ fn node(v: &Value, handlers: &mut Vec<Handler>, out: &mut String, left: &mut usi
             (2, [f]) => ("input", Handler::Text(f.clone())),
             (3, [f]) => ("toggle", Handler::Bool(f.clone())),
             (4, [m]) => ("submit", Handler::Message(m.clone())),
+            (5, [f]) => ("key", Handler::Key(f.clone())),
+            (6, [f]) => ("point", Handler::Point(f.clone())),
             _ => return Err(wrong()),
         };
         on.raw(event, &handlers.len().to_string());

@@ -101,15 +101,64 @@ web.run(State { name: "", loud: false }, view, update)
 | Controls | `button button_as field number_field date_field secret_field text_area checkbox choice form tabs` |
 | Data | `table bars line_chart` |
 | Drawing | `canvas` with `Shape.Rect Shape.Line Shape.Circle` |
-| On any part | `.class(name)`, `.error(message)`, `.described(text)` |
+| On any part | `.class(name)`, `.error(message)`, `.described(text)`, `.on_key(message)`; on a canvas also `.on_point(message)` |
 | Keeping data | `save load` |
-| Addresses, servers, time | `launch step step_with go back segments fetch post_json send after` |
+| Addresses, servers, time | `launch step step_with go back segments fetch post_json send after copy` |
 
 Details are in the [library reference](library.md#stdweb). Screens are functions, so your own components are just functions that return a `web.Node`.
 
 **Several screens:** keep the name of the screen in the state and choose with `match`; `examples/web/expenses.reed` shows this with `web.tabs`. With `web.launch` each screen can have its own address.
 
-**Testing:** `update` is an ordinary function. Test it with `reed test`, no browser needed.
+**Testing:** `update` is an ordinary function. Test it with `reed test`, no browser needed. With `web.launch` the new state is in `.state`: `assert_eq(update(s, Msg.Add).state.count, 1)`.
+
+**Where SoftReed ends:** the program decides what is on the screen, what happens and what is saved. The page itself is HTML, CSS and WebAssembly: `reed build` makes the HTML, a small script draws the screen, and the look is CSS that you may write yourself.
+
+## Keys, drawing by hand, the clipboard
+
+```reed web
+import std.web
+
+struct State {
+    x: Int
+    dots: List[web.Shape]
+    note: Str
+}
+
+enum Msg {
+    Path(Str)
+    Key(Str, Bool)
+    Draw(Int, Int, Bool)
+    Copy
+    Copied(Bool)
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    web.page("Draw", [
+        web.canvas("Your drawing", 300, 150, s.dots.concat([web.Shape.Rect(s.x, 140, 20, 10, "#0b5cff")])).on_point(Msg.Draw),
+        web.button("Copy the number of dots", Msg.Copy),
+        web.text(s.note)
+    ]).on_key(Msg.Key)
+}
+
+fn update(old: State, msg: Msg) -> web.Step[State, Msg] {
+    var s = old
+    match msg {
+        Msg.Path(_) => ()
+        // `true` when the key goes down, `false` when it comes up.
+        Msg.Key("ArrowLeft", true) => s.x -= 10
+        Msg.Key("ArrowRight", true) => s.x += 10
+        Msg.Key(_, _) => ()
+        Msg.Draw(x, y, _) => s.dots.push(web.Shape.Circle(x, y, 3, "#e4572e"))
+        Msg.Copy => return web.step_with(s, [web.copy("{s.dots.len()} dots", Msg.Copied)])
+        Msg.Copied(done) => s.note = if done { "Copied." } else { "The browser refused. Dots: {s.dots.len()}" }
+    }
+    web.step(s)
+}
+
+fn main() { web.launch(web.step(State { x: 0, dots: [], note: "" }), view, update, Msg.Path) }
+```
+
+Keys that are typed into a field, and shortcuts like Ctrl+C, do not reach the app. For a game, remember which keys are down and move with `web.after`. Phones have no keys, so offer buttons too.
 
 ## Your own look
 

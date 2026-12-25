@@ -44,3 +44,79 @@ test "deep nesting is an error, not a crash" {
     assert(json.parse("[".repeat(100000)).is_ok() == false)
     assert(json.parse("[".repeat(150) + "]".repeat(150)).is_ok())
 }
+
+struct Person {
+    name: Str
+    age: Int
+    nick: Str?
+    tags: Set[Str]
+    pay: Pay
+}
+
+enum Pay {
+    Free
+    Hourly(Float)
+    Range(Int, Int)
+}
+
+struct Tree {
+    value: Int
+    below: List[Tree]
+}
+
+struct Page[T] {
+    items: List[T]
+    next: Int?
+}
+
+fn person(text: Str) -> Result[Person] { json.to(json.parse(text)?) }
+fn why(text: Str) -> Str {
+    match person(text) { ok(p) => "read: {p}", err(e) => e.message }
+}
+
+test "a value survives the way to JSON and back" {
+    let all = [
+        Person { name: "Sana \"S\" 😀", age: -9223372036854775807, nick: some(""), tags: Set.from(["b", "a"]), pay: Pay.Free },
+        Person { name: "", age: 0, nick: none, tags: Set.from([]), pay: Pay.Hourly(2.0) },
+        Person { name: "x", age: 1, nick: none, tags: Set.from([]), pay: Pay.Range(1, 2) }
+    ]
+    let back: List[Person] = json.to(json.parse(json.of(all).encode())?)?
+    assert_eq(back, all)
+    let tree = Tree { value: 1, below: [Tree { value: 2, below: [Tree { value: 3, below: [] }] }, Tree { value: 4, below: [] }] }
+    assert_eq(json.to(json.of(tree))?, tree)
+    let page: Page[Map[Int, List[Float?]]] = json.to(json.parse(r#"{"items":[{"-5":[1,null,2.5]}],"next":7}"#)?)?
+    assert_eq(page, Page { items: [[-5: [some(1.0), none, some(2.5)]]], next: some(7) })
+    let mixed: Map[Str, json.Json] = json.to(json.parse(r#"{"a":1,"b":[true]}"#)?)?
+    assert_eq(mixed["b"].item(0).bool(), some(true))
+}
+
+test "missing, extra and wrong fields" {
+    let good = r#"{"name":"a","age":1,"tags":["x","x"],"pay":"Free","unknown":[1]}"#
+    assert_eq(person(good)?.nick, none)
+    assert_eq(person(good)?.tags.len(), 1)
+    assert_eq(why(good.replace("\"age\":1,", "")), "the value: `age` is missing")
+    assert_eq(why(good.replace(":1,", ":\"1\",")), "age: expected a whole number, found text")
+    assert_eq(why(good.replace(":1,", ":1.0,")), "age: expected a whole number, found a number with decimals")
+    assert_eq(why(good.replace(":1,", ":null,")), "age: expected a whole number, found null")
+    assert_eq(why(good.replace("\"x\",\"x\"", "\"x\",2")), "tags[1]: expected text, found a whole number")
+    assert_eq(why(good.replace("\"Free\"", "\"free\"")), "pay: \"free\" is not one of Free, Hourly, Range")
+    assert_eq(why(good.replace("\"Free\"", "\"Hourly\"")), "pay: \"Hourly\" needs its contents: \{\"Hourly\": ...\}")
+    assert_eq(why(good.replace("\"Free\"", r#"{"Free":null}"#)), "pay: \"Free\" has no contents, write only its name")
+    assert_eq(why(good.replace("\"Free\"", r#"{"Range":[1]}"#)), "pay: \"Range\" needs a list of 2 values")
+    assert_eq(why(good.replace("\"Free\"", r#"{"Range":[1,"b"]}"#)), "pay.Range[1]: expected a whole number, found text")
+    assert_eq(why(good.replace("\"Free\"", "\{\}")), "pay: expected the name of a variant, or an object with one name, found an object")
+    assert_eq(why("[]"), "the value: expected an object, found a list")
+}
+
+test "damaged input to typed JSON gives short errors" {
+    let numbers = fn(text: Str) { let r: Result[Map[Int, Int]] = json.to(json.parse(text)?)
+        r }
+    assert_eq(numbers(r#"{"1":2}"#)?, [1: 2])
+    for name in ["01", "+1", " 1", "1.0", "", "x", "99999999999999999999"] { assert(numbers("\{\"{name}\":1\}").is_ok() == false) }
+    match numbers("\{\"{"y".repeat(5000)}\":1\}") { ok(_) => panic("accepted"), err(e) => assert(e.message.len() < 200) }
+    // A program can nest deeper than `parse` allows.
+    var deep = json.of(Tree { value: 1, below: [] })
+    for _ in 0..5000 { deep = json.of(["value": json.of(1), "below": json.of([deep])]) }
+    let tree: Result[Tree] = json.to(deep)
+    match tree { ok(_) => panic("accepted"), err(e) => assert(e.message.contains("200 levels") and e.message.len() < 1000) }
+}

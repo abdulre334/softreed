@@ -125,6 +125,7 @@ impl<'a> Vm<'a> {
                 Lit::Str(s) => Value::str(s.clone()),
             })
             .collect();
+        host.shapes = code.shapes.clone();
         Vm { code, host, stack: vec![], frames: vec![], consts: Rc::new(consts), globals: vec![] }
     }
 

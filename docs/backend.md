@@ -35,7 +35,33 @@ reed run --allow-serve app.reed
 
 - `/notes/:id` puts a part of the path into `r.params["id"]`; a last part `*` takes the rest.
 - Answer with JSON: `server.reply(json.of(["id": 1]))`. `json.of` takes any value, also your own structs, **with all their fields**.
-- `r.query`, `r.form()`, `r.headers`, `r.cookie("name")` and `r.bearer()` read what came in; `r.json()` reads JSON and refuses other content types.
+- `r.query`, `r.form()`, `r.headers`, `r.cookie("name")` and `r.bearer()` read what came in; `r.json()` reads JSON and refuses other content types. `json.to` makes your own type from it, or says what is wrong, for example "age: expected a whole number, found text":
+
+```reed test
+import std.json
+import std.server
+
+struct NewUser {
+    name: Str
+    age: Int
+    city: Str?
+}
+
+fn add(r: server.Request) -> server.Response {
+    let read = fn(r: server.Request) -> Result[NewUser] { json.to(r.json()?) }
+    match read(r) {
+        ok(user) => server.text("hello {user.name}")
+        err(e) => server.problem(400, e.message)
+    }
+}
+
+test "a wrong field is explained" {
+    var r = server.request("POST", "/users", r#"{"name":"Sana","age":"30"}"#)
+    r.headers = ["content-type": "application/json"]
+    assert_eq(add(r).status, 400)
+    assert(add(r).body().contains("age: expected a whole number, found text"))
+}
+```
 - `server.text`, `html`, `reply` (JSON), `problem(status, message)`, `redirect`, `empty` and `file(folder, path)` make answers; `.with_status`, `.with_header` and `.with_cookie` change them.
 
 ## How it runs

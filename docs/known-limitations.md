@@ -18,12 +18,12 @@
 ## Library
 - Text is always UTF-8. For everything else there is `std.bytes`, whole and in memory: no reading or writing piece by piece.
 - Regular expressions: `\d`, `\w`, `\s` and `(?i)` know ASCII only; no look-around, no references to groups inside a pattern.
-- `json.of` cannot leave out a field of a struct, and there is no way back from JSON to a struct: read it field by field.
+- `json.of` cannot leave out a field of a struct. `json.to` uses the names of the fields as they are: for other names in the JSON (`user_name` for `name`) read it field by field. It stops at the first thing that does not fit.
 - Dates are in UTC. No time zones, no local time.
 - HTTP server: no HTTPS (use a proxy), one request for each connection, no WebSockets, no compression.
 - HTTP client: whole answers up to 64 MB, no streaming, no cookies between requests.
 - SQLite only, no PostgreSQL or MySQL; each thread has its own connection; a `:memory:` database belongs to one thread.
-- `process.run` waits for the end and keeps all output in memory; there is no time limit. Output that is not UTF-8 arrives with `�` in the damaged places.
+- `process.run` waits for the end and keeps all output in memory. `process.run_within` and `task.within` stop the program, but not other programs that it started. Output that is not UTF-8 arrives with `�` in the damaged places.
 
 ## Compiler and tools
 - `match` coverage checking gives up on extremely complicated patterns and then asks for a `_` case.
@@ -38,7 +38,7 @@
 
 ## Browser
 - Changes in long lists are found by position, so removing the first of many rows redraws the rest.
-- No sound, file upload or cookies. `web.canvas` draws rectangles, lines and circles: no text or pictures inside, no clicks on a place, and the whole drawing is made again after each change.
+- No sound, file upload or cookies. `web.canvas` draws rectangles, lines and circles: no text or pictures inside, and the whole drawing is made again after each change.
 - The address is the part behind `#`, because a page opened as a file has no server for real paths.
 - `web.run` cannot be used in the prompt.
 

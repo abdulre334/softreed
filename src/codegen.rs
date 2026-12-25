@@ -106,6 +106,8 @@ pub struct Code {
     pub makes: Vec<(u32, u32, u32)>,
     pub paths: Vec<Path>,
     pub types: Vec<TypeInfo>,
+    /// What the calls of `json.to` expect.
+    pub shapes: std::sync::Arc<Vec<Shape>>,
     /// For each trait function: which function to call for which type.
     pub dispatch: Vec<Vec<(u32, u32)>>,
     /// Functions that compute the `const` items, in order.
@@ -142,6 +144,7 @@ pub fn generate(p: Program) -> Code {
         makes: vec![],
         paths: vec![],
         types: p.types,
+        shapes: std::sync::Arc::new(p.shapes),
         dispatch: p.dispatch,
         globals: vec![],
         entry: None,

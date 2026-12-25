@@ -49,7 +49,7 @@ fn reason(a: Result[web.Answer]) -> Str {
 
 fn read_notes(a: web.Answer) -> List[Note] {
     match a.json() {
-        ok(j) => (j.items() ?? []).map(fn(n) { Note { id: n.at("id").int() ?? 0, text: text(n, "text"), made: text(n, "made") } })
+        ok(j) => json.to(j).to_option() ?? []
         err(_) => []
     }
 }

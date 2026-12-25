@@ -317,6 +317,7 @@ JSON (RFC 8259).
 
 ```text
 fn of[T](value: T) -> Json   // Makes JSON from any value: `json.of(["name": "Sana"])`, `json.of(notes)`. A struct becomes an object with **all** its fields, also private ones, so give out a struct without secrets. `none` becomes `null`, a variant without contents its name, and one with contents `\{"Name": contents\}`. Json inside stays as it is, for objects with values of several kinds: `json.of(["name": json.of("Sana"), "age": json.of(30)])`. Stops the program for functions, bytes and channels, and for a map whose keys are not Str or Int.
+fn to[T](j: Json) -> Result[T]   // Makes a value of your own type: `let notes: List[Note] = json.to(j)?`. The opposite of `of`. An error says where: `[2].age: expected a whole number, found text`. A missing field is an error, or `none` if it is optional; names that the type does not have are ignored. The type must be known at the call, and must not have private fields of another module.
 fn parse(text: Str) -> Result[Json]   // Reads JSON text. A name that appears twice is an error, and so is nesting deeper than 200.
 ```
 
@@ -383,8 +384,9 @@ fn stem(path: Str) -> Str   // The name without its extension.
 Starts other programs. Needs permission: --allow-run or --allow-run=PROGRAM.
 
 ```text
-fn run(program: Str, arguments: List[Str]) -> Result[Output]   // Starts a program and waits until it ends. No shell is involved: each argument arrives exactly as written, so text from outside cannot add commands.
+fn run(program: Str, arguments: List[Str]) -> Result[Output]   // Starts a program and waits until it ends. No shell is involved: each argument arrives exactly as written, so text from outside cannot add commands. Waits as long as it takes: use `run_within` for programs that may hang.
 fn run_with_input(program: Str, arguments: List[Str], input: Str) -> Result[Output]
+fn run_within(ms: Int, program: Str, arguments: List[Str]) -> Result[Output]   // Like `run`, but stops the program after `ms` milliseconds and then gives an error. Programs that it started itself are not stopped.
 ```
 
 ### Output
@@ -657,6 +659,7 @@ fn fetch[M](address: Str, on_done: fn(Result[Answer]) -> M) -> Job[M]   // Asks 
 fn post_json[M](address: Str, value: json.Json, on_done: fn(Result[Answer]) -> M) -> Job[M]
 fn send[M](method: Str, address: Str, headers: Map[Str, Str], body: Str, on_done: fn(Result[Answer]) -> M) -> Job[M]   // Any request. An answer like 404 is an `Answer`; an error means that none came.
 fn after[M](ms: Int, message: M) -> Job[M]   // Sends a message after some time.
+fn copy[M](text: Str, on_done: fn(Bool) -> M) -> Job[M]   // Puts text into the clipboard, as an answer to a click or a key. The message gets `false` if the browser refused; show the text then, so that people can copy it themselves.
 fn go[M](path: Str) -> Job[M]   // Opens another address of this app, for example `/projects/3`; `on_path` hears about it.
 fn back[M]() -> Job[M]   // Like the back button.
 fn segments(path: Str) -> List[Str]   // The parts of a path: `/projects/3` is `["projects", "3"]`, and `/` is empty.
@@ -708,6 +711,8 @@ fn canvas[M](description: Str, width: Int, height: Int, shapes: List[Shape]) -> 
 fn class(self, name: Str) -> Node[M]   // Adds a class for your own CSS: the file next to the program with the ending `.css`.
 fn described(self, text: Str) -> Node[M]   // Says in words what this is, for people who cannot see it.
 fn error(self, message: Str) -> Node[M]   // Shows a problem below a field; nothing if the text is empty.
+fn on_key(self, message: fn(Str, Bool) -> M) -> Node[M]   // Hears every key while this part is on the screen, except while somebody types in a field: the name (`"a"`, `"ArrowLeft"`, `" "`), then `true` when it goes down and `false` when it comes up. Offer buttons too: phones have no keys.
+fn on_point(self, message: fn(Int, Int, Bool) -> M) -> Node[M]   // For `canvas`: x and y in its pixels when somebody presses there, and again while they move with the button down. The last value is `true` for the first place. Offer another way for people who use the keyboard.
 ```
 
 ### Look
@@ -741,6 +746,10 @@ value: Float
 
 The new state, and what the page must do next.
 
+```text
+state: S   // For tests: `update(s, Msg.Add).state`.
+```
+
 ### Job[M]
 
 Something that the page does and that may send a message later.
@@ -750,6 +759,7 @@ Fetch(Str, Str, List[Str], Str, fn(Int, Str) -> M)
 Wait(Int, M)
 Go(Str)
 Back
+Copy(Str, fn(Int, Str) -> M)
 ```
 
 ### Answer

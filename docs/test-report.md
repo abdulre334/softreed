@@ -1,6 +1,23 @@
 # Test report
 
-**1.0.0-rc.4 (26 December 2026)** adds `web.canvas`. Run again for it: `cargo test` on Linux (87 passed), clippy, and the Chrome check (67 passed, with exact pixels of a drawing). Everything below is from rc.3 and was **not** repeated for rc.4, also not on real Windows.
+## 1.0.0-rc.5, 26 December 2026
+
+| What was run for rc.5 | Result |
+|---|---|
+| `cargo test --release`, Linux | 91 passed, 0 failed |
+| `reed test tests/reed`, `reed test examples` | 45 and 14 passed, 0 failed |
+| `cargo clippy --all-targets`, `cargo fmt --check` | no warnings |
+| Damaged programs, a new seed | 20,000 programs, no crash |
+| Chrome 159 on Linux | 75 checks passed: also keys, places on a canvas, the clipboard |
+| Programs from the examples of 0.2.0, rc.1, rc.2, rc.3 and rc.4 | 58 files, all accepted |
+| The owner's chat app and contrast extension | accepted, their 11 tests pass |
+| `cargo audit`, 112 crates | no known vulnerability |
+| Tests as Windows programs under Wine | 90 of 91; `packages_from_git` needs `git`. **Not a proof for Windows** |
+| Speed against rc.4, 15 runs, median | fib 210 to 205 ms, words 367 to 362, nbody 308 to 313, sieve 565 to 598 |
+
+**Not run for rc.5:** real Windows, VS Code, the Linux installer, comparing two builds byte by byte, the benchmarks against other languages.
+
+## 1.0.0-rc.3
 
 SoftReed 1.0.0-rc.3, 25 December 2026. The programs were built from commit `3f4d17f`; only documents, packaging and the text of the VS Code extension changed after it. Every line was run on that day.
 
