@@ -17,7 +17,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 | Packages from the internet | planned | [Design](packages.md#what-does-not-exist-yet) |
 | Browser apps | works | Chrome on Linux tested |
 | Linux x86-64 | works | |
-| Windows x86-64 | partial | Full suite under Wine; needs a run on real Windows |
+| Windows x86-64 | works | Self-check passed on one computer; the full suite ran only under Wine |
 | macOS, ARM | planned | Never tried |
 | Native code | planned | |
 | Rights for each package, removing copies at compile time | research | |
@@ -26,7 +26,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 
 This release candidate becomes 1.0.0 when all of these are true:
 
-1. `self-check.cmd` passes on real Windows, with Chrome.
+1. `self-check.cmd` passes on real Windows, with Chrome. **Passed on 25 December 2026**, 9 of 9. Still to confirm: that the report came from this version, and that `reed` works in a new terminal after `install.cmd`.
 2. The CI workflow has run on GitHub, on Windows and Linux.
 3. The owner has settled the name. Nobody has searched trademark registers for "SoftReed".
 

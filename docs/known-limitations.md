@@ -1,6 +1,6 @@
 # Known limitations and open risks
 
-**The three that matter most:** nobody outside the project has reviewed its security; it has not been verified on real Windows; it is an interpreter and slow for heavy computing.
+**The three that matter most:** nobody outside the project has reviewed its security; it has been checked on only one Windows computer; it is an interpreter and slow for heavy computing.
 
 ## Language
 - No tuples, default arguments, operators for your own types, or bit operators (methods exist).
@@ -45,7 +45,7 @@
 - `.len()` and `.slice()` on text read the whole text. `json.parse` is written in SoftReed and slow for texts of many megabytes.
 
 ## Not verified
-- **Windows:** the owner used version 0.1 on real Windows. This version has only run as a Windows program under Wine, which is not proof for Windows. Not tried on real Windows: the server, HTTPS with the certificates of Windows, `install.cmd` (above all its change of the `Path`), `self-check.cmd`, the look of the fonts.
+- **Windows:** `self-check.cmd` passed on one computer ([what it covers](test-report.md#windows-native)). Not confirmed there: the change of the `Path` by `install.cmd`, clicking through pages in Chrome, the look of the fonts, the complete test suite.
 - **Browsers:** Google Chrome 159 on Linux only. Not Chrome on Windows, nor Firefox, Safari or Edge.
 - **macOS and ARM:** never tried.
 - **VS Code:** the extension was tested in VS Code 1.117 running in a browser on Linux (code-server), not in the Windows program.

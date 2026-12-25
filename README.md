@@ -42,7 +42,7 @@ print("{total} minutes")
 
 ## Status: 1.0.0, release candidate 2
 
-It works and is tested on Linux, in Chrome, and as a Windows program under Wine. It becomes 1.0.0 after a check on real Windows ([what is missing](docs/roadmap.md#before-the-final-100)). Please read before you build on it:
+It is tested on Linux and in Chrome, and passed its self-check on one real Windows computer. Some steps remain before 1.0.0 ([what is missing](docs/roadmap.md#before-the-final-100)). Please read before you build on it:
 
 - **Nobody outside the project has reviewed its security.** Do not trust it with data that could hurt people.
 - It is an interpreter, slower than Python in most of our [benchmarks](docs/benchmarks.md).

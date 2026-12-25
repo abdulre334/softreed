@@ -6,7 +6,7 @@ SoftReed 1.0.0-rc.2, 25 December 2026. Programs built from commit `0d771ef`; onl
 |---|---|
 | Linux, native | All tests pass. One self-check question could not be tried |
 | Wine | All tests pass. **This does not prove that it works on Windows** |
-| **Windows, native** | **Not verified** |
+| Windows, native | Self-check: 9 of 9 on one computer. The full test suite has not run there |
 | Chrome 159 on Linux | All checks pass |
 | VS Code 1.117 on Linux, in a browser | What was tried works |
 
@@ -40,14 +40,24 @@ Wine imitates Windows on Linux. It has no real PowerShell, and its console, font
 
 ## Windows, native
 
-**Not verified.** The owner ran version 0.1 on Windows: `run`, `new`, `test`, `check`, `fmt --check`, `repl` and `version` worked. Nothing newer has run there. Open questions:
+The owner ran `self-check.cmd` on his computer on 25 December 2026 at 16:50 UTC and sent the result: **9 of 9 checks passed.**
+
+- `reed new`, `run`, `test`, `fmt`, `check`, and `build`
+- the tests of the library
+- files are closed without permission
+- umlauts, Urdu and emoji in names and text
+- HTTPS with the certificates of Windows; a wrong certificate is refused
+- a server with a database and passwords
+- a page in Chrome: address, saved data, timer, server, picture, style
+
+The report did not name the version of SoftReed or of Windows. It came minutes after 1.0.0-rc.2 was handed over. The self-check prints the version of SoftReed since then.
+
+Not confirmed on Windows:
 
 - `install.cmd`: does `reed` work in a new terminal? Does `install.cmd remove` leave the `Path` as it was?
-- SmartScreen and virus scanners: does Windows let the unsigned program start?
-- HTTPS with the certificates of Windows, the server, SQLite, file permissions.
-- Chrome on Windows, and the look of the typefaces there.
-
-To answer most of them: run `install.cmd`, then `self-check.cmd`, and send `self-check.txt`.
+- clicking and typing in the pages, and the look of the typefaces
+- the 76 tests of `cargo test`; they ran as Windows programs only under Wine
+- other computers and other versions of Windows
 
 ## Chrome
 

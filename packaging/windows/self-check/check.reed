@@ -93,6 +93,7 @@ fn main() -> Result[()] {
     if fs.is_dir(folder) { return fail("start self-check.cmd, or delete the folder `{folder}` first") }
     fs.create_dir(folder)?
     let system = env.get("OS") ?? "not Windows"
+    let version = process.run(reed(), ["version"])?.text.trim()
     var checks = [
         check("reed new, run, test, fmt, check", fn() {
             runs(["new", "selfcheckplain"], "created")?
@@ -134,7 +135,7 @@ fn main() -> Result[()] {
     checks = checks.concat(server_and_page("http://127.0.0.1:{port}"))
 
     let bad = checks.filter(fn(c) { c.problem != "" })
-    var report = "SoftReed self-check, {time.now().text()}, {system}\n"
+    var report = "Self-check of {version}, {time.now().text()}, {system}\n"
     for c in checks { report += if c.problem == "" { "ok       {c.name}\n" } else { "PROBLEM  {c.name}\n         {c.problem}\n" } }
     report += "\n{checks.len() - bad.len()} of {checks.len()} checks passed\n"
     fs.write_text("self-check.txt", report)?
