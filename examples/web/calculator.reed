@@ -1,0 +1,72 @@
+// A calculator for the browser. Build it with: reed build examples/web/calculator.reed
+import std.web
+
+struct State {
+    left: Str
+    right: Str
+    sign: Str
+}
+
+enum Msg {
+    Left(Str)
+    Right(Str)
+    Sign(Str)
+    Clear
+}
+
+fn calculate(s: State) -> Result[Float] {
+    let a = s.left.trim().to_float().or_fail("Write a number in the first box.")?
+    let b = s.right.trim().to_float().or_fail("Write a number in the second box.")?
+    match s.sign {
+        "+" => ok(a + b)
+        "-" => ok(a - b)
+        "x" => ok(a * b)
+        _ => if b == 0.0 { fail("Nothing can be divided by zero.") } else { ok(a / b) }
+    }
+}
+
+fn show(n: Float) -> Str { if n == n.round() and n.abs() < 1e15 { n.fixed(0) } else { "{n}" } }
+
+fn result(s: State) -> web.Node[Msg] {
+    if s.left == "" or s.right == "" { return web.note("Fill in both boxes.") }
+    match calculate(s) {
+        ok(n) => web.stat("{s.left} {s.sign} {s.right} =", show(n))
+        err(e) => web.alert(e.message)
+    }
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    web.page("Calculator", [
+        web.heading("Calculator"),
+        web.card([
+            web.grid([
+                web.number_field("First number", s.left, Msg.Left),
+                web.choice("Do what", ["+", "-", "x", "/"], s.sign, Msg.Sign),
+                web.number_field("Second number", s.right, Msg.Right)
+            ]),
+            result(s),
+            web.row([web.button_as(web.Look.Quiet, "Clear", Msg.Clear)])
+        ])
+    ])
+}
+
+fn update(old: State, msg: Msg) -> State {
+    var s = old
+    match msg {
+        Msg.Left(text) => s.left = text
+        Msg.Right(text) => s.right = text
+        Msg.Sign(sign) => s.sign = sign
+        Msg.Clear => s = empty()
+    }
+    s
+}
+
+fn empty() -> State { State { left: "", right: "", sign: "+" } }
+
+fn main() { web.run(empty(), view, update) }
+
+test "calculates" {
+    assert_eq(calculate(State { left: "6", right: "7", sign: "x" })?, 42.0)
+    assert(not calculate(State { left: "1", right: "0", sign: "/" }).is_ok())
+    assert(not calculate(State { left: "one", right: "2", sign: "+" }).is_ok())
+}

@@ -1,6 +1,6 @@
 //! Code in the documentation must be true: ```reed blocks run, ```reed reject blocks do not compile.
 use softreed::diag::Sources;
-use softreed::driver::{compile, execute, Unit};
+use softreed::driver::{compile, execute, Root, Unit};
 use softreed::natives::{Host, Perms};
 
 #[test]
@@ -16,7 +16,7 @@ fn documentation_examples_work() {
                 let (kind, rest) = part.split_once('\n').unwrap();
                 let code = rest.split("\n```").next().unwrap();
                 let mut src = Sources::default();
-                let unit = Unit { name: "doc", module: "doc", text: code, root: None, repl: false };
+                let unit = Unit { name: "doc", module: "doc", text: code, root: Root::None, repl: false };
                 let r = compile(&mut src, &unit).map_err(|d| d.iter().map(|d| src.render(d)).collect::<String>());
                 match (kind.trim(), r) {
                     ("reject", r) => assert!(r.is_err(), "{}: should be rejected:\n{code}", f.display()),

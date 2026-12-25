@@ -3,7 +3,7 @@
 use crate::ast::Stmt;
 use crate::codegen::Code;
 use crate::diag::Sources;
-use crate::driver::{compile, parse, render_trap, Unit};
+use crate::driver::{compile, parse, render_trap, Root, Unit};
 use crate::natives::{Host, Perms};
 use crate::value::{Obj, Value};
 use crate::vm::{Trap, Vm};
@@ -95,7 +95,7 @@ impl Session {
         for text in tries {
             let all = format!("{}{text}\n", self.text);
             let mut src = Sources::default();
-            let unit = Unit { name: "input", module: "input", text: &all, root: None, repl: true };
+            let unit = Unit { name: "input", module: "input", text: &all, root: Root::None, repl: true };
             let code = match compile(&mut src, &unit) {
                 Ok((c, _)) => c,
                 Err(ds) => {

@@ -14,6 +14,7 @@ const STD: &[(&str, &str)] = &[
     ("std.json", include_str!("../lib/std/json.reed")),
     ("std.math", include_str!("../lib/std/math.reed")),
     ("std.time", include_str!("../lib/std/time.reed")),
+    ("std.web", include_str!("../lib/std/web.reed")),
 ];
 
 pub fn parse(src: &mut Sources, name: &str, text: &str) -> Result<ast::Module, Diag> {
@@ -44,19 +45,33 @@ pub fn read_source(p: &Path) -> Result<String, String> {
     })
 }
 
+/// Where `import` looks for modules that are not in `std`.
+#[derive(Clone, Copy)]
+pub enum Root<'a> {
+    None,
+    Dir(&'a Path),
+    /// (module name, text), for a program that travels inside a page.
+    Memory(&'a [(String, String)]),
+}
+
 pub struct Unit<'a> {
     /// Shown in messages.
     pub name: &'a str,
     /// How other modules would import this file.
     pub module: &'a str,
     pub text: &'a str,
-    /// Where `import` looks; `None` means only `std`.
-    pub root: Option<&'a Path>,
+    pub root: Root<'a>,
     pub repl: bool,
 }
 
 /// On success: the program and its warnings.
 pub fn compile(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>), Vec<Diag>> {
+    compile_with(src, unit).map(|(code, warnings, _)| (code, warnings))
+}
+
+/// Also returns the text of the imported modules that are not in `std`.
+#[allow(clippy::type_complexity)]
+pub fn compile_with(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>, Vec<(String, String)>), Vec<Diag>> {
     let mut diags = vec![];
     let mut mods: Vec<LoadedModule> = vec![];
     for (name, mod_name, text, trusted) in [("core", "core", CORE, true), (unit.name, unit.module, unit.text, false)] {
@@ -97,12 +112,16 @@ pub fn compile(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>), Vec<
     }
     let c = check(&mods, 1, unit.repl);
     match c.program {
-        Some(p) => Ok((generate(p), c.diags)),
+        // Files are added in the same order as modules.
+        Some(p) => {
+            let own = mods.iter().zip(&src.files).skip(2).filter(|(m, _)| !m.trusted).map(|(m, f)| (m.name.clone(), f.text.clone()));
+            Ok((generate(p), c.diags, own.collect()))
+        }
         None => Err(c.diags),
     }
 }
 
-fn load(src: &mut Sources, full: &str, parts: &[&str], span: Span, root: Option<&Path>) -> Result<LoadedModule, Diag> {
+fn load(src: &mut Sources, full: &str, parts: &[&str], span: Span, root: Root) -> Result<LoadedModule, Diag> {
     let (name, text, trusted) = if parts[0] == "std" {
         match STD.iter().find(|s| s.0 == full) {
             Some(s) => (s.0.to_string(), s.1.to_string(), true),
@@ -112,8 +131,18 @@ fn load(src: &mut Sources, full: &str, parts: &[&str], span: Span, root: Option<
             }
         }
     } else {
-        let Some(root) = root else { return Err(Diag::error(span, "only `std` modules can be imported here")) };
-        match read_module(root, parts) {
+        let found = match root {
+            Root::None => return Err(Diag::error(span, "only `std` modules can be imported here")),
+            Root::Dir(d) => read_module(d, parts),
+            Root::Memory(m) => {
+                let file = format!("{}.{EXT}", parts.join("/"));
+                match m.iter().find(|x| x.0 == full) {
+                    Some(x) => Ok((PathBuf::from(file), x.1.clone())),
+                    None => Err(format!("cannot find `{file}`")),
+                }
+            }
+        };
+        match found {
             Ok((p, t)) => (p.display().to_string(), t, false),
             Err(e) => {
                 let mut d = Diag::error(span, e);

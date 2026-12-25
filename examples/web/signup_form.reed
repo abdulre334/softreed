@@ -1,0 +1,92 @@
+// A registration form that checks its input.
+//
+// It stores nothing and signs nobody in. Real accounts need a server that keeps password
+// hashes; code in a browser can always be read and changed by its user. See docs/web-apps.md.
+import std.web
+
+struct State {
+    email: Str
+    password: Str
+    again: Str
+    agreed: Bool
+    tried: Bool
+    done: Bool
+}
+
+enum Msg {
+    Email(Str)
+    Password(Str)
+    Again(Str)
+    Agreed(Bool)
+    Send
+    Restart
+}
+
+fn problems(s: State) -> List[Str] {
+    var out: List[Str] = []
+    let parts = s.email.trim().split("@")
+    if parts.len() != 2 or parts[0] == "" or not parts[parts.len() - 1].contains(".") {
+        out.push("Write an email address like name@example.com.")
+    }
+    if s.password.len() < 12 { out.push("The password needs at least 12 characters.") }
+    if s.password != s.again { out.push("The two passwords are different.") }
+    if not s.agreed { out.push("Please accept the rules.") }
+    out
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    if s.done {
+        return web.page("Form checked", [
+            web.heading("The form is complete"),
+            web.text("{s.email.trim()} passed every check."),
+            web.note("This demo has no server, so no account was made and the password was thrown away."),
+            web.row([web.button("Start again", Msg.Restart)])
+        ])
+    }
+    let found = if s.tried { problems(s) } else { [] }
+    web.page("Create an account", [
+        web.heading("Create an account"),
+        web.card([
+            web.form([
+                web.field("Email", s.email, Msg.Email),
+                web.secret_field("Password", s.password, Msg.Password),
+                web.secret_field("Password again", s.again, Msg.Again),
+                web.checkbox("I accept the rules", s.agreed, Msg.Agreed),
+                web.column(found.map(fn(p) { web.alert(p) }))
+            ], "Create account", Msg.Send)
+        ]),
+        web.note("Demo: nothing you type leaves this page or is saved.")
+    ])
+}
+
+fn update(old: State, msg: Msg) -> State {
+    var s = old
+    match msg {
+        Msg.Email(text) => s.email = text
+        Msg.Password(text) => s.password = text
+        Msg.Again(text) => s.again = text
+        Msg.Agreed(yes) => s.agreed = yes
+        Msg.Send => {
+            s.tried = true
+            if problems(s).is_empty() {
+                s.done = true
+                s.password = ""
+                s.again = ""
+            }
+        }
+        Msg.Restart => s = empty()
+    }
+    s
+}
+
+fn empty() -> State { State { email: "", password: "", again: "", agreed: false, tried: false, done: false } }
+
+fn main() { web.run(empty(), view, update) }
+
+test "a good form passes and forgets the password" {
+    let good = State { email: "a@b.pk", password: "long enough here", again: "long enough here", agreed: true, tried: false, done: false }
+    let sent = update(good, Msg.Send)
+    assert(sent.done)
+    assert_eq(sent.password, "")
+    assert_eq(problems(empty()).len(), 3)
+}

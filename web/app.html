@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page may run its own code and nothing else: no network, no other files. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="generator" content="SoftReed">
+<title>@@TITLE@@</title>
+<style>
+html, body { margin: 0; height: 100%; }
+#console { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, Consolas, monospace; padding: 24px; margin: 0; }
+#console:empty { display: none; }
+#problem { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, Consolas, monospace; margin: 0; padding: 24px; color: #7d1a14; background: #fdecea; }
+#problem:empty, #slow[hidden] { display: none; }
+#slow { position: fixed; inset: auto 16px 16px; padding: 14px 18px; background: #14231c; color: #fff; border-radius: 10px; font: 15px/1.4 system-ui; }
+@@CSS@@
+</style>
+</head>
+<body class="reed-app">
+<div id="app"></div>
+<pre id="console"></pre>
+<pre id="problem" role="alert"></pre>
+<div id="slow" role="status" hidden>This is taking long. Reload the page to stop it.</div>
+<noscript>This app needs JavaScript.</noscript>
+<script>
+@@RUNTIME@@
+const REED_WASM = "@@WASM@@";
+const REED_APP = "@@APP@@";
+{
+  const app = JSON.parse(reedText(REED_APP)), $ = (id) => document.getElementById(id);
+  new Reed({
+    ...app, wasm: reedBytes(REED_WASM), place: $("app"),
+    onOutput: (t) => { console.log(t.trimEnd()); if (!$("app").firstChild) $("console").textContent += t; },
+    onProblem: (t, mild) => { if (mild) console.warn(t); else $("problem").textContent = t; },
+    onDone: (isApp) => { if (isApp) $("console").textContent = ""; },
+    onTitle: (t) => { document.title = t; },
+    onSlow: (s) => { $("slow").hidden = !s; },
+  });
+}
+</script>
+</body>
+</html>

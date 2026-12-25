@@ -193,6 +193,12 @@ fn formatting() {
     let want = "fn f(a: Int, b: Int) -> Int {\n    // note\n    if a < b {\n        return -a + b // tail\n    }\n\n    let x = [1,\n        2,]\n    x\n        .len() + a * -1\n}\n\nlet m: Map[Str, Int] = [:]\nprint(f(1, 2))\nprint(m)\nprint([1, 2][0])\n";
     assert_eq!(d.read("a.reed"), want);
     assert_eq!(reed(&d.0, &["fmt", "--check", "a.reed"], "").0, 0);
+    // Files without a final line break, with and without a comment there.
+    for (from, to) in [("print( 1 )", "print(1)\n"), ("print(1) // x", "print(1) // x\n"), ("print(1)\n// x", "print(1)\n// x\n")] {
+        d.write("c.reed", from);
+        assert_eq!(reed(&d.0, &["fmt", "c.reed"], "").0, 0, "{from}");
+        assert_eq!(d.read("c.reed"), to);
+    }
     // A file with a mistake is reported and left alone.
     d.write("b.reed", "let x  = (");
     assert_eq!(reed(&d.0, &["fmt", "b.reed"], "").0, 1);
@@ -207,6 +213,29 @@ fn prompt() {
     assert_eq!(code, 0);
     assert_eq!(out, "21\n\"a\"\n[1, 20]\n40\n21\nE.B(1)\nsome(20)\n[1]\n[1]\n5\n2\n", "{err}");
     assert!(err.contains("index 9 is out of range") && err.contains("unknown name `nope`") && err.contains("unknown name `x2`"), "{err}");
+}
+
+#[test]
+fn build_makes_one_file_with_all_modules() {
+    let d = Dir::new("build");
+    d.write("app.reed", "import lib.words\nimport std.web\nweb.run(0, fn(_n: Int) { web.text(words.greet()) }, fn(n, _m: Int) { n })\n");
+    d.write("lib/words.reed", "pub fn greet() -> Str { \"</script><b>\" }\n");
+    assert_eq!(reed(&d.0, &["build", "app.reed"], "").0, 0);
+    let page = d.read("app.html");
+    assert!(page.contains("<title>app</title>") && !page.contains("@@") && !page.contains("</script><b>"));
+    // A program with a mistake makes no page.
+    d.write("bad.reed", "let x: Int = \"a\"");
+    assert_eq!(reed(&d.0, &["build", "bad.reed"], "").0, 1);
+    assert!(!d.0.join("bad.html").exists());
+    // In a project the page goes to dist.
+    assert_eq!(reed(&d.0, &["new", "site"], "").0, 0);
+    assert_eq!(reed(&d.0.join("site"), &["build"], "").0, 0);
+    assert!(d.read("site/dist/index.html").contains("<title>site</title>"));
+    assert_eq!(reed(&d.0, &["playground"], "").0, 0);
+    assert!(!d.read("playground.html").contains("\"@@WASM"));
+    // Run in a terminal, a browser app explains itself.
+    let (code, _, err) = reed(&d.0, &["run", "app.reed"], "");
+    assert!(code == 101 && err.contains("reed build"), "{err}");
 }
 
 #[test]
@@ -228,6 +257,9 @@ fn examples_run() {
     let mut n = 0;
     for f in std::fs::read_dir(root.join("examples")).unwrap() {
         let p = f.unwrap().path();
+        if p.is_dir() {
+            continue; // examples/web: see tests/web.rs
+        }
         let (code, out, err) = reed(root, &["run", "--allow-read", p.to_str().unwrap()], "");
         assert!(code == 0 && !out.is_empty() && err.is_empty(), "{}: {code} {err}", p.display());
         n += 1;

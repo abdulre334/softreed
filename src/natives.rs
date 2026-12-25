@@ -3,7 +3,7 @@
 use crate::hir::TypeInfo;
 use crate::value::Value;
 use crate::vm::Stop;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -32,7 +32,20 @@ pub struct Host {
     pub out: Vec<u8>,
     pub sink: bool,
     pub line_mode: bool,
-    pub start: std::time::Instant,
+    /// `None` in a browser, where Rust has no clock; the page then sets `clock_ms`.
+    pub start: Option<std::time::Instant>,
+    /// Milliseconds since 1970 when the running call began (browser only).
+    pub clock_ms: f64,
+    pub begin_ms: f64,
+    /// Lines for `input()` when there is no terminal.
+    pub lines: Option<VecDeque<String>>,
+    /// Set by the page: `web.run` is allowed.
+    pub browser: bool,
+    /// What `web.run` was given: start value, view, update.
+    pub app: Option<[Value; 3]>,
+    pub storage: BTreeMap<String, String>,
+    /// Keys changed since the page last looked.
+    pub saved: BTreeSet<String>,
     /// Jumps and calls left before the program is stopped; practically endless by default.
     pub fuel: u64,
 }
@@ -41,7 +54,22 @@ impl Host {
     pub fn new(perms: Perms, args: Vec<String>, sink: bool) -> Host {
         use std::io::IsTerminal;
         let line_mode = sink && std::io::stdout().is_terminal();
-        Host { perms, args, out: vec![], sink, line_mode, start: std::time::Instant::now(), fuel: u64::MAX }
+        Host {
+            perms,
+            args,
+            out: vec![],
+            sink,
+            line_mode,
+            start: (!cfg!(target_family = "wasm")).then(std::time::Instant::now),
+            clock_ms: 0.0,
+            begin_ms: 0.0,
+            lines: None,
+            browser: false,
+            app: None,
+            storage: BTreeMap::new(),
+            saved: BTreeSet::new(),
+            fuel: u64::MAX,
+        }
     }
     pub fn flush(&mut self) -> std::io::Result<()> {
         if !self.sink {
@@ -64,6 +92,9 @@ impl Host {
 
     /// Resolves `..` and links before comparing, so a path cannot step outside.
     fn allow(&self, access: &Access, flag: &str, path: &str) -> Result<PathBuf, Stop> {
+        if self.browser {
+            return Err("there are no files in a browser app; keep data with `web.save` and `web.load`".into());
+        }
         let denied = || {
             Stop::Panic(format!(
                 "this program is not allowed to {} \"{path}\"\n  to allow it, run with --allow-{flag} or --allow-{flag}=FOLDER",
@@ -197,6 +228,11 @@ pub const TABLE: &[(&str, NativeFn, u8)] = &[
         "input",
         |h, _, a| {
             h.out.extend_from_slice(get!(a, 0, Str).as_bytes());
+            if let Some(lines) = &mut h.lines {
+                let line = lines.pop_front();
+                h.out.push(b'\n');
+                return Ok(Value::option(line.map(Value::str)));
+            }
             h.flush().map_err(|_| Stop::Exit(1))?;
             let mut s = String::new();
             match std::io::stdin().lock().read_line(&mut s) {
@@ -559,14 +595,50 @@ pub const TABLE: &[(&str, NativeFn, u8)] = &[
     ("std.env.exit", |_, _, a| Err(Stop::Exit(*get!(a, 0, Int) as i32)), 1),
     (
         "std.time.now_ms",
-        |_, _, _| {
+        |h, _, _| {
+            if h.start.is_none() {
+                return Ok(Value::Int(h.clock_ms as i64));
+            }
             let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
             Ok(Value::Int(d.map_or(0, |d| d.as_millis() as i64)))
         },
         0,
     ),
-    ("std.time.elapsed_ms", |h, _, _| Ok(Value::Float(h.start.elapsed().as_secs_f64() * 1000.0)), 0),
+    ("std.time.elapsed_ms", |h, _, _| Ok(Value::Float(h.start.map_or(h.clock_ms - h.begin_ms, |s| s.elapsed().as_secs_f64() * 1000.0))), 0),
+    // ---- std.web ----
+    (
+        "std.web.run",
+        |h, _, a| {
+            if !h.browser {
+                return Err("this is a browser app\n  make its page with `reed build FILE`, then open the .html file".into());
+            }
+            if h.app.is_some() {
+                return Err("`web.run` was already called; a page shows one app".into());
+            }
+            h.app = Some([take(&mut a[0]), take(&mut a[1]), take(&mut a[2])]);
+            Ok(Value::Unit)
+        },
+        3,
+    ),
+    (
+        "std.web.save",
+        |h, _, a| {
+            let (k, v) = (get!(a, 0, Str), get!(a, 1, Str));
+            let used: usize = h.storage.iter().filter(|(q, _)| *q != &**k).map(|(q, w)| q.len() + w.len()).sum();
+            if used + k.len() + v.len() > MAX_STORAGE {
+                return Err("`web.save`: an app can keep at most 2 MB".into());
+            }
+            h.storage.insert(k.to_string(), v.to_string());
+            h.saved.insert(k.to_string());
+            Ok(Value::Unit)
+        },
+        2,
+    ),
+    ("std.web.load", |h, _, a| Ok(Value::option(h.storage.get(get!(a, 0, Str).as_str()).map(|s| Value::str(s.clone())))), 1),
 ];
+
+/// Browsers allow about 5 MB per site, counted in two-byte units.
+const MAX_STORAGE: usize = 2 << 20;
 
 pub fn find(name: &str) -> Option<u16> {
     TABLE.iter().position(|t| t.0 == name).map(|i| i as u16)

@@ -14,6 +14,7 @@ pub mod repl;
 pub mod types;
 pub mod value;
 pub mod vm;
+pub mod web;
 
 /// The language and command name live here so a rebrand is a small change.
 pub const LANG: &str = "SoftReed";

@@ -1,0 +1,16 @@
+[package]
+name = "softreed-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+build = "build.rs"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+softreed = { path = ".." }
+
+[lints.rust]
+unsafe_code = "deny"

@@ -1,0 +1,181 @@
+// An expense dashboard. Everything is kept in this browser.
+// Build it with: reed build examples/web/expenses.reed
+import std.json
+import std.web
+
+const groups = ["Food", "Travel", "Bills", "Fun", "Other"]
+
+struct Expense {
+    title: Str
+    group: Str
+    amount: Int
+}
+
+struct State {
+    screen: Str
+    expenses: List[Expense]
+    title: Str
+    amount: Str
+    group: Str
+    problem: Str
+}
+
+enum Msg {
+    Go(Str)
+    Title(Str)
+    Amount(Str)
+    Group(Str)
+    Add
+    Remove(Int)
+}
+
+// ---- saving ----
+
+fn to_json(e: Expense) -> json.Json {
+    json.Json.Object([
+        "title": json.Json.Text(e.title),
+        "group": json.Json.Text(e.group),
+        "amount": json.Json.Int(e.amount)
+    ])
+}
+
+fn from_json(j: json.Json) -> Expense? {
+    some(Expense { title: j.get("title")?.text()?, group: j.get("group")?.text()?, amount: j.get("amount")?.int()? })
+}
+
+fn load() -> List[Expense] {
+    var out: List[Expense] = []
+    let text = web.load("expenses") ?? "[]"
+    if let some(data) = json.parse(text).to_option() {
+        for item in data.items() ?? [] {
+            if let some(e) = from_json(item) { out.push(e) }
+        }
+    }
+    out
+}
+
+fn save(items: List[Expense]) { web.save("expenses", json.Json.Array(items.map(to_json)).encode()) }
+
+// ---- sums ----
+
+fn total(items: List[Expense]) -> Int { items.fold(0, fn(sum, e) { sum + e.amount }) }
+
+fn by_group(items: List[Expense]) -> List[web.Bar] {
+    var sums: Map[Str, Int] = [:]
+    for e in items { sums[e.group] = (sums.get(e.group) ?? 0) + e.amount }
+    var bars: List[web.Bar] = []
+    for name, sum in sums { bars.push(web.Bar { label: name, value: sum.to_float() }) }
+    bars.sort_by(fn(a, b) { a.value > b.value })
+    bars
+}
+
+// ---- screens ----
+
+fn overview(s: State) -> web.Node[Msg] {
+    if s.expenses.is_empty() {
+        return web.card([
+            web.subheading("No expenses yet"),
+            web.text("Add the first one and the totals appear here."),
+            web.row([web.button("Add an expense", Msg.Go("Expenses"))])
+        ])
+    }
+    let largest = s.expenses.fold(0, fn(m, e) { m.max(e.amount) })
+    web.column([
+        web.grid([
+            web.stat("Total", "Rs {total(s.expenses)}"),
+            web.stat("Expenses", "{s.expenses.len()}"),
+            web.stat("Largest", "Rs {largest}")
+        ]),
+        web.card([web.subheading("By group"), web.bars(by_group(s.expenses))])
+    ])
+}
+
+fn entry(s: State) -> web.Node[Msg] {
+    web.card([
+        web.subheading("New expense"),
+        web.form([
+            web.grid([
+                web.field("What for", s.title, Msg.Title),
+                web.number_field("Amount in Rs", s.amount, Msg.Amount),
+                web.choice("Group", groups, s.group, Msg.Group)
+            ]),
+            if s.problem == "" { web.nothing() } else { web.alert(s.problem) }
+        ], "Add expense", Msg.Add)
+    ])
+}
+
+fn list(s: State) -> web.Node[Msg] {
+    if s.expenses.is_empty() { return web.note("Nothing here yet.") }
+    var rows: List[List[web.Node[Msg]]] = []
+    for i, e in s.expenses {
+        rows.push([
+            web.cell(e.title),
+            web.cell(e.group),
+            web.cell("Rs {e.amount}"),
+            web.button_as(web.Look.Danger, "Remove", Msg.Remove(i))
+        ])
+    }
+    web.table(["What for", "Group", "Amount", ""], rows.reversed())
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    web.page("Expenses", [
+        web.heading("Expenses"),
+        web.tabs(["Overview", "Expenses"], s.screen, Msg.Go),
+        if s.screen == "Overview" { overview(s) } else { web.column([entry(s), list(s)]) }
+    ])
+}
+
+// ---- changes ----
+
+fn add(old: State) -> State {
+    var s = old
+    let title = s.title.trim()
+    let amount = s.amount.trim().to_int() ?? 0
+    s.problem = if title == "" {
+        "Write what the money was for."
+    } else if amount < 1 or amount > 1000000000 {
+        "The amount must be a whole number from 1 to 1000000000."
+    } else {
+        ""
+    }
+    if s.problem != "" { return s }
+    s.expenses.push(Expense { title: title, group: s.group, amount: amount })
+    s.title = ""
+    s.amount = ""
+    save(s.expenses)
+    s
+}
+
+fn update(old: State, msg: Msg) -> State {
+    var s = old
+    match msg {
+        Msg.Go(screen) => s.screen = screen
+        Msg.Title(text) => s.title = text
+        Msg.Amount(text) => s.amount = text
+        Msg.Group(name) => s.group = name
+        Msg.Add => return add(s)
+        Msg.Remove(i) => {
+            _ = s.expenses.remove(i)
+            save(s.expenses)
+        }
+    }
+    s
+}
+
+fn start() -> State {
+    State { screen: "Overview", expenses: load(), title: "", amount: "", group: "Food", problem: "" }
+}
+
+fn main() { web.run(start(), view, update) }
+
+test "adding checks the input and saves" {
+    var s = update(start(), Msg.Add)
+    assert(s.problem != "")
+    s = update(update(update(s, Msg.Title(" tea ")), Msg.Amount("50")), Msg.Add)
+    assert_eq(s.problem, "")
+    assert_eq(s.expenses, [Expense { title: "tea", group: "Food", amount: 50 }])
+    assert_eq(load(), s.expenses)
+    assert_eq(update(s, Msg.Remove(0)).expenses, [])
+    assert_eq(load(), [])
+}

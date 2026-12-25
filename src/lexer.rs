@@ -118,7 +118,10 @@ impl Lexer<'_> {
                     return Err(Diag::error(self.span(start), "this `{` in the string is never closed")
                         .hint("write `\\{` for a plain brace in a string"));
                 }
-                out.push(Token { tok: Tok::Newline, span: self.span(start) });
+                // One line end, whether or not the file has a final line break.
+                if !matches!(out.last(), Some(Token { tok: Tok::Newline, .. })) {
+                    out.push(Token { tok: Tok::Newline, span: self.span(start) });
+                }
                 out.push(Token { tok: Tok::Eof, span: self.span(start) });
                 return Ok(out);
             };

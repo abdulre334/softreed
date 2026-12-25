@@ -1,6 +1,8 @@
 //! The `reed` command.
+mod page;
+
 use softreed::diag::{Diag, Sources};
-use softreed::driver::{compile, execute, grant, parse_manifest, read_source, render_trap, Manifest, Unit};
+use softreed::driver::{compile, compile_with, execute, grant, parse_manifest, read_source, render_trap, Manifest, Root, Unit};
 use softreed::natives::{Host, Perms};
 use softreed::vm::{Trap, Vm};
 use softreed::{fmt, repl, EXT, LANG};
@@ -15,6 +17,8 @@ Usage: reed <command> [options]
   fmt [file or folder]   format code (--check: only report)
   new <name>             create a project folder
   repl                   try code line by line
+  build [file]           make a web page (.html) from a program
+  playground             make a page to write and run code in the browser
   version, help
 
 Permissions for `run` and `test` (nothing is allowed by default):
@@ -53,6 +57,12 @@ fn real_main(args: Vec<String>) -> i32 {
             _ => usage("`new` needs exactly one project name"),
         },
         "repl" => repl::run(),
+        "build" => match rest {
+            [] => build_page(None),
+            [f] if !f.starts_with("--") => build_page(Some(Path::new(f))),
+            _ => usage("`build` takes one file, or nothing inside a project"),
+        },
+        "playground" => write_page(Path::new("playground.html"), &page::playground()),
         "version" | "--version" | "-V" => {
             println!("{LANG} {}", env!("CARGO_PKG_VERSION"));
             0
@@ -160,7 +170,7 @@ fn build(src: &mut Sources, file: &Path, root: Option<&Path>) -> Option<(softree
     let module = file.strip_prefix(root.unwrap_or(Path::new(""))).unwrap_or(file).with_extension("");
     let module = module.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(".");
     let name = file.display().to_string();
-    match compile(src, &Unit { name: &name, module: &module, text: &text, root, repl: false }) {
+    match compile(src, &Unit { name: &name, module: &module, text: &text, root: root.map_or(Root::None, Root::Dir), repl: false }) {
         Ok((code, warnings)) => {
             show(src, &warnings);
             Some((code, warnings.len()))
@@ -218,6 +228,58 @@ fn run(args: &[String]) -> i32 {
     let (status, err) = execute(&src, &code, &mut host);
     eprint!("{err}");
     status
+}
+
+fn write_page(path: &Path, text: &str) -> i32 {
+    match std::fs::write(path, text) {
+        Ok(()) => {
+            println!("made {}\nopen it in Chrome with a double click", path.display());
+            0
+        }
+        Err(e) => fail(&format!("cannot write `{}`: {e}", path.display())),
+    }
+}
+
+/// The page holds the source and runs it with the same compiler, built for WebAssembly.
+fn build_page(file: Option<&Path>) -> i32 {
+    let (file, title, out) = match file {
+        Some(f) => {
+            let stem = f.file_stem().map_or("app".into(), |s| s.to_string_lossy().into_owned());
+            (f.to_path_buf(), stem.clone(), PathBuf::from(format!("{stem}.html")))
+        }
+        None => match project() {
+            Err(e) => return fail(&e),
+            Ok(None) => return usage("`build` needs a .reed file, or a folder with a reed.toml"),
+            Ok(Some(p)) => {
+                let out = p.dir.join("dist");
+                if let Err(e) = std::fs::create_dir_all(&out) {
+                    return fail(&format!("cannot create `{}`: {e}", out.display()));
+                }
+                (p.dir.join("src").join(format!("main.{EXT}")), p.manifest.name, out.join("index.html"))
+            }
+        },
+    };
+    let text = match read_source(&file) {
+        Ok(t) => t,
+        Err(e) => return fail(&e),
+    };
+    let root = file.parent().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p });
+    let name = file.file_name().map_or("main.reed".into(), |n| n.to_string_lossy().into_owned());
+    let shown = file.display().to_string();
+    let module = name.trim_end_matches(&format!(".{EXT}")).to_string();
+    let unit = Unit { name: &shown, module: &module, text: &text, root: root.map_or(Root::None, Root::Dir), repl: false };
+    let mut src = Sources::default();
+    match compile_with(&mut src, &unit) {
+        Err(diags) => {
+            show(&src, &diags);
+            1
+        }
+        Ok((code, _, _)) if code.entry.is_none() => fail(&format!("`{shown}` has no `fn main()` and no statements to run")),
+        Ok((_, warnings, modules)) => {
+            show(&src, &warnings);
+            write_page(&out, &page::app(&title, &name, &text, &modules, &title))
+        }
+    }
 }
 
 fn check_all(t: &Targets) -> i32 {
@@ -337,7 +399,7 @@ fn new_project(name: &str) -> i32 {
         ("reed.toml", format!("name = \"{name}\"\nversion = \"0.1.0\"\n# What the program may do: \"read\", \"write\", \"env\", or \"read=data\" for one folder\nallow = []\n")),
         ("src/main.reed", "import greeting\n\nfn main() {\n    print(greeting.hello(\"world\"))\n}\n".into()),
         ("src/greeting.reed", "pub fn hello(name: Str) -> Str {\n    \"Hello, {name}!\"\n}\n\ntest \"greets by name\" {\n    assert_eq(hello(\"Sana\"), \"Hello, Sana!\")\n}\n".into()),
-        (".gitignore", "*.log\n".into()),
+        (".gitignore", "*.log\ndist/\n".into()),
     ];
     if let Err(e) = std::fs::create_dir(dir) {
         return fail(&match e.kind() {

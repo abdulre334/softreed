@@ -1,6 +1,6 @@
 //! Whole-language tests: source text in, output or error message out.
 use softreed::diag::Sources;
-use softreed::driver::{compile, execute, Unit};
+use softreed::driver::{compile, execute, Root, Unit};
 use softreed::natives::{Host, Perms};
 
 struct Out {
@@ -17,7 +17,7 @@ fn go(text: &str) -> Result<Out, String> {
     let text = text.to_string();
     on_big_stack(move || {
         let mut src = Sources::default();
-        let unit = Unit { name: "t.reed", module: "t", text: &text, root: None, repl: false };
+        let unit = Unit { name: "t.reed", module: "t", text: &text, root: Root::None, repl: false };
         match compile(&mut src, &unit) {
             Ok((code, _)) => {
                 let mut host = Host::new(Perms::default(), vec!["one".into(), "two".into()], false);
@@ -357,6 +357,17 @@ fn structs_and_enums() {
     rejects("struct A { x: B }", "unknown type `B`");
     rejects("struct Int { }", "built-in type");
     prints("enum T { Leaf\n Node(T, Int, T)\n fn sum(self) -> Int {\n match self {\n T.Leaf => 0\n T.Node(l, n, r) => l.sum() + n + r.sum()\n }\n }\n}\nprint(T.Node(T.Node(T.Leaf, 1, T.Leaf), 2, T.Leaf).sum())", "3");
+}
+
+#[test]
+fn variants_as_functions() {
+    prints(
+        "enum M { Name(Str)\n Pair(Int, Int)\n None2 }\nprint([\"a\", \"b\"].map(M.Name))\nlet f = M.Pair\nprint(f(1, 2))",
+        "[M.Name(\"a\"), M.Name(\"b\")]\nM.Pair(1, 2)",
+    );
+    prints("enum Box[T] { Full(T)\n Empty }\nprint([1].map(Box.Full))", "[Box.Full(1)]");
+    rejects("enum M { Name(Str) }\nlet m: M = M.Name", "expected M, found fn(Str) -> M");
+    rejects("enum M { Name(Str) }\nprint([1].map(M.Name))", "found");
 }
 
 #[test]

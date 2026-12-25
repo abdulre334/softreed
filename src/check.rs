@@ -141,6 +141,9 @@ pub fn check(mods: &[LoadedModule], entry: u32, repl: bool) -> Checked {
     let program = c.program(entry);
     let failed = c.diags.iter().any(|d| !d.warning);
     let mut diags = c.diags;
+    if failed {
+        diags.retain(|d| !d.warning); // Mistakes first; warnings can wait.
+    }
     diags.sort_by_key(|d| (d.span.file, d.span.start));
     Checked { program: if failed { None } else { Some(program) }, diags }
 }
@@ -506,7 +509,7 @@ impl Checker<'_> {
     }
 
     fn unknown_module(&mut self, m: &Ident) {
-        let std = ["env", "fs", "json", "math", "time"].contains(&m.name.as_str());
+        let std = ["env", "fs", "json", "math", "time", "web"].contains(&m.name.as_str());
         let mut d = Diag::error(m.span, format!("unknown module `{}`", m.name));
         if std {
             d = d.hint(format!("add `import std.{}` at the top", m.name));
@@ -1484,6 +1487,9 @@ impl Checker<'_> {
         let d = &self.types[id as usize];
         let map: Vec<(u32, Ty)> = d.params.iter().copied().zip(tys.iter().cloned()).collect();
         let payload = d.variants.as_ref().map(|vs| vs[tag as usize].1.clone()).unwrap_or_default();
+        if args.is_none() && !payload.is_empty() {
+            return self.variant_fn(id, tag, tys, payload.iter().map(|t| t.subst(&map)).collect(), span);
+        }
         let n = args.map_or(0, |a| a.len());
         if n != payload.len() || (args.is_some() && payload.is_empty()) {
             let msg = match payload.len() {
@@ -1494,6 +1500,18 @@ impl Checker<'_> {
         }
         let hs = args.unwrap_or(&[]).iter().zip(&payload).map(|(a, t)| self.plain_arg(a, &t.subst(&map))).collect();
         (H { kind: HK::Make(id, tag, hs), span }, Ty::Named(id, tys))
+    }
+
+    /// `Msg.Typed` without arguments is the function that makes one, like `fn(x) { Msg.Typed(x) }`.
+    fn variant_fn(&mut self, id: TypeId, tag: u32, tys: Vec<Ty>, params: Vec<Ty>, span: Span) -> Typed {
+        let n = params.len() as u32;
+        let vals = (0..n).map(|i| H { kind: HK::Local(i), span }).collect();
+        let body = H { kind: HK::Make(id, tag, vals), span };
+        let name =
+            format!("{}.{}", self.types[id as usize].name, self.types[id as usize].variants.as_ref().map_or("", |v| &v[tag as usize].0));
+        self.lambdas.push(HFn { name, core: true, nparams: n, mut_params: vec![], captures: vec![], nlocals: n, body });
+        let l = self.lambdas.len() as u32 - 1;
+        (H { kind: HK::Lambda(l), span }, Ty::Fn(params, Box::new(Ty::Named(id, tys))))
     }
 
     fn plain_arg(&mut self, a: &ast::Arg, t: &Ty) -> H {

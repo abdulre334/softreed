@@ -25,3 +25,14 @@ unsafe_code = "forbid"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# The browser build is a separate crate: it needs exported functions, which the
+# `unsafe_code = "forbid"` above rules out. Plain `cargo build` and `cargo test` skip it.
+[workspace]
+members = ["web"]
+default-members = ["."]
+
+[profile.wasm]
+inherits = "release"
+opt-level = 2
+strip = true

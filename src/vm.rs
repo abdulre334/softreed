@@ -123,6 +123,17 @@ impl<'a> Vm<'a> {
         self.resume(func, 0, vec![]).map(|r| r.0)
     }
 
+    /// Calls a function value, for example one that a page kept from an earlier call.
+    pub fn call_value(&mut self, f: &Value, mut args: Vec<Value>) -> Result<Value, Trap> {
+        let Value::Fn(f) = f else { return Err(Trap::Panic("internal error: not a function".into(), vec![])) };
+        let func = &self.code.funcs[f.ty as usize];
+        args.resize(func.nslots as usize, Value::Unit);
+        for ((_, inner), v) in func.captures.iter().zip(&f.fields) {
+            args[*inner as usize] = v.clone();
+        }
+        self.resume(f.ty, 0, args).map(|r| r.0)
+    }
+
     /// Runs `func` from instruction `ip` with the given locals; also returns the locals.
     /// Only the REPL starts anywhere but at 0.
     pub fn resume(&mut self, func: u32, ip: u32, mut locals: Vec<Value>) -> Result<(Value, Vec<Value>), Trap> {

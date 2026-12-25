@@ -1,0 +1,170 @@
+// EXPERIMENTAL. Apps that run in a browser, written in SoftReed.
+//
+// A program describes the whole screen as a value; the page works out what changed.
+//   start value -> view(state) -> screen -> message -> update(state, message) -> new state
+// `M` is your own message type, so a button can only send something `update` understands.
+// Only this module can create elements. Text is always shown as text, never read as HTML.
+
+pub struct Node[M] {
+    tag: Str
+    text: Str
+    attrs: List[Attr[M]]
+    children: List[Node[M]]
+}
+
+enum Attr[M] {
+    Set(Str, Str)
+    Click(M)
+    Change(fn(Str) -> M)
+    Toggle(fn(Bool) -> M)
+    Submit(M)
+}
+
+pub enum Look {
+    Primary
+    Quiet
+    Danger
+}
+
+/// One bar of a chart.
+pub struct Bar {
+    pub label: Str
+    pub value: Float
+}
+
+/// Shows the app and keeps it running. Build the page with `reed build`.
+pub native fn run[S, M](start: S, view: fn(S) -> Node[M], update: fn(S, M) -> S)
+
+/// Keeps text in this browser, on this computer. Not secret: anyone using the browser can read it.
+pub native fn save(key: Str, text: Str)
+pub native fn load(key: Str) -> Str?
+
+fn element[M](tag: Str, attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    Node { tag: tag, text: "", attrs: attrs, children: children }
+}
+
+fn styled[M](tag: Str, class: Str, children: List[Node[M]]) -> Node[M] {
+    element(tag, [Attr.Set("class", class)], children)
+}
+
+fn plain[M](text: Str) -> Node[M] { Node { tag: "", text: text, attrs: [], children: [] } }
+
+// ---- text ----
+
+pub fn heading[M](text: Str) -> Node[M] { element("h1", [], [plain(text)]) }
+pub fn subheading[M](text: Str) -> Node[M] { element("h2", [], [plain(text)]) }
+pub fn text[M](text: Str) -> Node[M] { element("p", [], [plain(text)]) }
+/// Small, quiet text.
+pub fn note[M](text: Str) -> Node[M] { styled("p", "note", [plain(text)]) }
+/// A problem the user should see. Screen readers announce it.
+pub fn alert[M](text: Str) -> Node[M] {
+    element("p", [Attr.Set("class", "alert"), Attr.Set("role", "alert")], [plain(text)])
+}
+/// Opens in a new tab. Only http, https and mailto addresses work.
+pub fn link[M](label: Str, address: Str) -> Node[M] {
+    element("a", [Attr.Set("href", address)], [plain(label)])
+}
+/// A large number with a label.
+pub fn stat[M](label: Str, value: Str) -> Node[M] {
+    styled("div", "stat", [styled("span", "note", [plain(label)]), element("strong", [], [plain(value)])])
+}
+/// Shows nothing; useful in `if`.
+pub fn nothing[M]() -> Node[M] { plain("") }
+
+// ---- layout ----
+
+/// The whole screen. The title is also shown in the browser tab.
+pub fn page[M](title: Str, items: List[Node[M]]) -> Node[M] {
+    element("main", [Attr.Set("title", title)], items)
+}
+pub fn column[M](items: List[Node[M]]) -> Node[M] { styled("div", "column", items) }
+pub fn row[M](items: List[Node[M]]) -> Node[M] { styled("div", "row", items) }
+/// Equal boxes, as many next to each other as fit.
+pub fn grid[M](items: List[Node[M]]) -> Node[M] { styled("div", "grid", items) }
+pub fn card[M](items: List[Node[M]]) -> Node[M] { styled("section", "card", items) }
+
+// ---- controls ----
+
+pub fn button[M](label: Str, message: M) -> Node[M] { button_as(Look.Primary, label, message) }
+
+pub fn button_as[M](look: Look, label: Str, message: M) -> Node[M] {
+    let class = match look {
+        Look.Primary => "primary"
+        Look.Quiet => "quiet"
+        Look.Danger => "danger"
+    }
+    element("button", [Attr.Set("type", "button"), Attr.Set("class", class), Attr.Click(message)], [plain(label)])
+}
+
+fn labelled[M](label: Str, control: Node[M]) -> Node[M] {
+    styled("label", "field", [element("span", [], [plain(label)]), control])
+}
+
+fn box[M](kind: Str, label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] {
+    labelled(label, element("input", [Attr.Set("type", kind), Attr.Set("value", value), Attr.Change(on_change)], []))
+}
+
+/// A line of text. `on_change` gets the new text after every key.
+pub fn field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] { box("text", label, value, on_change) }
+/// Hides what is typed. This does not make an app secure; see docs/web-apps.md.
+pub fn secret_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] {
+    box("password", label, value, on_change)
+}
+/// The value is text: read it with `.to_int()` or `.to_float()`.
+pub fn number_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] {
+    labelled(label, element("input", [
+        Attr.Set("type", "text"),
+        Attr.Set("inputmode", "decimal"), Attr.Set("value", value), Attr.Change(on_change)
+    ], []))
+}
+pub fn text_area[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] {
+    labelled(label, element("textarea", [Attr.Set("value", value), Attr.Change(on_change)], []))
+}
+pub fn checkbox[M](label: Str, on: Bool, on_change: fn(Bool) -> M) -> Node[M] {
+    let checked = if on { "true" } else { "false" }
+    styled("label", "check", [
+        element("input", [Attr.Set("type", "checkbox"), Attr.Set("checked", checked), Attr.Toggle(on_change)], []),
+        element("span", [], [plain(label)])
+    ])
+}
+pub fn choice[M](label: Str, options: List[Str], chosen: Str, on_change: fn(Str) -> M) -> Node[M] {
+    let items = options.map(fn(o) { element("option", [Attr.Set("value", o)], [plain(o)]) })
+    labelled(label, element("select", [Attr.Set("value", chosen), Attr.Change(on_change)], items))
+}
+/// Fields with a button; the Enter key works too.
+pub fn form[M](items: List[Node[M]], label: Str, message: M) -> Node[M] {
+    let send = element("button", [Attr.Set("type", "submit"), Attr.Set("class", "primary")], [plain(label)])
+    element("form", [Attr.Set("class", "column"), Attr.Submit(message)], items.concat([send]))
+}
+/// A bar of buttons to move between screens.
+pub fn tabs[M](names: List[Str], chosen: Str, on_choose: fn(Str) -> M) -> Node[M] {
+    styled("nav", "tabs", names.map(fn(n) {
+        let current = if n == chosen { "page" } else { "false" }
+        element("button", [Attr.Set("type", "button"), Attr.Set("aria-current", current), Attr.Click(on_choose(n))], [plain(n)])
+    }))
+}
+
+// ---- data ----
+
+pub fn table[M](headers: List[Str], rows: List[List[Node[M]]]) -> Node[M] {
+    let head = element("tr", [], headers.map(fn(h) { element("th", [], [plain(h)]) }))
+    let body = rows.map(fn(r) { element("tr", [], r.map(fn(c) { element("td", [], [c]) })) })
+    styled("div", "scroll", [element("table", [], [element("thead", [], [head]), element("tbody", [], body)])])
+}
+/// Text inside a table cell or a row, without the space of a paragraph.
+pub fn cell[M](text: Str) -> Node[M] { element("span", [], [plain(text)]) }
+
+/// A horizontal bar chart. Bars are compared with the largest value.
+pub fn bars[M](items: List[Bar]) -> Node[M] {
+    let largest = items.fold(0.0, fn(m, b) { m.max(b.value) })
+    styled("div", "bars", items.map(fn(b) {
+        let top = if largest > 0.0 { "{largest}" } else { "1" }
+        styled("label", "bar", [
+            element("span", [], [plain(b.label)]),
+            element("progress", [Attr.Set("max", top), Attr.Set("value", "{b.value}")], []),
+            element("span", [], [plain(shorten(b.value))])
+        ])
+    }))
+}
+
+fn shorten(n: Float) -> Str { if n == n.round() { n.fixed(0) } else { n.fixed(2) } }

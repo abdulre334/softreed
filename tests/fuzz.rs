@@ -3,7 +3,7 @@
 //! formatter never changes meaning. Fixed seeds, so a failure can be repeated.
 //! More rounds: `FUZZ=200000 cargo test --release --test fuzz`
 use softreed::diag::Sources;
-use softreed::driver::{compile, execute, Unit};
+use softreed::driver::{compile, execute, Root, Unit};
 use softreed::fmt;
 use softreed::natives::{Host, Perms};
 
@@ -20,6 +20,8 @@ impl Rng {
 const SEEDS: &[&str] = &[
     include_str!("../examples/tour.reed"),
     include_str!("../lib/std/json.reed"),
+    include_str!("../lib/std/web.reed"),
+    include_str!("../examples/web/expenses.reed"),
     include_str!("reed/std/library_test.reed"),
     "enum L { End\n Node(Int, L) }\nfn f(mut x: List[Int], l: L) -> Int? {\n match l { L.End => none\n L.Node(n, L.End) => some(n)\n L.Node(_, r) => f(mut x, r) }\n}\nvar xs = [1, 2]\nprint(f(mut xs, L.Node(1, L.End)))\nfor i, x in xs { xs[i] += x\n if x == 2 { break } }\nlet g = fn(a: Int) -> Int { a + xs.len() }\nprint(g(1))\nwhile let some(q) = xs.pop() { print([q, if q > 1 { continue } else { 0 }]) }\nvar m = [\"a\": [1.5]]\nm[\"a\"].push(2.0)\nprint(m)\n",
 ];
@@ -41,7 +43,7 @@ fn check_one(text: &str) {
         assert_eq!(fmt::format(&once).ok().as_ref(), Some(&once), "formatting twice differs:\n{text}");
     }
     let mut src = Sources::default();
-    let unit = Unit { name: "fuzz", module: "fuzz", text, root: None, repl: false };
+    let unit = Unit { name: "fuzz", module: "fuzz", text, root: Root::None, repl: false };
     match compile(&mut src, &unit) {
         Ok((code, _)) => {
             let mut host = Host::new(Perms::default(), vec![], false);
@@ -67,6 +69,9 @@ fn damaged_programs() {
             let mut p = all[rng.below(all.len())].clone();
             // One small edit keeps most programs valid enough to reach the later stages.
             for _ in 0..1 + rng.below(3) {
+                if p.is_empty() {
+                    break;
+                }
                 let at = rng.below(p.len());
                 match rng.below(6) {
                     0 => _ = p.remove(at),
