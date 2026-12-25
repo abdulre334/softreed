@@ -20,11 +20,14 @@ text --lexer--> tokens --parser--> syntax tree --check--> typed tree (HIR) --cod
 | `fmt.rs`, `repl.rs`, `main.rs` | Formatter, prompt, command |
 | `system.rs` | Native functions that need an operating system: HTTP client, SQLite, processes, cryptography. In the browser build each of them stops with a message |
 | `server.rs` | The HTTP server: one thread reads and writes each connection, a few workers with their own VM run the program |
-| `task.rs` | Threads. Copies values into a `Parcel` and back, because `Rc` cannot cross threads |
+| `task.rs` | Threads, channels, shared values, stopping, and noticing that everybody waits. Copies values into a `Parcel` and back, because `Rc` cannot cross threads |
 | `debug.rs` | The debugger. With `--debug` the checker puts a `Pause` before each statement; without it nothing changes |
 | `doc.rs`, `lsp.rs` | `reed doc` and the language server |
 | `web.rs` | Runs a program for a page: text in, JSON out. Tested without a browser |
 | `page.rs` | Makes the `.html` files |
+| `json.rs` | Reading, writing and making JSON |
+| `lint.rs` | `reed lint`, works on the syntax tree |
+| `package.rs` | Packages from Git: downloading, hashes, `reed.lock` |
 
 ## The browser build
 

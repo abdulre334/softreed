@@ -5,30 +5,47 @@ A package is a SoftReed project that others use. Its public face is `src/lib.ree
 ## Using one
 
 ```text
-name = "my-app"
-version = "0.1.0"
-
-[dependencies]
-shapes = "../shapes"
+reed add https://github.com/someone/reed-shapes     the newest state
+reed add https://github.com/someone/reed-shapes --at=v1.2
+reed add ../shapes                                  a folder on your computer
+reed remove shapes
 ```
 
-The text is a folder, relative to this `reed.toml`. In the program:
+Then, in the program:
 
 ```text
-import shapes          loads ../shapes/src/lib.reed, used as shapes.name
-import shapes.round    loads ../shapes/src/round.reed, used as round.name
+import shapes          src/lib.reed of the package, used as shapes.name
+import shapes.round    src/round.reed, used as round.name
 ```
 
-Your own module wins over a package with the same name. A package can use packages of its own; they stay its own business. If two packages use a third, each has its own copy, and the types of the two copies are different types.
+`--as=NAME` chooses another name. Your own module wins over a package with the same name.
 
-**A package has the same rights as your program.** Only the `allow` line of the program counts, never that of a package; but what you allow, every package may do. Read what you use.
+`reed add` needs the program `git`, and nobody else's server: any address that you can `git clone` over https or ssh works. There is no central list of packages.
 
-## What does not exist yet
+## What `reed add` writes
 
-Packages from the internet. An address in `[dependencies]` is refused with a clear message. Until then: download the project, look at it, and name its folder. The plan, so that you can judge it:
+```text
+[dependencies]
+shapes = { git = "https://github.com/someone/reed-shapes", rev = "3f1c...full commit..." }
+near = "../shapes"
+```
 
-1. `shapes = { git = "https://...", rev = "<full commit>" }`, exact commits only, and a lock file with a hash of the contents.
-2. `reed fetch` is the only command that downloads. `run` and `build` never use the network for packages.
-3. No code of a package ever runs at install time.
-4. Rights for each package, for example "this one may use the network, that one may not". This is research: nobody knows yet whether it stays simple enough.
-5. A central registry only if many people need one.
+- **`reed.toml`** always names a full commit. A tag or branch can mean something else tomorrow, a commit cannot.
+- **`reed.lock`** holds a SHA-256 of the files of every package, also of packages of packages. Keep it with your project.
+- **`.reed/packages/`** holds the files. Do not keep that; `reed fetch` gets them again, for example after somebody else got your project.
+
+## Is that safe?
+
+| Danger | What happens |
+|---|---|
+| A package runs something while it is installed | Impossible. Only `reed.toml`, licences and `src/*.reed` are taken, straight out of the Git data. No scripts, hooks, links or submodules |
+| Somebody changes a tag, or the server sends something else | The commit and the SHA-256 do not fit; `reed fetch` refuses |
+| Somebody changes the files on your computer | Every `run`, `check` and `build` compares them; it refuses |
+| `run` or `build` downloads something behind your back | Never. Only `add` and `fetch` use the network |
+| A package does something bad when your program runs | **Not prevented.** It has the same rights as your program, never more: only the `allow` line of the program counts |
+
+So read what you use, and give your program few permissions. Rights for each package are [research](roadmap.md). Nobody checks SoftReed packages for known problems either; there is no such list yet.
+
+## Making one
+
+`reed new shapes`, rename `src/main.reed` to `src/lib.reed`, mark with `pub` what others may use, and push it to Git. `reed doc` writes its documentation. If two packages use a third, each gets its own copy, and the types of the two copies are different types.

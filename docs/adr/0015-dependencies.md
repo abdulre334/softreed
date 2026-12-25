@@ -7,11 +7,11 @@
 |---|---|---|
 | `ureq` with `rustls` and `rustls-platform-verifier` | HTTP client, TLS, certificates of the system | MIT / Apache-2.0 / ISC |
 | `rusqlite` with SQLite built in | database | MIT; SQLite is in the public domain |
-| `argon2`, `sha2` | password hashes, SHA-256 | MIT / Apache-2.0 |
+| `argon2`, `sha2`, `hmac` | password hashes, SHA-256, signatures | MIT / Apache-2.0 |
 | `getrandom` | random bytes of the system | MIT / Apache-2.0 |
 | `serde_json` | messages of the language server | MIT / Apache-2.0 |
 
-With what they need these are 57 crates; `THIRD-PARTY.txt` has all licences, none asks for more than its notice. They are behind the feature `native`; the browser build has no dependencies.
+With what they need these are 57 crates; `THIRD-PARTY.txt` has all licences, none asks for more than its notice. They are behind the feature `native`; the browser build has one, `regex-lite` ([why](0022-bytes-regex-json.md)).
 
 **The HTTP server is our own**, about 300 lines. We looked at `tiny_http` and found no setting for time limits; without them a few slow clients can hold up a server. A small server that reads only what it understands was easier to make strict.
 

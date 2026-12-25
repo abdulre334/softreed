@@ -40,7 +40,7 @@ print("{total} minutes")
 - **Nothing without permission.** Files, network, other programs and settings are closed until you open them.
 - **The same language on both sides.** `reed build` makes one `.html` file; `std.server` answers it.
 
-## Status: 1.0.0, release candidate 2
+## Status: 1.0.0, release candidate 3
 
 It is tested on Linux and in Chrome, and passed its self-check on one real Windows computer. Some steps remain before 1.0.0 ([what is missing](docs/roadmap.md#before-the-final-100)). Please read before you build on it:
 
@@ -62,10 +62,12 @@ reed run
 |---|---|
 | `reed run [file]` | run a file or the project in this folder; `--break=LINE` debugs it |
 | `reed check` | find mistakes without running |
+| `reed lint` | look for risks and leftovers |
 | `reed test` | run the `test` blocks |
 | `reed fmt` | format code |
 | `reed new <name>` | start a project; `--web` for the browser, `--api` for a web service |
-| `reed build [file]` | make a web page from a program |
+| `reed build [file]` | make a web page from a program; `--exe` makes a program that runs without `reed` |
+| `reed add <address>` | use a package from Git or a folder; `reed fetch` gets all of them |
 | `reed doc` | documentation from comments |
 | `reed repl` | try code line by line |
 | `reed playground` | make a page to write and run code in the browser |
@@ -86,7 +88,7 @@ reed run
 
 ## Documents
 
-**Learn:** [Install](docs/install.md) · [Getting started](docs/getting-started.md) · [Three small projects](docs/tutorials.md) · [Browser apps](docs/web-apps.md) · [Web services](docs/backend.md) · [Tools](docs/tools.md) · [Packages](docs/packages.md)
+**Learn:** [Install](docs/install.md) · [Getting started](docs/getting-started.md) · [Three small projects](docs/tutorials.md) · [Browser apps](docs/web-apps.md) · [Web services](docs/backend.md) · [Several things at once](docs/concurrency.md) · [Tools](docs/tools.md) · [Packages](docs/packages.md)
 
 **Look up:** [Language reference](docs/spec.md) · [Standard library](docs/library.md) · [Limitations](docs/known-limitations.md) · [Test report](docs/test-report.md) · [Security model](docs/security-model.md) · [Compatibility](docs/compatibility.md) · [Changelog](CHANGELOG.md)
 

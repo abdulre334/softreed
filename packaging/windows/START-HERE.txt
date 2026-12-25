@@ -1,4 +1,4 @@
-SoftReed 1.0.0, release candidate 2
+SoftReed 1.0.0, release candidate 3
 
 1. install.cmd      double-click. Then open a NEW terminal and type:  reed version
 2. self-check.cmd   double-click. It tries everything on your computer and writes self-check.txt

@@ -1,0 +1,6 @@
+import std.json
+import std.server
+
+fn main() -> Result[()] {
+    server.serve(8101, [server.get("/items/:id", fn(r) { server.reply(json.of(["id": r.params["id"], "name": "Tea"])) })])
+}

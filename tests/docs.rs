@@ -32,9 +32,12 @@ fn documentation_examples_work() {
                     // Runs its `test` blocks; `main` may start a server.
                     ("test", Ok((c, _))) => {
                         assert!(!c.tests.is_empty(), "{}: no tests in\n{code}", f.display());
+                        let program = Program::new(src, c);
+                        let c = &program.code;
                         for (name, func) in &c.tests {
                             let mut host = Host::new(Perms::default(), vec![], false);
-                            let mut vm = Vm::new(&c, &mut host);
+                            host.program = Some(program.clone());
+                            let mut vm = Vm::new(c, &mut host);
                             let r = vm.init().and_then(|()| vm.call(*func));
                             assert!(r.as_ref().is_ok_and(|v| v.tag() == 0), "{}: {name}: {r:?}", f.display());
                         }

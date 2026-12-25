@@ -16,7 +16,9 @@
 
 In a project, `allow = ["read=data", "env"]` in `reed.toml` does the same. **Read that line before you run somebody else's project**: whoever wrote the project wrote it. To run unknown code, run its file directly (`reed run src/main.reed`), which ignores `reed.toml`.
 
-`--allow-run` is the widest of them: a program that you let start others can do whatever those can. `--allow-net=HOST` is checked again for every redirect. SQL cannot leave its database file: `ATTACH` and `VACUUM INTO` are refused. [Packages](packages.md) have the rights of the program, never more.
+`--allow-run` is the widest of them: a program that you let start others can do whatever those can. `--allow-net=HOST` is checked again for every redirect. SQL cannot leave its database file: `ATTACH` and `VACUUM INTO` are refused. [Packages](packages.md) have the rights of the program, never more; they are pinned to a commit and a SHA-256, and nothing of them runs while they are installed.
+
+A program made with `reed build --exe` carries its permissions. **Starting somebody's `.exe` is like starting any other program**: whoever made it chose the permissions, and could have changed the machine inside.
 
 Folder limits resolve links and `..` before comparing. A link that points outside, or to nothing, is refused.
 
@@ -34,7 +36,7 @@ A page made by `reed build` contains the program and may do four things: show a 
 
 ## What the language rules out
 
-Use after free, double free, buffer overflow, null, uninitialised variables, data races (threads never share a value), silent number overflow, silent conversions, ignored `Result`s, and code that runs when something is imported. The compiler and VM are safe Rust: `unsafe` is forbidden in `Cargo.toml`. The crates it uses for TLS, cryptography and SQLite do contain unsafe Rust, C and assembly; they are widely used ([why these](adr/0015-dependencies.md)). The browser build has no dependencies. The small WebAssembly crate `web/` needs an exception to export function names; it contains no `unsafe` block.
+Use after free, double free, buffer overflow, null, uninitialised variables, data races (threads never share a value that can change; channels hand over copies), silent number overflow, silent conversions, ignored `Result`s, and code that runs when something is imported. The compiler and VM are safe Rust: `unsafe` is forbidden in `Cargo.toml`. The crates it uses for TLS, cryptography and SQLite do contain unsafe Rust, C and assembly; they are widely used ([why these](adr/0015-dependencies.md)). The browser build has no dependencies. The small WebAssembly crate `web/` needs an exception to export function names; it contains no `unsafe` block.
 
 `reed` itself sends nothing over the network and collects nothing. Only a program that you allowed to can connect to anything.
 
@@ -54,6 +56,8 @@ Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as
 - On Windows, device names such as `CON` and alternate data streams (`file.txt:x`) inside an allowed folder are not handled specially.
 - Error messages from the VM can contain data from your program. Do not show them to strangers.
 - `examples/notes` refuses a name after ten wrong passwords in ten minutes, so somebody who knows a name can keep its owner out. Behind a proxy it cannot tell visitors apart; limit requests for each address in the proxy.
+- A task can use a processor forever unless you set a limit with `task.within`; a request to a server is stopped after some ten seconds of computing, but not while it waits for a channel.
+- `json.of` writes every field of a struct. A struct with a password hash in it must not go to a visitor.
 - Nobody outside the project has reviewed the code.
 
 We do not claim that SoftReed is free of bugs or vulnerabilities.

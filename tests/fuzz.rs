@@ -24,6 +24,7 @@ const SEEDS: &[&str] = &[
     include_str!("../lib/std/web.reed"),
     include_str!("../examples/web/expenses.reed"),
     include_str!("reed/std/library_test.reed"),
+    include_str!("reed/std/data_test.reed"),
     "enum L { End\n Node(Int, L) }\nfn f(mut x: List[Int], l: L) -> Int? {\n match l { L.End => none\n L.Node(n, L.End) => some(n)\n L.Node(_, r) => f(mut x, r) }\n}\nvar xs = [1, 2]\nprint(f(mut xs, L.Node(1, L.End)))\nfor i, x in xs { xs[i] += x\n if x == 2 { break } }\nlet g = fn(a: Int) -> Int { a + xs.len() }\nprint(g(1))\nwhile let some(q) = xs.pop() { print([q, if q > 1 { continue } else { 0 }]) }\nvar m = [\"a\": [1.5]]\nm[\"a\"].push(2.0)\nprint(m)\n",
     r##"trait Shape { fn area(self) -> Int
     fn name(self) -> Str { "s{self.area()}" } }

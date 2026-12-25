@@ -30,6 +30,29 @@ test "initials" {
 print(initials("grace hopper"))
 ```
 
+## Lint
+
+`reed lint` looks for things that compile but are probably a mistake or a risk:
+
+| Risks | Leftovers |
+|---|---|
+| SQL put together from values | functions and imports that nothing uses |
+| HTML put together from values without `server.escape` | `if x { true } else { false }` |
+| passwords and keys in the source | `x == true`, `x == x` |
+| cookies that travel without HTTPS | |
+| secrets compared with `==` | |
+
+It fails if it finds anything, so a build server can use it. `// lint: ok, and why` at the end of a line silences that line. Finding nothing does not mean that a program is safe.
+
+## One file for everybody
+
+```text
+reed build --exe                      in a project
+reed build --exe --allow-read=data app.reed
+```
+
+makes a program that runs without `reed`, on the same kind of system that made it. It keeps the permissions from `reed.toml` or the command, and nobody can add more when starting it. Your sources are inside the file and can be read, so no secrets. It has about 10 MB.
+
 ## Debugger
 
 ```text
@@ -50,9 +73,9 @@ reed doc src/shapes.reed > shapes.md
 
 ## Editors
 
-The extension for VS Code gives colors, errors while you type, completion, hover, go to definition, an outline, formatting and a run button. Other editors can use the same language server: start `reed lsp` for `.reed` files.
+The extension for VS Code gives colors, errors while you type, completion, hover, go to definition, references, rename, an outline, formatting and a run button. Other editors can use the same language server: start `reed lsp` for `.reed` files.
 
-What it cannot do yet: rename, find all uses, and see unsaved changes in *other* files.
+**Rename** (F2) and **find all references** (Shift+F12) work through the whole project. A new name is only accepted if the project still compiles with it. Functions of traits cannot be renamed yet.
 
 ## Prompt
 

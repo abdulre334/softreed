@@ -1,5 +1,5 @@
 # 17. Tasks copy, and there is no async
-**Status:** accepted
+**Status:** accepted; channels and limits came with [20](0020-channels-and-limits.md)
 
 **Decision.** `task.all` and `task.map` run functions on threads of the system. Values are copied on the way in and out. The caller waits for all of them.
 

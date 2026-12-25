@@ -96,12 +96,12 @@ fn update(old: State, msg: Msg) -> State {
 }
 
 fn write(items: List[Item]) -> Str {
-    json.Json.Array(items.map(fn(i) { json.Json.Object(["name": json.Json.Text(i.name), "done": json.Json.Bool(i.done)]) })).encode()
+    json.of(items).encode()
 }
 
 fn read(text: Str) -> List[Item] {
     let list = match json.parse(text) { ok(j) => j.items() ?? [], err(_) => [] }
-    list.map(fn(j) { Item { name: (j.get("name") ?? json.Json.Null).text() ?? "", done: j.get("done") == some(json.Json.Bool(true)) } })
+    list.map(fn(j) { Item { name: j.at("name").text() ?? "", done: j.at("done").bool() ?? false } })
 }
 
 fn view(s: State) -> web.Node[Msg] {

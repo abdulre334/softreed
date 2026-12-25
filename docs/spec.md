@@ -360,14 +360,14 @@ print(double(2))
 
 ## 13. Tasks
 
-`task.map` and `task.all` from `std.task` call functions on several processor cores. A task gets copies of the values it uses and gives back a copy of its result, so two tasks can never change the same value: there are no locks and no data races. A panic in a task stops the program.
+`task.map` and `task.all` from `std.task` call functions on several processor cores. A task gets copies of the values it uses and gives back a copy of its result, so two tasks can never change the same value: there are no locks and no data races. A panic in a task stops the others and the caller.
 
 ```reed
 import std.task
 print(task.map([1, 2, 3], fn(n) { n * n }))
 ```
 
-There is no `async`. Waiting for several slow things at once is `task.map` over them; a server handles its requests in parallel by itself.
+There is no `async`. Channels, shared values, time limits and stopping are in the [guide](concurrency.md); a server handles its requests in parallel by itself.
 
 ## 14. Permissions
 
