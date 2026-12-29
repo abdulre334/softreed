@@ -1,0 +1,57 @@
+# Is 1.0.0 ready?
+
+**No.** State of 29 December 2026, for 1.0.0-rc.7. A line is only *passed* if it was really run, for this version, on that system.
+
+## Blockers
+
+These must be done before anything is called 1.0.0.
+
+| | What | Who | State |
+|---|---|---|---|
+| B1 | All steps of the [Windows check](windows-check.html) on a real Windows | owner | waiting |
+| B2 | CI green on Windows and Linux at GitHub: compiler, library, examples, extension, Chrome | needs a private repository and the owner's yes | never run |
+| B3 | The *Release files* workflow: installer on a fresh Windows, packages on Ubuntu, Debian, Fedora, Rocky | the same | never run |
+| B4 | The name: a search in trademark registers, and a decision | owner | never done |
+| B5 | B1 to B3 once more for the **final** 1.0.0 files. rc.7 cannot be renamed; the version is inside | after B1 to B4 | open |
+| B6 | A way to report security problems that works. `SECURITY.md` points to a page that only a public repository has | owner | open |
+| B7 | Every failure from B1 to B3 is corrected and has a test, or is written down as a limitation that loses no data and opens no permission | project | open |
+
+## Not blockers, but the owner's decision
+
+| | What | Consequence without it |
+|---|---|---|
+| D1 | Independent security review | 1.0.0 may be released, but must say clearly: *not reviewed, not for data that could hurt people* |
+| D2 | Signed files | Windows warns, and some computers refuse completely ([options](adr/0034-trust.md)) |
+| D3 | macOS | 1.0.0 without a macOS package |
+| D4 | Real ARM | The ARM packages stay *tested under emulation* |
+
+## Everything, one by one
+
+| | Check | rc.7 |
+|---|---|---|
+| **Windows** | Self-check on a real computer | rc.3 passed; **rc.7 not run** |
+| | All tests | 105 of 108 under Wine, which proves nothing about Windows |
+| | Debugger, VS Code, Ctrl+C, PowerShell | **not run** |
+| **Linux** | All tests | passed |
+| | `.deb`, archive on clean Ubuntu 20.04 and 24.04, offline | passed |
+| | Debian, Fedora, RHEL | **not run** |
+| **macOS** | Compiles for Apple Silicon | yes |
+| | Runs | **not run**, no package |
+| **Installer integrity** | The same program in installer, zip, `.deb`, `.rpm`, archive, upgrade | passed: compared by SHA-256 |
+| | Linux program built again from the tag | passed: the same bytes |
+| | Windows program built again from the tag | the same size and code; time of building, checksum and symbol table differ |
+| | Signed | **no** |
+| **VS Code** | Extension in the release belongs to the program | passed, a test compares them |
+| | Works in VS Code on Linux | passed |
+| | Works in VS Code on Windows | **not run** |
+| **Documents** | Code in them compiles, links lead somewhere | passed |
+| | Install guide followed by somebody else | **not done** |
+| **History** | Source zip and bundle have the same commit and files as the tag, 36 commits, 8 tags | passed |
+| | Secrets in 797 versions of files | none ([how](security-assessment.md#before-the-first-push)) |
+| **Checksums** | `SHA256SUMS.txt` fits all 12 files | passed |
+| **Security** | `cargo audit` | nothing known |
+| | [Package for reviewers](security-review/README.md) | ready |
+| | Review from outside | **not done** |
+| **Older programs** | 87 files of all versions since 0.2, the chat app, the contrast extension | passed |
+| **Upgrade, going back** | rc.6 to rc.7 and back | Linux passed; Windows only under Wine |
+| **Limitations** | [Written down](known-limitations.md) | yes |

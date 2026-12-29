@@ -30,15 +30,32 @@ Made on 29 December 2026 for 1.0.0-rc.7, **by the project itself. It is not an i
 | Secrets | `make.py` stops at files like `.env` or `.db` and at texts that look like keys. The whole Git history was searched for the same patterns: nothing |
 | Network | `reed` connects only for `add`, `fetch`, `update`, `upgrade ADDRESS`, and for programs that you allowed to |
 
+## Before the first push
+
+Done on 29 December 2026, again, over all 36 commits and 8 tags:
+
+| | Result |
+|---|---|
+| All 797 versions of all files, with `detect-secrets` | No secret. What it reported: letters inside the embedded WebAssembly that look like the name of a key by chance, the alphabet in the Base64 code, the published SHA-256 of `abc`, and words like `password: "long enough here"` in tests |
+| Names of files that were ever committed: `.env`, databases, keys, logs, archives | none |
+| Addresses of people | only authors of crates in their licences, and invented ones |
+| Private facts | The name in the licence, on purpose. The account name `Hp` in one test of a Windows path. Notes in the test report about the owner's computer. Harmless in a private repository; look again before it becomes public |
+| Unpacked packages, the same scan | the same findings, nothing else |
+| Workflows, with `actionlint` and `zizmor` | nothing left. Corrected: the login of the checkout stayed on disk; `pip` would have been refused on new images; a second branch would have stopped the release |
+| Every step of the CI job, from a fresh copy without a branch | passed on this Linux. **GitHub itself has not run them** |
+
 ## What is open
 
 1. **Nothing is signed.** Whoever controls the place of a download controls the program. [What is needed](adr/0034-trust.md).
 2. **`web/reed.wasm` is a finished file in the sources.** A reviewer must build it again to trust it; CI does.
-3. **One maintainer, one build computer.** Until CI builds releases, you trust that computer.
-4. **The installer for Windows has never run on a real Windows.**
-5. `reed upgrade ADDRESS` trusts the server that you name.
+3. **The Windows program cannot be rebuilt byte for byte.** Its code comes out the same, but the time of building and the symbol table do not. The Linux program can.
+4. **One maintainer, one build computer.** Until CI builds releases, you trust that computer.
+5. **The installer for Windows has never run on a real Windows.**
+6. `reed upgrade ADDRESS` trusts the server that you name.
 
 ## For an independent reviewer
+
+There is a [package](security-review/README.md) with everything. In short:
 
 Start where a mistake costs most:
 

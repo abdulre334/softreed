@@ -96,7 +96,7 @@ reed run
 
 **Look up:** [Language reference](docs/spec.md) · [Standard library](docs/library.md) · [Limitations](docs/known-limitations.md) · [Test report](docs/test-report.md) · [Security model](docs/security-model.md) · [Security of releases](docs/security-assessment.md) · [Next to other languages](docs/comparison.md) · [Compatibility](docs/compatibility.md) · [Moving to a new version](docs/migrating.md) · [Changelog](CHANGELOG.md)
 
-**Take part:** [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Decisions](docs/adr) · [Roadmap](docs/roadmap.md) · [Brand](brand/README.md) · [Making a release](docs/releasing.md) · [Reporting a security problem](SECURITY.md) · History: [design report](docs/design-report.md), [audit](docs/audit.md)
+**Take part:** [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Decisions](docs/adr) · [Roadmap](docs/roadmap.md) · [Brand](brand/README.md) · [Making a release](docs/releasing.md) · [Is 1.0.0 ready?](docs/release-checklist.md) · [Reporting a security problem](SECURITY.md) · History: [design report](docs/design-report.md), [audit](docs/audit.md)
 
 ## Licence
 

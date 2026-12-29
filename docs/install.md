@@ -78,6 +78,8 @@ reed upgrade --to=1.0.0-rc.6     another version that is kept here
 reed upgrade D:\new-version      from an unpacked package or upgrade.zip
 ```
 
+A version before rc.7 does not know `reed upgrade`. If you went back to one, run the new installer again to go forward.
+
 `--back` works for Windows and for `install.sh`. With `.deb` and `.rpm` install the older package again.
 
 SoftReed never looks for new versions by itself. `reed upgrade https://...` can take one from a server that has the files of `upgrade.zip`; you trust that server, because the list is not signed yet. `--check` only looks.

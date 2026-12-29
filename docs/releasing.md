@@ -34,6 +34,8 @@ Installation guide, migration guide, limitations and security notes are inside e
 
 **The website:** `python packaging/site.py OUT path/to/reed [FOLDER-WITH-THE-RELEASE]` makes it from these documents. Every example on it is run while it is made. Without a release it says that there is nothing to download yet.
 
-**What may be called stable?** A version without `-rc`. That needs, for this very version: all tests green on real Windows and Linux, the installer and `self-check.cmd` on real Windows, the installation tests, and no open problem that loses data or opens a permission. macOS is not a condition; without its test there is simply no macOS package.
+**The first push** goes to a private repository that the owner has made, and only after a clear yes: check that it is private and empty, push `main` and the tags, run *CI*, then *Release files*. A run of *CI* takes about 90 of the 2,000 free minutes a month, because Windows counts double; with macOS, which counts ten times, about 250; *Release files* about 170. These are estimates.
+
+**What may be called stable?** The [checklist](release-checklist.md) has the state and the blockers. A version without `-rc`. That needs, for this very version: all tests green on real Windows and Linux, the installer and `self-check.cmd` on real Windows, the installation tests, and no open problem that loses data or opens a permission. macOS is not a condition; without its test there is simply no macOS package.
 
 **Before the first public release:** settle the name, read [what is signed and what is not](adr/0034-trust.md), and look once more for secrets in the whole history.

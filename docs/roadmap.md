@@ -29,6 +29,8 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 
 ## Before the final 1.0.0
 
+The [checklist](release-checklist.md) has every point and what blocks the release. In short:
+
 This release candidate becomes 1.0.0 when all of these are true:
 
 1. `self-check.cmd` passes on real Windows, with Chrome, for this candidate. **Passed on 25 December 2026** with 1.0.0-rc.3, 9 of 9. Not yet repeated for a later one. Now also: the installer, F5 in VS Code, `reed doctor`.
