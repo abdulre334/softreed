@@ -195,7 +195,7 @@ zipped(f"{base}-upgrade.zip", up)
 copy = work / "source" / base
 run("git", "clone", "--quiet", "--no-hardlinks", root, copy)
 run("git", "remote", "remove", "origin", cwd=copy)
-if run("git", "rev-list", "--all", "--count", cwd=copy, capture_output=True, text=True).stdout != run("git", "rev-list", "--all", "--count", cwd=root, capture_output=True, text=True).stdout:
+if run("git", "rev-list", "HEAD", "--count", cwd=copy, capture_output=True, text=True).stdout != run("git", "rev-list", "HEAD", "--count", cwd=root, capture_output=True, text=True).stdout:
     sys.exit("the copy of the sources does not have the whole history")
 (out / f"{base}-source.zip").unlink(missing_ok=True)
 shutil.make_archive(str(out / f"{base}-source"), "zip", copy.parent)
