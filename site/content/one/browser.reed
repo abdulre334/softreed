@@ -1,0 +1,29 @@
+import order
+import std.web
+
+enum Msg { More, Code(Str) }
+struct State { cups: Int, code: Str }
+
+fn view(s: State) -> web.Node[Msg] {
+    let code = if s.code == "" { none } else { some(s.code) }
+    let answer = match order.price(s.cups, code) {
+        ok(cents) => "{cents} cents"
+        err(e) => e.message
+    }
+    web.page("Tea", [
+        web.field("Code", s.code, Msg.Code),
+        web.button("{s.cups} cups, one more", Msg.More),
+        web.text(answer)
+    ])
+}
+
+fn update(old: State, msg: Msg) -> State {
+    var s = old
+    match msg {
+        Msg.More => s.cups += 1
+        Msg.Code(text) => s.code = text
+    }
+    s
+}
+
+fn main() { web.run(State { cups: 4, code: "" }, view, update) }

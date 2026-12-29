@@ -358,6 +358,22 @@ impl Checker<'_> {
                 }
             }
         }
+        // A value of a struct that holds itself could never be made.
+        for (id, _, d) in &decls {
+            let (mut todo, mut seen) = (vec![*id], std::collections::HashSet::new());
+            while let Some(t) = todo.pop() {
+                let inner = self.types[t as usize].fields.iter().filter_map(|f| if let Ty::Named(i, _) = f.ty { Some(i) } else { None });
+                let inner: Vec<_> = inner.filter(|i| seen.insert(*i)).collect();
+                todo.extend(inner);
+            }
+            if seen.contains(id) {
+                let n = &d.name.name;
+                self.report(
+                    Diag::error(d.name.span, format!("a value of `{n}` would need another `{n}` inside, without end"))
+                        .hint(format!("make it optional, `{n}?`, or keep a `List[{n}]`")),
+                );
+            }
+        }
         self.trait_signatures();
         for (mi, m) in self.mods.iter().enumerate() {
             self.m = mi as u32;
@@ -1465,7 +1481,19 @@ impl Checker<'_> {
             PatKind::Bool(b) => lit(self, Ty::BOOL, Lit::Bool(*b)),
             PatKind::Wrap(k, subs) => {
                 let (id, tag) = wrap_tag(k);
-                self.variant_pat(id, tag, subs, ty, p.span)
+                // `ok` for something that may only be missing, or `some` for something that may fail.
+                let hint = match (id, self.infer.head(ty)) {
+                    (ids::RESULT, Ty::Named(ids::OPTION, _)) => {
+                        "this may be missing, it does not carry an error: use `some(...)` and `none`"
+                    }
+                    (ids::OPTION, Ty::Named(ids::RESULT, _)) => "this may fail: use `ok(...)` and `err(...)`",
+                    _ => return self.variant_pat(id, tag, subs, ty, p.span),
+                };
+                let shown = self.show(ty);
+                self.report(Diag::error(p.span, format!("`{k}` does not fit {shown}")).hint(hint));
+                // The names exist all the same, so that they are not reported as well.
+                subs.iter().for_each(|s| drop(self.pattern(s, &Ty::Error)));
+                HPat::Wild
             }
             PatKind::Variant(m, t, v, subs) => {
                 let Some(id) = self.find_type(m.as_ref(), t) else { return HPat::Wild };

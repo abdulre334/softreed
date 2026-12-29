@@ -1,0 +1,10 @@
+import order
+import std.env
+
+fn main() -> Result[()] {
+    let words = env.args()
+    let cups = (words.first() ?? "").to_int() ?? 1
+    let cents = order.price(cups, words.get(1))?
+    print("{cups} cups: {cents} cents")
+    ok()
+}

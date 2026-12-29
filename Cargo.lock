@@ -751,7 +751,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "softreed"
-version = "1.0.0-rc.8"
+version = "1.0.0-rc.9"
 dependencies = [
  "argon2",
  "ctrlc",
@@ -771,7 +771,7 @@ version = "1.0.0"
 
 [[package]]
 name = "softreed-web"
-version = "1.0.0-rc.8"
+version = "1.0.0-rc.9"
 dependencies = [
  "softreed",
 ]

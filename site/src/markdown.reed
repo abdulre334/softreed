@@ -121,15 +121,19 @@ fn blocks(mut out: Out, lines: List[Str]) {
             blocks(mut out, inside)
             out.parts.push("</blockquote>")
         } else if is_table(line, next) {
-            out.parts.push("<div class='table' tabindex='0'><table>")
-            let head = cells(line)
+            let head = cells(line).map(fn(c) { inline(c, link) })
+            // The name of the column goes with each cell: on a phone the table becomes a list.
+            let named = fn(i: Int) { match head.get(i) { some(h) if h != "" => " data-name='{escape(plain(h))}'", _ => "" } }
+            out.parts.push("<div class='table{if head.len() > 5 { " many" } else { "" }}'><table>")
             if head.any(fn(c) { c != "" }) {
-                out.parts.push("<thead><tr>{"".join(head.map(fn(c) { if c == "" { "<td></td>" } else { "<th>{inline(c, link)}</th>" } }))}</tr></thead>")
+                out.parts.push("<thead><tr>{"".join(head.map(fn(c) { if c == "" { "<td></td>" } else { "<th scope='col'>{c}</th>" } }))}</tr></thead>")
             }
             out.parts.push("<tbody>")
             i += 2
             while i < lines.len() and line_start(lines[i]).starts_with("|") {
-                out.parts.push("<tr>{"".join(cells(lines[i]).map(fn(c) { "<td>{inline(c, link)}</td>" }))}</tr>")
+                var row = ""
+                for n, c in cells(lines[i]) { row += "<td{named(n)}>{inline(c, link)}</td>" }
+                out.parts.push("<tr>{row}</tr>")
                 i += 1
             }
             out.parts.push("</tbody></table></div>")
@@ -316,7 +320,7 @@ test "lists" {
 }
 test "tables" {
     let t = html("| a | b |\n|---|---:|\n| `x \\| y` | 2 |\n")
-    assert(t.contains("<th>a</th><th>b</th>") and t.contains("<td><code>x | y</code></td><td>2</td>"))
+    assert(t.contains("<th scope='col'>a</th><th scope='col'>b</th>") and t.contains("<td data-name='a'><code>x | y</code></td><td data-name='b'>2</td>"))
     assert(not html("| | |\n|---|---|\n| a | b |").contains("<thead>"))
 }
 test "plain text" { assert_eq(plain("<p>a <code>x &lt; &amp;lt;</code></p>"), "a x < &lt;") }

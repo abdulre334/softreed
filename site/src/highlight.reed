@@ -8,13 +8,16 @@ const words = [
 
 pub fn block(text: Str, kind: Str) -> Str {
     // The reference of the library shows declarations without saying that they are code.
-    let body = match kind {
-        _ if text.starts_with("fn ") or text.starts_with("struct ") => reed(text)
-        "reed" => reed(text)
-        _ => "\n".join(text.lines().map(message))
-    }
-    let label = if kind == "reed" { "SoftReed code" } else { "Text" }
-    "<pre tabindex='0' aria-label='{label}'><code>{body}</code></pre>"
+    let is_reed = kind == "reed" or text.starts_with("fn ") or text.starts_with("struct ")
+    let body = "".join(text.lines().map(fn(l) { row(l, if is_reed { line(l) } else { message(l) }) }))
+    "<pre><code>{body}</code></pre>"
+}
+
+/// One line in a box of its own. If it is too long for the screen, it goes on below, two places
+/// further in than it began (`.d4` in the style), so nothing has to be scrolled sideways.
+fn row(text: Str, html: Str) -> Str {
+    let deep = text.find(text.trim()) ?? 0
+    "<span class='l{if deep > 0 { " d{deep.min(40)}" } else { "" }}'>{html}\n</span>"
 }
 
 /// One line of a terminal.

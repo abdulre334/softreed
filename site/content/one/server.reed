@@ -1,0 +1,23 @@
+import order
+import std.json
+import std.server
+
+fn answer(r: server.Request) -> server.Response {
+    let cups = r.params["cups"].to_int() ?? 0
+    match order.price(cups, r.query.get("code")) {
+        ok(cents) => server.reply(json.of(["cents": cents]))
+        err(e) => server.problem(422, e.message)
+    }
+}
+
+fn routes() -> List[server.Route] {
+    [server.get("/price/:cups", answer)]
+}
+
+test "a customer asks" {
+    let r = server.request("GET", "/price/4?code=REED", "")
+    let said = server.dispatch(routes(), r).body()
+    assert_eq(said, r#"{"cents":900}"#)
+}
+
+fn main() -> Result[()] { server.serve(8080, routes()) }

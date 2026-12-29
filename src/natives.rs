@@ -150,6 +150,8 @@ pub struct Host {
     pub db_time: Option<std::time::Duration>,
     #[cfg(feature = "native")]
     pub dbs: Vec<(String, crate::system::Db)>,
+    /// Databases in memory so far: each gets a name of its own.
+    pub db_count: u64,
     /// Functions that write answers bit by bit (`server.stream`).
     #[cfg(feature = "native")]
     pub writers: Vec<Value>,
@@ -239,6 +241,7 @@ impl Host {
             db_time: None,
             #[cfg(feature = "native")]
             dbs: vec![],
+            db_count: 0,
             #[cfg(feature = "native")]
             writers: vec![],
             #[cfg(feature = "native")]

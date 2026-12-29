@@ -19,17 +19,22 @@ fn group(name: Str, entries: List[List[Str]]) -> Group {
 /// The order here is the order of the menu and of the links at the end of each page.
 pub fn groups() -> List[Group] {
     [
-        group("Start", [
+        group("Learn", [
+            ["docs/about", "What it is, and why", "What is different, who it is for, and who should wait"],
             ["docs/install", "Install", "Windows and Linux, step by step, and how to remove it again"],
             ["docs/getting-started", "Getting started", "The first program, a project, an app. A quarter of an hour"],
             ["docs/tutorials", "Three small projects", "A word counter, a shopping list, the same list for a family"],
-            ["docs/errors", "Errors explained", "What the messages mean, and what is different from other languages"],
+            ["docs/syntax", "Syntax at a glance", "The whole language on one page"],
+            ["docs/errors", "Messages explained", "What the compiler means, and what is different from other languages"],
         ]),
         group("Language", [
-            ["docs/syntax", "Syntax at a glance", "The whole language on one page"],
-            ["docs/spec", "Specification", "The exact rules"],
-            ["docs/library", "Standard library", "Every module and every function"],
+            ["docs/types", "Types", "What they are, and what the compiler proves with them"],
+            ["docs/failures", "When something fails", "Missing values, errors, and mistakes in the program"],
+            ["docs/memory", "Memory and resources", "Copies, freeing, limits, files"],
             ["docs/concurrency", "Several things at once", "Tasks, channels, time limits"],
+            ["docs/library", "Standard library", "Every module and every function"],
+            ["docs/spec", "Specification", "The exact rules"],
+            ["docs/architecture", "Compiler and machine", "From text to a running program"],
         ]),
         group("Build", [
             ["docs/cli", "Programs for the terminal", "Arguments, files, questions, one file for others"],
@@ -40,7 +45,7 @@ pub fn groups() -> List[Group] {
         ]),
         group("Tools", [
             ["docs/commands", "All commands", "Everything that <code>reed</code> can do"],
-            ["docs/tools", "Tests, lint, debugger", "Tests, lint, debugger, documentation"],
+            ["docs/tools", "Testing and debugging", "Tests, lint, debugger, documentation"],
             ["docs/vscode", "VS Code", "Errors while you type, F5, all tests"],
             ["docs/packages", "Packages", "From folders and Git, with versions"],
             ["docs/ai-context", "For AI assistants", "One file to give to an assistant"],
@@ -55,6 +60,7 @@ pub fn groups() -> List[Group] {
             ["docs/benchmarks", "Benchmarks", "Against Python, Lua, Go, Rust and TypeScript"],
         ]),
         group("Project", [
+            ["docs/comparison", "Next to other languages", "What others do better, and what not"],
             ["docs/roadmap", "Roadmap", "What comes next, and what may never"],
             ["docs/release-notes", "Release notes", "This candidate in short"],
             ["CHANGELOG", "Changelog", "Every change"],
@@ -62,7 +68,6 @@ pub fn groups() -> List[Group] {
             ["docs/compatibility", "Compatibility", "What stays the same, and for how long"],
             ["CONTRIBUTING", "Contributing", "How to help"],
             ["docs/adr/index", "Decisions", "Why it is as it is"],
-            ["docs/architecture", "How it is built", "From text to a running program"],
             ["licence", "Licences", "MIT or Apache-2.0"],
         ]),
     ]
@@ -79,10 +84,13 @@ pub struct Site {
 /// `../` as often as needed to come from `file` to the start.
 pub fn up(file: Str) -> Str { "../".repeat(file.split("/").len() - 1) }
 
-/// The few places that everybody needs; the rest is in the panel.
+/// The few places that everybody needs.
 fn main_links(file: Str, u: Str) -> Str {
     let entry = fn(target: Str, label: Str, on: Bool) { "<a href='{u}{target}.html'{if on { " aria-current='true'" } else { "" }}>{label}</a>" }
+    let learning = ["docs/getting-started", "docs/tutorials", "docs/syntax", "docs/about"].contains(file)
     "".join([
+        entry("docs/getting-started", "Learn", learning),
+        entry("docs/index", "Documents", file.starts_with("docs/") and not learning and file != "docs/library"),
         entry("docs/library", "Library", file == "docs/library"),
         entry("examples/index", "Examples", file.starts_with("examples/")),
         entry("try", "Playground", file == "try"),
@@ -90,28 +98,42 @@ fn main_links(file: Str, u: Str) -> Str {
     ])
 }
 
-fn columns(file: Str, u: Str, level: Str) -> Str {
+fn columns(file: Str, u: Str) -> Str {
     "".join(groups().map(fn(g) {
         let links = "".join(g.entries.map(fn(e) { "<li><a href='{u}{e.file}.html'{if e.file == file { " aria-current='page'" } else { "" }}>{e.label}</a></li>" }))
-        "<div><{level}>{g.name}</{level}><ul>{links}</ul></div>"
+        "<div><h2>{g.name}</h2><ul>{links}</ul></div>"
     }))
 }
 
-/// The panel opens and closes without a script: `popover` is a part of HTML. It closes with
-/// Esc, with a click beside it, and when another place gets the focus.
-fn header(file: Str, u: Str) -> Str {
-    let learning = file.starts_with("docs/") and file != "docs/library"
+/// A form without a script: the browser opens `search.html?q=...`, and the app there reads it.
+fn find_form(u: Str, id: Str) -> Str {
+    "<form class='find' role='search' aria-label='{if id == "q" { "All documents" } else { "All documents, menu" }}' action='{u}search.html' method='get'><label class='sr' for='{id}'>Search all documents</label><input id='{id}' name='q' type='search' placeholder='Search' autocomplete='off' maxlength='200'></form>"
+}
+
+/// The groups of documents; the one with this page is open.
+fn folded(file: Str, u: Str) -> Str {
+    "".join(groups().map(fn(g) {
+        let here = g.entries.any(fn(e) { e.file == file })
+        let links = "".join(g.entries.map(fn(e) { "<li><a href='{u}{e.file}.html'{if e.file == file { " aria-current='page'" } else { "" }}>{e.label}</a></li>" }))
+        "<details{if here { " open" } else { "" }}><summary>{g.name}</summary><ul>{links}</ul></details>"
+    }))
+}
+
+/// The menu of small screens opens and closes without a script: `popover` is a part of HTML.
+fn header(file: Str, u: Str, light: Bool) -> Str {
+    let dark = "{u}brand/logo-dark.svg"
+    let logo = if light { "<picture><source srcset='{dark}' media='(prefers-color-scheme: dark)'><img src='{u}brand/logo.svg' width='152' height='37' alt='SoftReed, start page'></picture>" } else { "<img src='{dark}' width='152' height='37' alt='SoftReed, start page'>" }
     "\n".join([
         "<header class='top'><div class='wide'>",
-        "<a class='brand' href='{u}index.html'><picture><source srcset='{u}brand/logo-dark.svg' media='(prefers-color-scheme: dark)'><img src='{u}brand/logo.svg' width='148' height='36' alt='SoftReed, start page'></picture></a>",
-        "<nav class='menu' aria-label='Main menu'><button type='button' popovertarget='all'{if learning { " class='on'" } else { "" }}>Documents</button>{main_links(file, u)}</nav>",
-        "<a class='find' href='{u}search.html'><svg viewBox='0 0 20 20' aria-hidden='true'><path d='M13 13l5 5M14.5 8.2a6.2 6.2 0 1 1-12.4 0 6.2 6.2 0 0 1 12.4 0z'/></svg>Search</a>",
+        "<a class='brand' href='{u}index.html'>{logo}</a>",
+        "<nav class='menu' aria-label='Main menu'>{main_links(file, u)}</nav>",
+        find_form(u, "q"),
         "<button class='burger' type='button' popovertarget='all'>Menu</button>",
         "</div></header>",
-        "<div id='all' class='panel' popover><div class='wide'>",
-        "<nav class='quick' aria-label='Main places'>{main_links(file, u)}<a href='{u}search.html'>Search</a></nav>",
-        "<nav class='columns' aria-label='All documents'>{columns(file, u, "h2")}</nav>",
-        "<p><a href='{u}docs/index.html'>All documents with a line about each</a></p>",
+        "<div id='all' class='panel side' popover><div class='wide'>",
+        find_form(u, "q2"),
+        "<nav class='quick' aria-label='Main places'>{main_links(file, u)}</nav>",
+        "<nav aria-label='All documents'>{folded(file, u)}</nav>",
         "</div></div>",
     ])
 }
@@ -119,11 +141,11 @@ fn header(file: Str, u: Str) -> Str {
 fn foot(site: Site, u: Str) -> Str {
     "\n".join([
         "<footer class='foot'><div class='wide'>",
-        "<div class='about'><img src='{u}brand/logo-dark.svg' width='180' height='44' alt='SoftReed' loading='lazy'>",
-        "<p>One language, one program, one page of syntax. Free under MIT or Apache-2.0.</p>",
+        "<div class='about'><img src='{u}brand/logo-dark.svg' width='176' height='43' alt='SoftReed' loading='lazy'>",
+        "<p>A small typed language and everything around it, in one program. Free under MIT or Apache-2.0.</p>",
         "<p>Version {site.version}, a release candidate. <a href='{u}docs/features.html'>What works today</a></p></div>",
-        "<nav class='columns' aria-label='All pages'>{columns("", u, "h2")}</nav>",
-        "<p class='small-print'>The pages, the search and the pictures of reeds are made by <a href='{u}docs/adr/0037-website.html'>a SoftReed program</a>. No cookies, nothing from other servers, nobody is counted.</p>",
+        "<nav class='columns' aria-label='All pages'>{columns("", u)}</nav>",
+        "<p class='small-print'>This site is made by <a href='{u}docs/adr/0037-website.html'>a SoftReed program</a>. No cookies, nothing from other servers, nobody is counted.</p>",
         "</div></footer>",
     ])
 }
@@ -148,7 +170,7 @@ pub fn page(site: Site, file: Str, title: Str, about: Str, class: Str, body: Str
     // playground and the example apps are programs, and they have a rule of their own.
     // One page shows the playground, a page of this site, inside a frame.
     let frames = if file == "try" { " frame-src 'self';" } else { "" }
-    let rule = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self';{frames} base-uri 'none'; form-action 'none'"
+    let rule = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self';{frames} base-uri 'none'; form-action 'self'"
     let name = if file == "index" { title } else { "{title} | SoftReed" }
     "\n".join([
         "<!doctype html>",
@@ -162,18 +184,17 @@ pub fn page(site: Site, file: Str, title: Str, about: Str, class: Str, body: Str
         "<meta property='og:title' content='{markdown.escape(name)}'>",
         "<meta property='og:description' content='{markdown.escape(about)}'>",
         "<meta property='og:image' content='{site.base}/brand/social-preview.png'>",
-        "<meta name='theme-color' content='#e3ede6' media='(prefers-color-scheme: light)'>",
-        "<meta name='theme-color' content='#0b1712' media='(prefers-color-scheme: dark)'>",
+        "<meta name='theme-color' content='#00432e' media='(prefers-color-scheme: light)'>",
+        "<meta name='theme-color' content='#00301f' media='(prefers-color-scheme: dark)'>",
         "<link rel='icon' href='{u}brand/favicon.svg'>",
-        "<link rel='preload' href='{u}fonts/sans-400.woff2' as='font' type='font/woff2' crossorigin>",
-        "<link rel='preload' href='{u}fonts/display-800.woff2' as='font' type='font/woff2' crossorigin>",
-        "<link rel='preload' href='{u}fonts/sans-600.woff2' as='font' type='font/woff2' crossorigin>",
-        "<link rel='preload' href='{u}fonts/mono-400.woff2' as='font' type='font/woff2' crossorigin>",
+        "<link rel='preload' href='{u}fonts/text.woff2' as='font' type='font/woff2' crossorigin>",
+        "<link rel='preload' href='{u}fonts/head.woff2' as='font' type='font/woff2' crossorigin>",
+        "<link rel='preload' href='{u}fonts/code.woff2' as='font' type='font/woff2' crossorigin>",
         "<link rel='stylesheet' href='{u}site.css?{site.mark}'>",
         "</head>",
         "<body class='{class}'>",
         "<a class='skip' href='#main'>Skip to the content</a>",
-        header(file, u),
+        header(file, u, class != "home"),
         body,
         foot(site, u),
         "</body>",
@@ -188,13 +209,8 @@ pub fn document(site: Site, file: Str, p: markdown.Page) -> Str {
     let all = groups().flat_map(fn(g) { g.entries })
     let at = place_of(all, file)
     let own = fn(g: Group) { g.entries.any(fn(e) { e.file == file }) }
-    let documents = "".join(groups().map(fn(g) {
-        let links = "".join(g.entries.map(fn(e) {
-            "<li><a href='{u}{e.file}.html'{if e.file == file { " aria-current='page'" } else { "" }}>{e.label}</a></li>"
-        }))
-        "<h2>{g.name}</h2><ul>{links}</ul>"
-    }))
-    let parts = p.headings.filter(fn(h) { h.level == 2 or h.level == 3 and p.headings.count(fn(x) { x.level == 2 }) < 4 })
+    // At most twenty, so that the list fits beside the text and needs no bar of its own.
+    let parts = p.headings.filter(fn(h) { h.level == 2 }).take(20)
     let on_page = if parts.len() < 2 { "" } else {
         "<nav class='parts' aria-label='On this page'><h2>On this page</h2><ul>{"".join(parts.map(fn(h) { "<li><a href='#{h.id}'>{markdown.escape(h.text)}</a></li>" }))}</ul></nav>"
     }
@@ -209,8 +225,8 @@ pub fn document(site: Site, file: Str, p: markdown.Page) -> Str {
     let body = "\n".join([
         "<div class='wide docs'>",
         "<aside class='side'>",
-        "<details class='small'><summary>All documents</summary><nav aria-label='Documents, small screen'>{documents}</nav></details>",
-        "<nav class='large' aria-label='Documents'>{documents}</nav>",
+        "<div class='small'><details><summary>All documents</summary><nav aria-label='Documents, small screen'>{folded(file, u)}</nav></details></div>",
+        "<nav class='large' aria-label='Documents'>{folded(file, u)}</nav>",
         "</aside>",
         "<main id='main'><article>",
         place,

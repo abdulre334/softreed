@@ -853,3 +853,43 @@ fn a_fallback_before_a_comparison_must_be_clear() {
     let good = "print((a ?? 1) >= 2)\nprint(b ?? (1 >= 2))\nprint(a ?? 1 + 2)\nprint(b ?? not true)\nprint(a ?? a ?? 7)\nprint([a ?? 1, 2])\nif b ?? true { print(\"yes\") }";
     prints(&format!("{start}{good}"), "false\nfalse\n3\nfalse\n7\n[1, 2]\nyes");
 }
+
+#[test]
+fn signs_that_hide_code_are_refused() {
+    // CVE-2021-42574: the text looks different from what the program does.
+    for sign in ['\u{202a}', '\u{202b}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2068}', '\u{2069}'] {
+        rejects(&format!("// admin {sign} only\nprint(1)"), "turns the text around here");
+        rejects(&format!("print(\"a{sign}\")"), "in a string, write");
+    }
+    prints("print(\"a\\u{202e}b\".len())\nprint(\"اردو \u{200f}!\")", "3\nاردو \u{200f}!");
+}
+
+#[test]
+fn a_struct_cannot_hold_itself() {
+    rejects("struct A { a: A }\nprint(1)", "make it optional, `A?`");
+    rejects("struct A { b: B }\nstruct B { c: Box[A] }\nstruct Box[T] { a: A, t: T }\nprint(1)", "without end");
+    prints("struct T { v: Int, l: T?, all: List[T] }\nprint(T { v: 1, l: none, all: [] }.v)", "1");
+}
+
+#[test]
+fn endless_lists_of_names_are_refused_at_once() {
+    let names = |n: usize, f: fn(usize) -> String| (0..n).map(f).collect::<Vec<_>>().join("\n");
+    let start = std::time::Instant::now();
+    rejects(&format!("fn main() {{\n{}\n}}", names(70_000, |i| format!("let a{i} = {i}"))), "more than 10,000 parts");
+    rejects(&names(70_000, |i| format!("let a{i} = {i}")), "more than 10,000 parts");
+    rejects(&format!("struct S {{\n{}\n}}\nprint(1)", names(70_000, |i| format!("a{i}: Int"))), "more than 10,000 parts");
+    prints(&format!("{}\nprint(a2999)", names(3000, |i| format!("let a{i} = {i}"))), "2999");
+    assert!(start.elapsed().as_secs() < 60);
+}
+
+#[test]
+fn the_wrong_pair_of_words_in_a_match_gives_one_error() {
+    let missing = "let a: Int? = some(1)\nmatch a {\n    ok(n) => print(n + 1)\n    err(e) => print(e.message)\n}";
+    rejects(missing, "use `some(...)` and `none`");
+    rejects(
+        "let a = \"1\".to_int().or_fail(\"x\")\nmatch a {\n    some(n) => print(n)\n    none => print(0)\n}",
+        "use `ok(...)` and `err(...)`",
+    );
+    assert!(!go(missing).err().unwrap().contains("not known yet"));
+    rejects("enum L { N  C(L) }", "a `,` between them");
+}

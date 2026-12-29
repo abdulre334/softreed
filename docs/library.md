@@ -494,7 +494,7 @@ fn dispatch(routes: List[Route], request: Request) -> Response   // Finds the fi
 fn request(method: Str, target: Str, body: Str) -> Request   // A request for tests: `server.request("GET", "/notes?page=2", "")`.
 fn request_bytes(method: Str, target: Str, body: bytes.Bytes) -> Request   // Like `request`, with a body that is not text.
 fn limits() -> Limits   // The limits that `serve` and `serve_with` use.
-fn serve(port: Int, routes: List[Route]) -> Result[()]
+fn serve(port: Int, routes: List[Route]) -> Result[()]   // Serves the routes on this computer until somebody presses Ctrl+C or the system ends the program. Then it takes no more requests, finishes those that run (at most 10 seconds) and returns, so that lines after it can clean up. A second Ctrl+C ends everything at once.
 fn serve_with(options: Options, answer: fn(Request) -> Response) -> Result[()]   // `answer` runs on several threads, each with its own copy of all values: keep what requests share in a database. A panic answers 500 and is written to the error output.
 fn serve_limited(options: Options, limits: Limits, answer: fn(Request) -> Response) -> Result[()]   // Like `serve_with`, with your own limits.
 ```
@@ -551,7 +551,7 @@ max_body: Int   // Longer bodies are refused.
 
 ### Limits
 
-Serves the routes on this computer until somebody presses Ctrl+C or the system ends the program. Then it takes no more requests, finishes those that run (at most 10 seconds) and returns, so that lines after it can clean up. A second Ctrl+C ends everything at once. What one request, and one visitor, may use. Start from `server.limits()` and change what you need.
+What one request, and one visitor, may use. Start from `server.limits()` and change what you need.
 
 ```text
 request_memory: Int   // Bytes that one request may hold. Asking for more ends it with 503.
@@ -605,6 +605,7 @@ id: Int   // Number of the row that was added last.
 ### Db
 
 ```text
+fn close(self)   // Closes the database. That is only needed for many databases, or to delete the file: at the end of the program all are closed. One in memory is gone then; a file opens again when you use it.
 fn execute(self, sql: Str, values: List[Cell]) -> Result[Changed]   // Changes data. Write `?` for each value and give the values in `values`; never build SQL out of text from outside.
 fn query(self, sql: Str, values: List[Cell]) -> Result[List[Row]]   // Reads rows.
 fn first(self, sql: Str, values: List[Cell]) -> Result[Row?]   // The first row, if there is one.
@@ -709,6 +710,7 @@ fn after[M](ms: Int, message: M) -> Job[M]   // Sends a message after some time.
 fn copy[M](text: Str, on_done: fn(Bool) -> M) -> Job[M]   // Puts text into the clipboard, as an answer to a click or a key. The message gets `false` if the browser refused; show the text then, so that people can copy it themselves.
 fn go[M](path: Str) -> Job[M]   // Opens another address of this app, for example `/projects/3`; `on_path` hears about it.
 fn back[M]() -> Job[M]   // Like the back button.
+fn parameter[M](name: Str, on_value: fn(Str) -> M) -> Job[M]   // What stands behind `?` in the address of the page: `web.parameter("q", Msg.Ask)` for `search.html?q=tea`. Empty if there is none. It may come from anybody, like the text of a field.
 fn segments(path: Str) -> List[Str]   // The parts of a path: `/projects/3` is `["projects", "3"]`, and `/` is empty.
 fn save(key: Str, text: Str)   // Keeps text in this browser, on this computer. Not secret: anyone using the browser can read it.
 fn load(key: Str) -> Str?
@@ -717,7 +719,7 @@ fn subheading[M](text: Str) -> Node[M]
 fn text[M](text: Str) -> Node[M]
 fn note[M](text: Str) -> Node[M]   // Small, quiet text.
 fn alert[M](text: Str) -> Node[M]   // A problem the user should see. Screen readers announce it.
-fn link[M](label: Str, address: Str) -> Node[M]   // Opens in a new tab. Only http, https and mailto addresses work.
+fn link[M](label: Str, address: Str) -> Node[M]   // An address that starts with `https:`, `http:` or `mailto:` opens in a new tab. Any other, such as `docs/start.html`, is a page of the same site and opens in the same tab.
 fn link_to[M](label: Str, path: Str) -> Node[M]   // Leads to another address of this app, for example `/projects/3`. Needs `web.launch`.
 fn image[M](path: Str, description: Str) -> Node[M]   // A picture from the folder `assets` next to the program: `web.image("assets/logo.svg", "Logo")`. The second text says what it shows; leave it empty for decoration.
 fn stat[M](label: Str, value: Str) -> Node[M]   // A large number with a label.
@@ -761,6 +763,7 @@ fn described(self, text: Str) -> Node[M]   // Says in words what this is, for pe
 fn error(self, message: Str) -> Node[M]   // Shows a problem below a field; nothing if the text is empty.
 fn on_key(self, message: fn(Str, Bool) -> M) -> Node[M]   // Hears every key while this part is on the screen, except while somebody types in a field: the name (`"a"`, `"ArrowLeft"`, `" "`), then `true` when it goes down and `false` when it comes up. Offer buttons too: phones have no keys.
 fn on_point(self, message: fn(Int, Int, Bool) -> M) -> Node[M]   // For `canvas`: x and y in its pixels when somebody presses there, and again while they move with the button down. The last value is `true` for the first place. Offer another way for people who use the keyboard.
+fn with_cursor(self) -> Node[M]   // Puts the cursor into this field when it appears. For the one field that people came for; on a page with something to read first it takes the reading place away.
 ```
 
 ### Look
@@ -810,6 +813,7 @@ Back
 Copy(Str, fn(Int, Str) -> M)
 Stream(Str, Str, fn(Str) -> M, fn(Int, Str) -> M)
 Save(Str, Str)
+Ask(Str, fn(Int, Str) -> M)
 ```
 
 ### Answer

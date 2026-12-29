@@ -27,6 +27,7 @@ natives! {
     "std.server.push" stream_push 1,
     "std.server.finish" stream_finish 0,
     "std.sqlite.connect" db_connect 1,
+    "std.sqlite.finish" db_finish 1,
     "std.sqlite.run" db_run 5,
     "std.sqlite.script" db_script 2,
     "std.process.start" process 4,
@@ -359,7 +360,7 @@ mod imp {
     /// `Ends` every few thousand steps, so work that is too long really stops; its statement is
     /// undone, and a transaction ends with the connection.
     fn working<T>(h: &mut Host, path: &str, f: impl FnOnce(&Connection) -> T) -> Result<T, Result<Value, Stop>> {
-        connection(h, path)?;
+        connection(h, path, false)?;
         let at = h.dbs.iter().position(|d| d.0 == path).ok_or(Err(crate::natives::wrong()))?;
         let begin = Instant::now();
         let set = |h: &Host, now| *h.dbs[at].1.ends.now.lock().unwrap_or_else(|e| e.into_inner()) = now;
@@ -380,12 +381,32 @@ mod imp {
         Ok(out)
     }
 
+    /// Files that stay open for the next question. One more closes the one that rested longest,
+    /// and a question to that one opens it again.
+    const OPEN_FILES: usize = 32;
+    /// Databases in memory cannot be opened again, so there is an end.
+    const OPEN_IN_MEMORY: usize = 4000;
+
     /// Every thread has its own connection to a file.
-    fn connection(h: &mut Host, path: &str) -> Result<(), Result<Value, Stop>> {
-        if h.dbs.iter().any(|d| d.0 == path) {
+    fn connection(h: &mut Host, path: &str, new: bool) -> Result<(), Result<Value, Stop>> {
+        if let Some(at) = h.dbs.iter().position(|d| d.0 == path) {
+            // The last one is the one used last.
+            h.dbs[at..].rotate_left(1);
             return Ok(());
         }
         let memory = path.starts_with(":memory:");
+        if memory && !new {
+            return Err(Ok(Value::fail("this database in memory is closed, or it belongs to another task or request")));
+        }
+        if memory && h.dbs.iter().filter(|d| d.0.starts_with(":memory:")).count() >= OPEN_IN_MEMORY {
+            return Err(Ok(Value::fail("4,000 databases in memory are open; close those that are done with `.close()`")));
+        }
+        if !memory && h.dbs.iter().filter(|d| !d.0.starts_with(":memory:")).count() >= OPEN_FILES {
+            // Not one in the middle of a transaction.
+            if let Some(at) = h.dbs.iter().position(|d| !d.0.starts_with(":memory:") && d.1.c.is_autocommit()) {
+                h.dbs.remove(at);
+            }
+        }
         let full = if memory {
             path.into()
         } else {
@@ -435,12 +456,19 @@ mod imp {
         }
         if path == ":memory:" {
             // Each one is new and separate.
-            path = format!(":memory:{}", h.dbs.len());
+            h.db_count += 1;
+            path = format!(":memory:{}", h.db_count);
         }
-        match connection(h, &path) {
+        match connection(h, &path, true) {
             Ok(_) => Ok(Value::ok(Value::str(path))),
             Err(r) => r,
         }
+    }
+
+    pub fn db_finish(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        let path = get!(a, 0, Str).clone();
+        h.dbs.retain(|d| d.0 != *path);
+        Ok(Value::Unit)
     }
 
     /// (path, sql, values, a `Null` cell, want rows?) -> [[columns], [cells], ...] or [[changed]]

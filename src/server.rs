@@ -628,6 +628,8 @@ fn worker(work: &Arc<Work>, settings: Settings, handler: Parcel, ready: Ready) {
         }
         host.fuel = FUEL;
         host.db_time = Some(work.door.limits.database);
+        // What the request before had in memory is over.
+        host.dbs.retain(|d| !d.0.starts_with(":memory:"));
         // The body came from another thread.
         host.count_memory(work.purse.clone(), job.body.len());
         host.writers.clear();

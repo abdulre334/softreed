@@ -333,6 +333,11 @@ impl Session {
                     r.text("text", text);
                     None
                 }
+                (7, [Value::Str(name), f]) => {
+                    r.text("do", "ask");
+                    r.text("name", name);
+                    Some(Waiting::Answer(f.clone()))
+                }
                 _ => return Err(wrong()),
             };
             if let Some(w) = waiting {

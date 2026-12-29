@@ -1,4 +1,7 @@
-Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+The letters of this website, all under the SIL Open Font License 1.1 below:
+Copyright 2021 The Familjen Grotesk Project Authors (https://github.com/Familjen-Sthlm/Familjen-Grotesk)
+Copyright 2010-2020 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe in the United States and/or other countries.
+Copyright (c) 2023 Eigil Nikolajsen (eigi0088@gmail.com)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 

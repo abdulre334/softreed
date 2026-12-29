@@ -75,6 +75,14 @@ pub fn lex(src: &str, file: u32) -> Result<Lexed, Diag> {
     if src[lx.pos..].starts_with("#!") {
         lx.line_comment();
     }
+    // Letters that turn the direction of the text around can make a program look different from
+    // what it does (CVE-2021-42574). Editors do not show them, so they are not accepted anywhere.
+    if let Some((at, c)) = src.char_indices().find(|(_, c)| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+        lx.pos = at + c.len_utf8();
+        let code = format!("{:x}", c as u32);
+        return Err(Diag::error(lx.span(at), format!("an invisible sign (U+{}) turns the text around here", code.to_uppercase()))
+            .hint(format!("remove it, because the code could look different from what it does; in a string, write \\u{{{code}}}")));
+    }
     let tokens = lx.run(false)?;
     Ok(Lexed { tokens, comments: lx.comments })
 }

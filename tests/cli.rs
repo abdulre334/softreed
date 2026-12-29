@@ -933,3 +933,26 @@ fn shared_modules_are_checked_once_but_completely() {
     let (_, _, err) = reed(&d.0, &["check"], "");
     assert_eq!(err.matches("`nothing` is never used").count(), 1, "{err}");
 }
+
+#[test]
+fn a_file_beside_the_project_finds_its_neighbours() {
+    // `run`, `check`, `test`, `lint` and `doc` must agree about the folder of `import`.
+    let dir = Dir::new("beside");
+    for (f, text) in [
+        ("reed.toml", "name = \"a\"\nversion = \"0.1.0\"\n"),
+        ("src/main.reed", "import part\nprint(part.f())\n"),
+        ("src/part.reed", "pub fn f() -> Int { 1 }\n"),
+        ("tests/a_test.reed", "import part\n\ntest \"of src\" { assert_eq(part.f(), 1) }\n"),
+        ("tools/part.reed", "pub fn f() -> Int { 2 }\n"),
+        ("tools/x.reed", "import part\n\ntest \"beside\" { assert_eq(part.f(), 2) }\n\nprint(part.f())\n"),
+    ] {
+        std::fs::create_dir_all(dir.0.join(f).parent().unwrap()).unwrap();
+        std::fs::write(dir.0.join(f), text).unwrap();
+    }
+    for args in
+        [&["run", "tools/x.reed"][..], &["check", "tools/x.reed"], &["test", "tools/x.reed"], &["lint", "tools"], &["test", "."], &["test"]]
+    {
+        let (status, out, err) = reed(&dir.0, args, "");
+        assert_eq!(status, 0, "{args:?} {out} {err}");
+    }
+}

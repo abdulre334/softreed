@@ -17,6 +17,7 @@ pub fn blob(b: bytes.Bytes) -> Cell { Cell.Bytes(b) }
 
 native fn connect(path: Str) -> Result[Str]
 native fn run(path: Str, sql: Str, values: List[Cell], empty: Cell, rows: Bool) -> Result[List[List[Cell]]]
+native fn finish(path: Str)
 native fn script(path: Str, sql: Str) -> Result[()]
 
 pub struct Row {
@@ -54,6 +55,10 @@ pub struct Changed {
 
 pub struct Db {
     path: Str
+
+    /// Closes the database. That is only needed for many databases, or to delete the file: at the
+    /// end of the program all are closed. One in memory is gone then; a file opens again when you use it.
+    pub fn close(self) { finish(self.path) }
 
     /// Changes data. Write `?` for each value and give the values in `values`; never build
     /// SQL out of text from outside.

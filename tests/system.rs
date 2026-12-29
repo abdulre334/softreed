@@ -729,3 +729,49 @@ print(d.query("SELECT x FROM n", [])?.len())
     assert_eq!((code, out.as_str()), (0, "none\n1\n"), "{err}");
     assert!(begin.elapsed().as_secs() < 5);
 }
+
+#[test]
+fn databases_do_not_pile_up() {
+    // 341 files were the end of rc.8: nothing was ever closed.
+    let dir = std::env::temp_dir().join(format!("reed-many-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = r#"
+import std.sqlite
+
+fn main() -> Result[()] {
+    let place = "DIR"
+    for i in 0..300 {
+        let d = sqlite.open("{place}/{i}.db")?
+        _ = d.execute("CREATE TABLE t (a)", [])?
+        _ = d.execute("INSERT INTO t VALUES (?)", [sqlite.int(i)])?
+    }
+    // The first one was closed meanwhile, and nobody notices.
+    let first = sqlite.open("{place}/0.db")?
+    assert_eq(first.query("SELECT a FROM t", [])?.len(), 1)
+    // A transaction keeps its database, whatever else is opened inside.
+    let r = first.transaction(fn() {
+        _ = first.execute("INSERT INTO t VALUES (1)", [])?
+        for i in 1..60 { _ = sqlite.open("{place}/{i}.db")?.query("SELECT a FROM t", [])? }
+        _ = first.execute("INSERT INTO t VALUES (2)", [])?
+        fail("undo")
+    })
+    let undone: Result[Int] = r
+    assert(not undone.is_ok())
+    assert_eq(first.query("SELECT a FROM t", [])?.len(), 1)
+    for _i in 0..9000 { sqlite.open(":memory:")?.close() }
+    let m = sqlite.open(":memory:")?
+    m.close()
+    assert(not m.query("SELECT 1", []).is_ok())
+    var all: List[sqlite.Db] = []
+    for _i in 0..4000 { all.push(sqlite.open(":memory:")?) }
+    assert(not sqlite.open(":memory:").is_ok())
+    ok()
+}
+"#;
+    let file = dir.join("many.reed");
+    std::fs::write(&file, text.replace("DIR", &dir.to_string_lossy().replace('\\', "/"))).unwrap();
+    let o =
+        std::process::Command::new(env!("CARGO_BIN_EXE_reed")).args(["run", "--allow-read", "--allow-write"]).arg(&file).output().unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}

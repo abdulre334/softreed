@@ -130,6 +130,14 @@ impl Parser {
             self.next();
         }
     }
+    /// Names are looked for one after the other, so a machine-made list must not be endless.
+    fn not_too_many(&mut self, n: usize, what: &str) -> R<()> {
+        if n <= 10_000 {
+            return Ok(());
+        }
+        Err(Diag::error(self.span(), format!("{what} more than 10,000 parts"))
+            .hint("large data belongs into a list, or into a file that the program reads"))
+    }
     fn end_of_stmt(&mut self) -> R<()> {
         match self.peek() {
             Tok::Newline => {
@@ -297,7 +305,10 @@ impl Parser {
                     m.tests.push((name, b));
                 }
                 _ if public => return Err(self.unexpected("`fn`, `struct`, `enum` or `const` after `pub`")),
-                _ => m.script.push(self.stmt()?),
+                _ => {
+                    m.script.push(self.stmt()?);
+                    self.not_too_many(m.script.len(), "this program has")?;
+                }
             }
         }
         Ok(true)
@@ -441,8 +452,9 @@ impl Parser {
                 fields.push(FieldDecl { name, public, ty: self.ty()? });
             }
             if !self.eat(",") {
-                self.end_of_stmt()?;
+                self.end_of_stmt().map_err(|d| d.hint("put each on a line of its own, or a `,` between them"))?;
             }
+            self.not_too_many(fields.len().max(variants.len()), "this type has")?;
         }
         Ok(Rc::new(TypeDecl { name, public, tparams, fields, variants: is_enum.then_some(variants), methods }))
     }
@@ -505,6 +517,7 @@ impl Parser {
                     Ok(s) => stmts.push(s),
                     Err(d) => p.recover(d, start, depth),
                 }
+                p.not_too_many(stmts.len(), "this block has")?;
                 p.skip_lines();
                 if matches!(p.peek(), Tok::Eof) {
                     break;

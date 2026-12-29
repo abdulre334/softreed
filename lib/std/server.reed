@@ -239,6 +239,12 @@ pub struct Route {
 
 /// `path` may name parts with `:`, as in `/notes/:id`; a last part `*` takes the rest.
 pub fn route(method: Str, path: Str, handler: fn(Request) -> Response) -> Route {
+    let parts = path.split("/")
+    for i, part in parts {
+        // It would never fit any request, and nobody would be told.
+        if part.contains("*") and (part != "*" or i < parts.len() - 1) { panic("the route `{path}` cannot work: `*` stands alone and last, as in `/files/*`; it is then in `params[\"*\"]`") }
+    }
+    if not path.starts_with("/") { panic("the route `{path}` cannot work: it must start with `/`") }
     Route { method: method, pattern: path, handler: handler }
 }
 pub fn get(path: Str, handler: fn(Request) -> Response) -> Route { route("GET", path, handler) }
@@ -307,9 +313,6 @@ pub struct Options {
     pub max_body: Int
 }
 
-/// Serves the routes on this computer until somebody presses Ctrl+C or the system ends the
-/// program. Then it takes no more requests, finishes those that run (at most 10 seconds) and
-/// returns, so that lines after it can clean up. A second Ctrl+C ends everything at once.
 /// What one request, and one visitor, may use. Start from `server.limits()` and change what you need.
 pub struct Limits {
     /// Bytes that one request may hold. Asking for more ends it with 503.
@@ -331,6 +334,9 @@ pub fn limits() -> Limits {
         request_memory: 268435456, all_memory: 1073741824, database_ms: 10000, connections: 512, per_client: 64, busy_per_client: 48
     }
 }
+/// Serves the routes on this computer until somebody presses Ctrl+C or the system ends the
+/// program. Then it takes no more requests, finishes those that run (at most 10 seconds) and
+/// returns, so that lines after it can clean up. A second Ctrl+C ends everything at once.
 pub fn serve(port: Int, routes: List[Route]) -> Result[()] {
     serve_with(Options { address: "127.0.0.1", port: port, max_body: 1048576 }, fn(r) { dispatch(routes, r) })
 }

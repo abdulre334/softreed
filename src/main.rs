@@ -179,10 +179,21 @@ fn project() -> Result<Option<Project>, String> {
     }
 }
 
-/// Files to work on and the folder that `import` starts from (`None`: the file's own folder).
+/// Files to work on.
 struct Targets {
     files: Vec<PathBuf>,
-    root: Option<PathBuf>,
+    src: Option<PathBuf>,
+    /// The folders `src` and `tests` of the project.
+    own: Vec<PathBuf>,
+}
+
+impl Targets {
+    /// The folder that `import` starts from: `src` for what lies in `src` and `tests`, otherwise
+    /// the file's own folder (`None`). The same as in `reed run`, `reed build` and the editor.
+    fn root(&self, file: &Path) -> Option<&Path> {
+        let full = file.canonicalize().ok()?;
+        self.src.as_deref().filter(|_| self.own.iter().any(|d| full.starts_with(d)))
+    }
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -225,12 +236,8 @@ fn targets(arg: Option<&Path>) -> Result<Targets, String> {
     }
     // These import most of the others, which then need no look of their own.
     files.sort_by_key(|f| !matches!(f.file_stem().and_then(|n| n.to_str()), Some("main" | "lib")));
-    // A file outside the project does not use the project's modules.
-    let inside = |f: &PathBuf| {
-        project.as_ref().is_some_and(|p| f.canonicalize().ok().zip(p.dir.canonicalize().ok()).is_some_and(|(f, d)| f.starts_with(d)))
-    };
-    let root = if files.iter().all(inside) { src } else { None };
-    Ok(Targets { files, root })
+    let own = project.as_ref().map(|p| ["src", "tests"].map(|d| p.dir.join(d)).into_iter().filter_map(|d| d.canonicalize().ok()).collect());
+    Ok(Targets { files, src, own: own.unwrap_or_default() })
 }
 
 fn show(src: &Sources, diags: &[Diag]) {
@@ -624,7 +631,7 @@ fn check_all(t: &Targets) -> i32 {
     let (mut bad, mut covered) = (0, Covered::new());
     for f in &t.files {
         if known(&covered, f).is_none() {
-            bad += usize::from(build_covering(&mut Sources::default(), f, t.root.as_deref(), &mut covered).is_none());
+            bad += usize::from(build_covering(&mut Sources::default(), f, t.root(f), &mut covered).is_none());
         }
     }
     if bad == 0 {
@@ -643,7 +650,7 @@ fn lint_all(arg: Option<&Path>) -> i32 {
     for f in &t.files {
         // Compiling shows errors and the warnings of the compiler.
         if known(&covered, f).is_none() {
-            match build_covering(&mut Sources::default(), f, t.root.as_deref(), &mut covered) {
+            match build_covering(&mut Sources::default(), f, t.root(f), &mut covered) {
                 None => {
                     bad += 1;
                     continue;
@@ -685,7 +692,7 @@ fn test(args: &[String]) -> i32 {
             continue;
         }
         let mut src = Sources::default();
-        let Some((code, _)) = build_covering(&mut src, f, t.root.as_deref(), &mut covered) else {
+        let Some((code, _)) = build_covering(&mut src, f, t.root(f), &mut covered) else {
             failed += 1;
             continue;
         };
@@ -782,7 +789,7 @@ fn write_docs(args: &[String]) -> i32 {
     let Ok(t) = targets(args.first().map(Path::new)).map_err(|e| fail(&e)) else { return 1 };
     let mut out = String::new();
     for f in &t.files {
-        let base = t.root.as_deref().or(f.parent()).unwrap_or(Path::new(""));
+        let base = t.src.as_deref().filter(|s| f.starts_with(s)).or(f.parent()).unwrap_or(Path::new(""));
         let Ok(name) = f.strip_prefix(base) else { continue }; // tests are not part of the documentation
         let name = name.with_extension("").iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(".");
         let Ok(text) = read_source(f).map_err(|e| fail(&e)) else { return 1 };

@@ -32,6 +32,10 @@ pub struct Node[M] {
     /// people who use the keyboard.
     pub fn on_point(self, message: fn(Int, Int, Bool) -> M) -> Node[M] { self.with(Attr.Point(message)) }
 
+    /// Puts the cursor into this field when it appears. For the one field that people came for;
+    /// on a page with something to read first it takes the reading place away.
+    pub fn with_cursor(self) -> Node[M] { self.with(Attr.Set("cursor", "")) }
+
     fn with(self, attr: Attr[M]) -> Node[M] {
         if self.tag == "" { return self }
         var n = self
@@ -103,6 +107,7 @@ pub enum Job[M] {
     Copy(Str, fn(Int, Str) -> M)
     Stream(Str, Str, fn(Str) -> M, fn(Int, Str) -> M)
     Save(Str, Str)
+    Ask(Str, fn(Int, Str) -> M)
 }
 
 pub fn step[S, M](state: S) -> Step[S, M] { Step { state: state, jobs: [] } }
@@ -158,6 +163,9 @@ pub fn copy[M](text: Str, on_done: fn(Bool) -> M) -> Job[M] {
 pub fn go[M](path: Str) -> Job[M] { Job.Go(path) }
 /// Like the back button.
 pub fn back[M]() -> Job[M] { Job.Back }
+/// What stands behind `?` in the address of the page: `web.parameter("q", Msg.Ask)` for
+/// `search.html?q=tea`. Empty if there is none. It may come from anybody, like the text of a field.
+pub fn parameter[M](name: Str, on_value: fn(Str) -> M) -> Job[M] { Job.Ask(name, fn(_, text) { on_value(text) }) }
 /// The parts of a path: `/projects/3` is `["projects", "3"]`, and `/` is empty.
 pub fn segments(path: Str) -> List[Str] { path.split("/").filter(fn(p) { p != "" }) }
 
@@ -186,7 +194,8 @@ pub fn note[M](text: Str) -> Node[M] { styled("p", "note", [plain(text)]) }
 pub fn alert[M](text: Str) -> Node[M] {
     element("p", [Attr.Set("class", "alert"), Attr.Set("role", "alert")], [plain(text)])
 }
-/// Opens in a new tab. Only http, https and mailto addresses work.
+/// An address that starts with `https:`, `http:` or `mailto:` opens in a new tab. Any other, such as
+/// `docs/start.html`, is a page of the same site and opens in the same tab.
 pub fn link[M](label: Str, address: Str) -> Node[M] {
     element("a", [Attr.Set("href", address)], [plain(label)])
 }

@@ -1,0 +1,17 @@
+// What cups cost, and what can go wrong.
+
+/// The price in cents.
+pub fn price(cups: Int, code: Str?) -> Result[Int] {
+    if cups < 1 { return fail("order at least one cup") }
+    let full = cups * 250
+    match code {
+        some("REED") => ok(full * 9 / 10)
+        some(other) => fail("there is no code {other}")
+        none => ok(full)
+    }
+}
+
+test "the code takes a tenth off" {
+    assert_eq(price(4, none)?, 1000)
+    assert_eq(price(4, some("REED"))?, 900)
+}

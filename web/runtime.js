@@ -56,7 +56,7 @@ function reedWorker() {
 // ---- drawing ----
 // Only these can appear, whatever a program says. Nothing is ever parsed as HTML.
 const REED_TAGS = new Set("a button canvas div footer form h1 h2 header img input label li main nav option p polyline progress section select span strong svg table tbody td textarea th thead tr ul".split(" "));
-const REED_ATTRS = new Set("accept alt aria-current aria-label checked class href inputmode max page-title points preserveAspectRatio role src type value viewBox".split(" "));
+const REED_ATTRS = new Set("accept alt aria-current aria-label checked class cursor href inputmode max page-title points preserveAspectRatio role src type value viewBox".split(" "));
 
 const REED_SVG = new Set(["svg", "polyline"]);
 
@@ -89,6 +89,8 @@ function reedUpdate(el, node, send, fresh) {
     if (k === "value" && "value" in el && el.tagName !== "OPTION" && el.tagName !== "PROGRESS") {
       // While somebody types, an answer to an older key press must not undo newer ones.
       if (el.value !== (v || "") && (fresh || document.activeElement !== el || !send.behind())) el.value = v || "";
+    } else if (k === "cursor") {
+      if (fresh) queueMicrotask(() => { const f = el.matches("input,textarea,select,button") ? el : el.querySelector("input,textarea,select,button"); if (f) f.focus(); });
     } else if (k === "checked") el.checked = v === "true";
     else if (k === "href") {
       if (/^(https?:|mailto:)/i.test(v || "")) {
@@ -97,6 +99,10 @@ function reedUpdate(el, node, send, fresh) {
         el.setAttribute("rel", "noopener noreferrer");
       } else if (/^#\//.test(v || "")) {
         // Another address of this app.
+        el.setAttribute("href", v);
+        el.removeAttribute("target");
+      } else if (/^(?!\/\/)[^:\\\s]+$/.test(v || "")) {
+        // Another page of this site. No `:`, so it can only be a place, never a program.
         el.setAttribute("href", v);
         el.removeAttribute("target");
       } else el.removeAttribute("href");
@@ -296,6 +302,7 @@ class Reed {
       if (this.o.routes) location.hash = j.path;
     } else if (j.do === "back") history.back();
     else if (j.do === "copy") reedCopy(j.text).then((ok) => done(ok ? 1 : 0, ""));
+    else if (j.do === "ask") done(1, (new URLSearchParams(location.search).get(j.name) || "").slice(0, 2000));
     else if (j.do === "save") reedSave(j.name, j.text);
     else if (j.do === "fetch") reedFetch(j, this.o.net || [], this.leave.signal).then((a) => done(a.status, a.text));
     else if (j.do === "stream") {
