@@ -15,11 +15,11 @@ This folder helps somebody from outside to review SoftReed. **No such review has
 
 ## The version to review
 
-Tag `v1.0.0-rc.8`; `git rev-parse v1.0.0-rc.8` tells its commit. About 16,500 lines of Rust, 420 of JavaScript, and the library in SoftReed itself.
+Tag `v1.0.0-rc.9`; `git rev-parse v1.0.0-rc.9` tells its commit. About 16,500 lines of Rust, 420 of JavaScript, and the library in SoftReed itself.
 
 ```text
-git clone softreed-1.0.0-rc.8-history.bundle softreed
-cd softreed && git checkout v1.0.0-rc.8
+git clone softreed-1.0.0-rc.9-history.bundle softreed
+cd softreed && git checkout v1.0.0-rc.9
 cargo test --release
 FUZZ=100000 SEED=7 cargo test --release --test fuzz
 ```
@@ -63,7 +63,7 @@ What we would like to see broken: a program without `--allow-write` that writes;
 
 In this order:
 
-1. **The HTTP server** (`src/server.rs`, about 840 lines, our own). Request smuggling behind a proxy, chunked answers, the change from 2 to 64 workers, ending. **The limits of rc.8 are new:** who gives up a place, whose turn it is, and the counting of memory in `src/memory.rs` and `meter/`.
+1. **The HTTP server** (`src/server.rs`, about 840 lines, our own). Request smuggling behind a proxy, chunked answers, the change from 2 to 64 workers, ending. **The limits of rc.9 are new:** who gives up a place, whose turn it is, and the counting of memory in `src/memory.rs` and `meter/`.
 2. **Paths** (`src/natives.rs`, `Perms`). The gap between checking and using; short names (`PROGRA~1`), junctions, UNC paths and letter case on a real Windows.
 3. **`reed upgrade` and the installers** (`src/setup.rs`, `packaging/`). Programs from outside end up being run. Nothing is signed.
 4. **Packages** (`src/package.rs`). `git` is started with addresses from other people.

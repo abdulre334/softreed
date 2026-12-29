@@ -1,5 +1,43 @@
 # Test report
 
+## 1.0.0-rc.9, 29 December 2026
+
+| Linux x86-64 | Result |
+|---|---|
+| All tests | FILL |
+| Library, examples | 49 and 19: passed |
+| Every example of every version since 0.2 | 119 files: accepted |
+| Speed against rc.8, nine programs | the same, within 3% |
+| Known holes in dependencies, `cargo audit` | 120 crates against 1,709 known problems: none |
+| Load, one and several addresses | passed |
+
+**Attacks.** All of them can be repeated with `tests/attack`.
+
+| What | How many | Result |
+|---|---|---|
+| Random programs, once in SoftReed and once in Python | 44,400 | the same output, or both stop. One reached the limit of 1 GB and was ended with a message |
+| Damaged programs for `check`, `lint` and `fmt` | 18,000 | no crash, no hanging, no text changed by `fmt` |
+| Malformed requests and tricks with paths | 35 | all refused, and the server went on |
+| Nonsense for the editor and the debugger | 500 rounds | no crash |
+| Programs that are extremely deep or large | 30 kinds | refused at once; two of them were slow in rc.8 and are corrected |
+| SQL that wants to leave its database, links and redirects of the web client, a hostile package, odd files | about 50 | all refused |
+| Paths of Windows such as `\\?\`, `C:x`, `file::$DATA`, `CON` | 19, under Wine | no way out of the allowed folder |
+
+What these attacks found is in [what rc.9 corrected](security-assessment.md#what-rc9-corrected).
+
+| Website, in Chrome | Result |
+|---|---|
+| 105 documents at 320, 390, 600, 768, 960, 1024, 1280 and 1920 pixels | nothing scrolls sideways, nothing is cut off |
+| Accessibility rules, light and dark; keyboard; without JavaScript; reduced motion | passed |
+| Search, playground, three apps | passed |
+| Deployment zips, unpacked again | the start page is at the top, every link leads to a file |
+| Netlify's reader of `_headers`, `vercel build` | FILLV |
+| On a real address, in Firefox or Safari, with a screen reader | **not tested** |
+
+WINE
+
+**Not run for rc.9:** real Windows, macOS, GitHub, Fedora and RHEL, real ARM, any AI assistant.
+
 ## After rc.8: 29 December 2026, second website
 
 The program is that of rc.8: nothing in `src`, `lib`, `meter`, `web`, `editors`, `templates` or `examples` has changed.

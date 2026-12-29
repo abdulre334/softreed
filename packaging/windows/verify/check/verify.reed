@@ -191,6 +191,10 @@ fn rules() -> List[Step] {
     }
     _ = fs.write_text("work\\many\\reed.toml", "name = \"many\"\nversion = \"0.1.0\"\n")
     _ = fs.write_text("work\\many\\src\\main.reed", many + "print(m1.f(1))\n")
+    let hidden = says("// admin \u{202e} only\nprint(1)\n")
+    _ = fs.create_dir("work\\dbs")
+    let stores = "import std.sqlite\nfor i in 0..200 \{\n    let d = sqlite.open(\"work/dbs/\{i\}.db\")?\n    _ = d.execute(\"CREATE TABLE t (a)\", [])?\n\}\nprint(sqlite.open(\"work/dbs/0.db\")?.query(\"SELECT * FROM t\", [])?.len())\n"
+    let opened = match fs.write_text("work\\dbs.reed", stores) { ok(_) => run(reed(), ["run", "--allow-read=work", "--allow-write=work", "work\\dbs.reed"]), err(e) => Ran { code: 1, text: e.message, blocked: false } }
     let begin = time.now_ms()
     let all = run(reed(), ["check", "work\\many\\src"])
     let took = time.now_ms() - begin
@@ -198,6 +202,8 @@ fn rules() -> List[Step] {
         simple("rc.8: `-5.abs()` is refused with help", minus.contains("(-5).abs()"), minus),
         simple("rc.8: `a ?? 1 >= 2` is refused with help", fallback.contains("add parentheses"), fallback),
         simple("rc.8: help for a habit from another language", habit.contains("0..n + 1"), habit),
+        simple("rc.9: a sign that hides code is refused", hidden.contains("turns the text around"), hidden),
+        judge("rc.9: 200 databases, one after the other", opened, opened.code == 0),
         judge("rc.8: 61 modules are checked in {took} ms", all, all.code == 0 and took < 10000),
     ]
 }

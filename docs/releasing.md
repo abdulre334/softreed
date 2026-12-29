@@ -5,7 +5,7 @@ For the people who maintain SoftReed. **Nothing here publishes anything.** Publi
 1. Set the version in `Cargo.toml`, `web/Cargo.toml` and `editors/vscode/package.json` (`softreed`; its own `version` goes up when the extension changed). A test fails if they differ.
 2. Changelog, [migration guide](migrating.md), [limitations](known-limitations.md), [test report](test-report.md).
 3. `web/reed.wasm`, `docs/library.md` and `THIRD-PARTY.txt` as in [contributing](../CONTRIBUTING.md). Tests again.
-4. Commit, then `git tag v1.0.0-rc.8`.
+4. Commit, then `git tag v1.0.0-rc.9`.
 5. On GitHub: *Actions*, *Release files*, *Run workflow*. It builds every program on its own system, makes the packages, installs them on fresh systems without a network, and keeps them as artifacts. By hand:
 
 ```text

@@ -147,6 +147,7 @@ def one(seed):
 bad=0; kinds={'ok':0,'panic':0,'nocompile':0}; seen={}
 with ThreadPoolExecutor(8) as ex:
     for seed,a,b,r in ex.map(one,range(lo,hi)):
+        if 'larger than 1 GB' in r.stderr: kinds['too large']=kinds.get('too large',0)+1; continue  # SoftReed stops here; Python would take all memory
         out=io.StringIO(); p=False
         try:
             with contextlib.redirect_stdout(out): exec(b,{'chk':chk,'div':div,'rem':rem,'idx':idx,'st':st,'fold':fold,'copy':copy})

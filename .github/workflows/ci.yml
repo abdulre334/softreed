@@ -41,6 +41,12 @@ jobs:
       - run: cargo run --locked --release -- doctor
       - run: python3 tests/load/load.py target/release/reed 3
         if: runner.os == 'Linux'
+      # Attacks: malformed requests, random programs compared with Python, damaged programs.
+      - run: |
+          python3 tests/attack/server.py target/release/reed
+          python3 tests/attack/compare.py target/release/reed 0 3000
+          python3 tests/attack/mutate.py target/release/reed 0 2000
+        if: runner.os == 'Linux'
       # The kit for testing AI assistants grades our own answers: all of them must pass.
       - run: |
           PATH="$PWD/target/release:$PATH"
@@ -74,11 +80,12 @@ jobs:
           pip install cryptography==50.0.1
           npm pack axe-core@4.14.1 && tar xf axe-core-*.tgz package/axe.min.js
           python tests/browser/site.py site/out package/axe.min.js
+          python packaging/site.py site/out website
         if: runner.os == 'Linux'
-      # To look at: unpack it and drop the folder on a test address. This publishes nothing.
+      # Unpack this one; the zips inside stay as they are. This publishes nothing.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Linux'
-        with: { name: website, path: site/out, include-hidden-files: true, retention-days: 7, if-no-files-found: error }
+        with: { name: website, path: website, retention-days: 7, if-no-files-found: error }
   wasm:
     runs-on: ubuntu-latest
     timeout-minutes: 30

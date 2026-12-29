@@ -144,7 +144,7 @@ pub fn body(s: Shown) -> Str {
         list("Not supported", "Nobody has promised it", ["Windows on the desktop, phone apps", "Other databases, WebSockets", "A central list of packages"]),
         "</div></div></section>",
         "<section class='band mist'><div class='wide'>",
-        "<div class='head'><h2>How fast it is</h2><p>Short bars are better. SoftReed is an interpreter: close to Python in some things, slower in others, and far behind Go when a program only computes. Measured with rc.6; rc.8 needed up to 6% more.</p></div>",
+        "<div class='head'><h2>How fast it is</h2><p>Short bars are better. SoftReed is an interpreter: close to Python in some things, slower in others, and far behind Go when a program only computes. Measured with rc.6; newer ones need up to 6% more.</p></div>",
         "<div class='speeds'>{"".join(s.speed.map(speed))}</div>",
         "<p class='after'><a href='docs/benchmarks.html'>All programs, the computer, and how to repeat it</a></p>",
         "</div></section>",

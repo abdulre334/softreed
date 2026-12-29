@@ -5,7 +5,7 @@
 
 Uses the Chrome that Playwright finds unless a path is given.
 """
-import http.server, threading, sys, re, json, os, shutil, subprocess, tempfile, time, pathlib
+import functools, http.server, threading, sys, re, json, os, shutil, subprocess, tempfile, time, pathlib
 from playwright.sync_api import sync_playwright
 reed = os.path.abspath(sys.argv[1])
 chrome = sys.argv[2] if len(sys.argv) > 2 else None
@@ -49,6 +49,27 @@ def wait(g,expr,arg=None,timeout=8000):
 def ok(c,what):
     print(("ok    " if c else "FAIL  ")+what)
     if not c: fails.append(what)
+LINKS = r'''import std.web
+
+enum Msg {
+    Path(Str)
+    Ask(Str)
+}
+fn view(s: Str) -> web.Node[Msg] {
+    let bad = ["//evil.com", "javascript:alert(1)", "/\\evil.com", "java\nscript:alert(1)", " javascript:alert(1)", "data:text/html,x", "/\t/evil.com"]
+    web.page("Links", [
+        web.field("Search", s, Msg.Ask).with_cursor(), web.link("doc", "sub/a.html#x"), web.link("web", "https://example.com"),
+        web.list(bad.map(fn(b) { web.link("bad", b) }))
+    ])
+}
+fn update(old: Str, m: Msg) -> web.Step[Str, Msg] {
+    match m {
+        Msg.Path(_) => web.step_with(old, [web.parameter("q", Msg.Ask)])
+        Msg.Ask(t) => web.step(t)
+    }
+}
+fn main() { web.launch(web.step(""), view, update, Msg.Path) }
+'''
 with sync_playwright() as p:
     direct = ["--no-proxy-server"]  # the notes service runs on this computer
     b=p.chromium.launch(executable_path=chrome,args=direct) if chrome else p.chromium.launch(channel="chrome",args=direct)
@@ -220,6 +241,13 @@ web.launch(web.step("nothing"), view, update, Msg.Path)
         ask("break"); g.get_by_text("The answer broke off").wait_for(); ok("begun" in g.locator(".words").last.inner_text(),"an answer that breaks off does not look finished")
         page_text=g.content(); g.reload(); g.locator(".chat").first.wait_for(); ok("secret-key" not in page_text and "secret-key" not in (chat / "public/index.html").read_text(encoding="utf-8") and not bad,"talks stay, and the key never reaches the page "+str(bad))
     finally: srv.kill(); ai.shutdown()
+    # links of an app, and the question in its address
+    (work / "links.reed").write_text(LINKS, "utf-8"); subprocess.run([reed, "build", "links.reed"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(work))); threading.Thread(target=s.serve_forever, daemon=True).start()
+    g = page("links.html"); g.goto(f"http://127.0.0.1:{s.server_port}/links.html?q=tea%20%3Cb%3E&z=1"); wait(g, "document.querySelector('input') && document.querySelector('input').value === 'tea <b>'"); ok(True, "an app reads its address")
+    ok(g.evaluate("document.activeElement.tagName") == "INPUT", "the cursor is in the field")
+    found = g.evaluate("[...document.querySelectorAll('a')].map(a => [a.textContent, a.getAttribute('href'), a.target])"); ok(found[0] == ["doc", "sub/a.html#x", ""] and found[1] == ["web", "https://example.com", "_blank"], "links inside the site and outside " + str(found[:2]))
+    ok(len(found) == 9 and all(f[1] is None for f in found[2:]), "dangerous addresses are no links " + str(found[2:]))
     # playground
     g=page("playground.html"); g.click("#run"); wait(g,"document.querySelector('#console').textContent.includes('Hello, world!')"); ok(True,"playground runs hello")
     def code(t): g.locator("#code").fill(t)
