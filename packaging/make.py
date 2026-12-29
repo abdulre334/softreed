@@ -63,7 +63,8 @@ def private(to):
     for f in to.rglob("*"):
         if f.name.startswith(".env") or f.suffix in (".db", ".sqlite", ".pem", ".key", ".pfx", ".log"):
             sys.exit(f"{f.relative_to(to)} does not belong into a release")
-        if f.is_file() and re.search(rb"gsk_[A-Za-z0-9]{30}|sk-[A-Za-z0-9_-]{30}|ghp_[A-Za-z0-9]{30}|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----\n", f.read_bytes()):
+        # Not in the middle of Base64, where such letters stand by chance.
+        if f.is_file() and re.search(rb"(?<![A-Za-z0-9+/])(gsk_[A-Za-z0-9]{30}|sk-[A-Za-z0-9_-]{30}|ghp_[A-Za-z0-9]{30}|AKIA[A-Z0-9]{16}(?![A-Za-z0-9+/])|-----BEGIN [A-Z ]*PRIVATE KEY-----\n)", f.read_bytes()):
             sys.exit(f"{f.relative_to(to)} contains something like a key")
 private(common)
 
