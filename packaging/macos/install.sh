@@ -13,7 +13,7 @@ if [ "${1:-}" = remove ]; then
   rm -rf "$data/versions" "$cache/packages"
   rmdir "$data" "$cache" 2>/dev/null || true
   if [ -f "$HOME/.zprofile" ] && grep -qF "$mark" "$HOME/.zprofile"; then
-    grep -vF "$mark" "$HOME/.zprofile" > "$HOME/.zprofile.reed" && cat "$HOME/.zprofile.reed" > "$HOME/.zprofile"
+    { grep -vF "$mark" "$HOME/.zprofile" || true; } > "$HOME/.zprofile.reed" && cat "$HOME/.zprofile.reed" > "$HOME/.zprofile"
     rm -f "$HOME/.zprofile.reed"
   fi
   echo "Removed SoftReed. Your projects are untouched."
