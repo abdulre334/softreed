@@ -9,7 +9,7 @@ The programs are those of rc.8.
 
 - **A second look for the website**: the reeds of the start page are the modules of the library, one panel for all documents, four programs to choose from, a page of [what works today](docs/features.md), better search. Files offered for download are compared with their sums first.
 - **One check for a real Windows** with one report (`packaging/windows/verify`). It replaces `check.html`; the copy inside the rc.8 portable zip shows two places where sums are missing, and is not needed.
-- **For GitHub**, still not run there: finished files are verified, the installer is also tried over rc.7, the website's search is tested. [How to push](.github/SETUP.md).
+- **For GitHub**, still not run there: finished files are verified, the installer is also tried over rc.7, the website's search is tested. How to push: `.github/SETUP.md`.
 - **A kit for testing AI assistants** that grades by itself (`tools/ai-test`). No assistant has been tested yet.
 
 ## 1.0.0-rc.8 (not released)

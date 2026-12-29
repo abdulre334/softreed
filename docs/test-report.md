@@ -1,5 +1,20 @@
 # Test report
 
+## After rc.8: 29 December 2026, second website
+
+The program is that of rc.8: nothing in `src`, `lib`, `meter`, `web`, `editors`, `templates` or `examples` has changed.
+
+| Linux | Result |
+|---|---|
+| All tests of rc.8 once more | 123 and 1 of the meter, 49 of the library, 19 of the examples: passed |
+| Website | 15 tests of the generator, 2 of the search. Every page in Chrome: no request to others, not wider than 360 px, accessibility rules in light and dark, keyboard, reduced motion: passed |
+| Settings | Netlify's reader of `_headers` and `vercel build` accept them. **Not put online** |
+| AI test kit | our own 7 right programs pass, wrong ones are found, one that reads another file is stopped. **No assistant was tested** |
+
+| Wine, **not a proof for Windows** | Result |
+|---|---|
+| The new Windows check | 32 passed, 1 failed (self-check: Wine has no internet and no Chrome there), 2 left out (VS Code, Ctrl+C). A blocked program and a changed file are reported as such. The questions for a person were not tried |
+
 ## 1.0.0-rc.8, 29 December 2026
 
 | Linux, really run | Result |
