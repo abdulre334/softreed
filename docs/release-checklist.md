@@ -34,7 +34,7 @@ Results of AI assistants (none yet), a real domain, more examples. They are wort
 | | Check | rc.9 |
 |---|---|---|
 | **Windows** | Self-check on a real computer | rc.3 passed; **rc.7, rc.8 and rc.9 not run** |
-| | All tests | 118 of 121 under Wine; three need Git there. Wine proves nothing about Windows |
+| | All tests | 125 of 128 under Wine; three need Git there. Wine proves nothing about Windows |
 | | The new Windows check itself | under Wine: everything but the three parts that need the internet and Chrome there. Its questions for a person were not tried |
 | | Debugger in VS Code, Ctrl+C, PowerShell | **not run** |
 | **Linux** | All tests | passed |

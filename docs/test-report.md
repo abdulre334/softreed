@@ -4,7 +4,7 @@
 
 | Linux x86-64 | Result |
 |---|---|
-| All tests | FILL |
+| All tests, three times in a row | 130 and 1 of the meter: passed |
 | Library, examples | 49 and 19: passed |
 | Every example of every version since 0.2 | 119 files: accepted |
 | Speed against rc.8, nine programs | the same, within 3% |
@@ -31,10 +31,13 @@ What these attacks found is in [what rc.9 corrected](security-assessment.md#what
 | Accessibility rules, light and dark; keyboard; without JavaScript; reduced motion | passed |
 | Search, playground, three apps | passed |
 | Deployment zips, unpacked again | the start page is at the top, every link leads to a file |
-| Netlify's reader of `_headers`, `vercel build` | FILLV |
+| Netlify's reader of `_headers`, `vercel build` | both accept them |
 | On a real address, in Firefox or Safari, with a screen reader | **not tested** |
 
-WINE
+| Wine, **not a proof for Windows** | Result |
+|---|---|
+| All tests as Windows programs | 125 of 128. The other three need `git`, which Wine does not have |
+| Installer, upgrade from rc.8, back, forward, Path, removal; the Windows check | see the [checklist](release-checklist.md) |
 
 **Not run for rc.9:** real Windows, macOS, GitHub, Fedora and RHEL, real ARM, any AI assistant.
 
