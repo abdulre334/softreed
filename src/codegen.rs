@@ -41,6 +41,11 @@ pub enum Op {
     TakePath(u32),
     LoadPath(u32),
     StorePath(u32),
+    /// `list[i] = v` where the list and the index are locals.
+    StoreItem(u32, u32),
+    /// `x += y` for two Int locals, and for a local and a small number.
+    AddLocals(u32, u32),
+    AddLocalConst(u32, i32),
     Jump(u32),
     JumpIfFalse(u32),
     JumpIfTrue(u32),
@@ -256,6 +261,7 @@ impl Gen<'_> {
             | Op::IndexList
             | Op::IndexMap
             | Op::StorePath(_)
+            | Op::StoreItem(..)
             | Op::JumpIfFalse(_)
             | Op::JumpIfTrue(_) => -1,
             Op::JumpIfTagNot(..) | Op::Unwrap(_) => -1,
@@ -331,7 +337,7 @@ impl Gen<'_> {
                     let path = self.path(p, simple(v));
                     self.expr(v);
                     self.span = h.span;
-                    self.emit(Op::StorePath(path));
+                    self.store_path(path);
                 }
             }
             HK::AssignOp(op, num, p, v) => self.assign_op(*op, *num, p, v, h.span),
@@ -602,16 +608,28 @@ impl Gen<'_> {
         self.code.paths.len() as u32 - 1
     }
 
+    fn store_path(&mut self, path: u32) {
+        let p = &self.code.paths[path as usize];
+        self.emit(match p.steps[..] {
+            [Step::List(index)] => Op::StoreItem(p.slot, index),
+            _ => Op::StorePath(path),
+        });
+    }
+
     fn assign_op(&mut self, op: BinOp, num: Option<Num>, p: &H, v: &H, span: Span) {
         if let (HK::Local(id), Some(n)) = (&p.kind, num) {
             // The common `i += 1`.
             if let (Num::Int, BinOp::Add | BinOp::Sub, HK::Lit(Lit::Int(k))) = (n, op, &v.kind) {
                 if let Ok(k) = i32::try_from(if op == BinOp::Add { *k } else { k.wrapping_neg() }) {
-                    self.emit(Op::Load(*id));
-                    self.emit(Op::AddConstI(k));
-                    self.emit(Op::Store(*id));
+                    self.span = span;
+                    self.emit(Op::AddLocalConst(*id, k));
                     return;
                 }
+            }
+            if let (Num::Int, BinOp::Add, HK::Local(from)) = (n, op, &v.kind) {
+                self.span = span;
+                self.emit(Op::AddLocals(*id, *from));
+                return;
             }
         }
         if let (HK::Local(id), Some(n), true) = (&p.kind, num, simple(v)) {
@@ -644,7 +662,7 @@ impl Gen<'_> {
         }
         match (&p.kind, path) {
             (HK::Local(i), _) => _ = self.emit(Op::Store(*i)),
-            (_, Some(path)) => _ = self.emit(Op::StorePath(path)),
+            (_, Some(path)) => self.store_path(path),
             _ => {}
         }
     }

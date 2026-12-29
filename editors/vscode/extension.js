@@ -75,7 +75,7 @@ function show({ uri, diagnostics }) {
 
 function start() {
   if (server || !vscode.workspace.isTrusted) return;
-  server = new Server(vscode.workspace.getConfiguration("softreed").get("path") || "reed");
+  server = new Server(program());
   for (const d of vscode.workspace.textDocuments) open(d);
 }
 
@@ -140,9 +140,128 @@ function activate(context) {
     l.registerDocumentFormattingEditProvider(LANGUAGE, { provideDocumentFormattingEdits: async (d) => (await ask("formatting", d) || []).map((e) => vscode.TextEdit.replace(range(e.range), e.newText)) }),
     vscode.commands.registerCommand("softreed.restart", restart),
     vscode.commands.registerCommand("softreed.run", run),
+    vscode.commands.registerCommand("softreed.debug", debug),
+    vscode.debug.registerDebugAdapterDescriptorFactory("softreed", { createDebugAdapterDescriptor: () => new vscode.DebugAdapterExecutable(program(), ["dap"]) }),
+    vscode.debug.registerDebugConfigurationProvider("softreed", { resolveDebugConfiguration: (folder, c) => {
+      if (!vscode.workspace.isTrusted) return undefined;
+      // F5 without a launch.json: the open file.
+      if (!c.type && !c.request) return fileConfiguration();
+      return c;
+    } }),
   );
+  tests(context);
   start();
 }
+
+const program = () => vscode.workspace.getConfiguration("softreed").get("path") || "reed";
+
+function fileConfiguration() {
+  const d = vscode.window.activeTextEditor?.document;
+  if (d?.languageId !== LANGUAGE) return undefined;
+  const folder = vscode.workspace.getWorkspaceFolder(d.uri)?.uri.fsPath ?? require("path").dirname(d.uri.fsPath);
+  return { type: "softreed", request: "launch", name: "Debug this file", program: d.uri.fsPath, cwd: folder };
+}
+
+async function debug() {
+  const c = fileConfiguration();
+  if (!c) return;
+  await vscode.window.activeTextEditor.document.save();
+  vscode.debug.startDebugging(undefined, c);
+}
+
+// ---- the test panel ----
+
+function tests(context) {
+  const all = vscode.tests.createTestController("softreed", "SoftReed");
+  const w = vscode.workspace;
+  // `test "name" {` stands at the start of a line: the formatter puts it there.
+  const read = (uri, text) => {
+    const found = [...text.matchAll(/^test\s+"((?:[^"\\]|\\.)*)"/gm)];
+    if (!found.length) return all.items.delete(uri.toString());
+    const file = all.createTestItem(uri.toString(), w.asRelativePath(uri), uri);
+    const lines = text.split("\n").length;
+    const seen = new Map();
+    for (const m of found) {
+      const line = text.slice(0, m.index).split("\n").length - 1;
+      // Two tests may have the same name; `reed` runs both then.
+      const name = m[1].replace(/\\(.)/g, (_, c) => ({ n: "\n", t: "\t", r: "\r" })[c] ?? c);
+      if (seen.has(name)) continue;
+      const item = all.createTestItem(name, name, uri);
+      item.range = new vscode.Range(line, 0, Math.min(line, lines), 100);
+      seen.set(name, item);
+    }
+    file.children.replace([...seen.values()]);
+    all.items.add(file);
+  };
+  const load = async (uri) => {
+    try { read(uri, new TextDecoder().decode(await w.fs.readFile(uri))); } catch { all.items.delete(uri.toString()); }
+  };
+  const skip = "**/{.reed,node_modules,target}/**";
+  all.resolveHandler = async (item) => { if (!item) for (const uri of await w.findFiles("**/*.reed", skip, 2000)) await load(uri); };
+  const watcher = w.createFileSystemWatcher("**/*.reed");
+  watcher.onDidCreate(load); watcher.onDidChange(load);
+  watcher.onDidDelete((uri) => all.items.delete(uri.toString()));
+  context.subscriptions.push(all, watcher);
+  if (w.workspaceFolders) all.resolveHandler();
+
+  all.createRunProfile("Run", vscode.TestRunProfileKind.Run, async (request, token) => {
+    const result = all.createTestRun(request);
+    const without = new Set(request.exclude ?? []);
+    const wanted = new Map(); // file -> its tests, or null for all of them
+    const files = [];
+    all.items.forEach((f) => files.push(f));
+    for (const i of request.include ?? files) {
+      if (i.parent) { if (wanted.get(i.parent) !== null) wanted.set(i.parent, [...(wanted.get(i.parent) ?? []), i]); }
+      else wanted.set(i, null);
+    }
+    for (const [file, some] of wanted) {
+      let items = some;
+      if (!items) { items = []; file.children.forEach((c) => items.push(c)); }
+      items = items.filter((i) => !without.has(i) && !without.has(file));
+      if (!items.length || token.isCancellationRequested) continue;
+      await runTests(result, file.uri, items, some !== null || without.size > 0, token);
+    }
+    result.end();
+  }, true);
+}
+
+/// Runs the tests of one file and reads the lines that `reed test` prints.
+function runTests(result, uri, items, chosen, token) {
+  items.forEach((i) => result.started(i));
+  const folder = vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath ?? require("path").dirname(uri.fsPath);
+  const args = ["test", ...permissions(uri), ...(chosen ? items.map((i) => `--only=${i.id}`) : []), uri.fsPath];
+  return new Promise((done) => {
+    let out = "", problem = "";
+    const p = spawn(program(), args, { cwd: folder, windowsHide: true });
+    const stop = token.onCancellationRequested(() => p.kill());
+    p.stdout.on("data", (d) => { out += d; });
+    p.stderr.on("data", (d) => { problem += d; });
+    p.on("error", (e) => { problem += e.message; });
+    p.on("close", () => {
+      stop.dispose();
+      result.appendOutput((out + problem).replace(/\r?\n/g, "\r\n"), undefined);
+      const lines = out.split(/\r?\n/);
+      for (const i of items) {
+        const name = i.id.split("\n")[0];
+        const bad = lines.findIndex((l) => l.startsWith(`FAIL  ${name}  (`));
+        if (bad >= 0) {
+          const why = [];
+          for (let n = bad + 1; n < lines.length && lines[n].startsWith("      "); n++) why.push(lines[n].slice(6));
+          const message = new vscode.TestMessage(why.join("\n") || "failed");
+          // The place inside of this file, if the message names one.
+          const at = why.map((l) => /^\s+at .*?:(\d+):(\d+) in test "/.exec(l)).find(Boolean);
+          message.location = new vscode.Location(uri, at ? new vscode.Position(at[1] - 1, at[2] - 1) : i.range);
+          result.failed(i, message);
+        } else if (lines.includes(`ok    ${name}`)) result.passed(i);
+        else result.errored(i, new vscode.TestMessage(problem || "it did not run"));
+      }
+      done();
+    });
+  });
+}
+
+/// Tests get what the setting names, and nothing else by itself.
+const permissions = (uri) => (vscode.workspace.getConfiguration("softreed", uri).get("testPermissions") || []).filter((p) => /^--allow-/.test(p));
 
 function restart() {
   const old = server;
@@ -157,7 +276,7 @@ async function run() {
   if (!d || d.languageId !== LANGUAGE || !vscode.workspace.isTrusted) return;
   await d.save();
   // A task passes the arguments as they are; no shell reads the file name.
-  const path = vscode.workspace.getConfiguration("softreed").get("path") || "reed";
+  const path = program();
   const task = new vscode.Task({ type: "process", id: "softreed" }, vscode.TaskScope.Workspace, "Run", "SoftReed", new vscode.ProcessExecution(path, ["run", d.uri.fsPath]));
   vscode.tasks.executeTask(task);
 }

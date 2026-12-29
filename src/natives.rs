@@ -63,6 +63,19 @@ impl Program {
     pub fn new(src: Sources, code: Code) -> Arc<Program> {
         Arc::new(Program { src, code })
     }
+
+    /// Lines of a source file where a program made for the debugger can stop.
+    pub fn lines(&self, file: usize) -> BTreeSet<usize> {
+        let mut out = BTreeSet::new();
+        for f in &self.code.funcs {
+            for (op, span) in f.code.iter().zip(&f.spans) {
+                if *op == crate::codegen::Op::Pause && span.file as usize == file {
+                    out.insert(self.src.line_col(*span).0);
+                }
+            }
+        }
+        out
+    }
 }
 
 /// The part of a host that another thread may start from.
@@ -75,6 +88,7 @@ pub struct Settings {
     program: Option<Arc<Program>>,
     nesting: usize,
     cancel: Arc<Cancel>,
+    debugger: Option<Debugger>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -138,6 +152,7 @@ impl Host {
             program: self.program.clone(),
             nesting: self.nesting + 1,
             cancel,
+            debugger: self.debugger.as_ref().and_then(Debugger::child),
         }
     }
     pub fn from_settings(s: Settings) -> Host {
@@ -145,6 +160,7 @@ impl Host {
         (h.start, h.fuel, h.program) = (s.start, s.fuel, s.program);
         (h.nesting, h.cancel) = (s.nesting, Some(s.cancel));
         h.lines = Some(VecDeque::new());
+        h.debugger = s.debugger;
         h
     }
     pub fn new(perms: Perms, args: Vec<String>, sink: bool) -> Host {

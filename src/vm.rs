@@ -2,7 +2,7 @@
 //! recursion in a program ends with a clear error instead of a crash.
 use crate::ast::BinOp;
 use crate::codegen::{Code, Op, Path, Step};
-use crate::debug::Stopped;
+use crate::debug::{Debugger, Stopped};
 use crate::diag::Span;
 use crate::hir::{Each, Lit};
 use crate::natives::{self, Host};
@@ -175,7 +175,16 @@ impl<'a> Vm<'a> {
                 self.stack.truncate(n);
                 Ok((v, std::mem::take(&mut self.stack)))
             }
-            Err(stop) => {
+            Err(mut stop) => {
+                if let (Stop::Panic(m), Some(true)) = (&stop, self.host.debugger.as_ref().map(Debugger::is_remote)) {
+                    // Everything is still there to look at. A task that was told to stop made no mistake.
+                    if m != crate::task::STOPPED {
+                        let m = m.clone();
+                        if let Err(s) = self.pause(Some(&m)) {
+                            stop = s;
+                        }
+                    }
+                }
                 let trace = self.trace();
                 self.stack.clear();
                 self.frames.clear();
@@ -199,27 +208,38 @@ impl<'a> Vm<'a> {
         out
     }
 
+    /// The debugger may stop here, or must, with a message about a mistake.
     #[cold]
-    fn pause(&mut self) -> Result<(), Stop> {
+    fn pause(&mut self, problem: Option<&str>) -> Result<(), Stop> {
         let (Some(program), Some(mut d)) = (self.host.program.clone(), self.host.debugger.take()) else { return Ok(()) };
-        let Some(f) = self.frames.last().copied() else { return Ok(()) };
-        let func = &self.code.funcs[f.func as usize];
-        let span = func.spans[(f.ip as usize).saturating_sub(1)];
-        let depth = self.frames.iter().filter(|f| !self.code.funcs[f.func as usize].core).count();
+        let shown: Vec<Frame> = self.frames.iter().rev().filter(|f| !self.code.funcs[f.func as usize].core).copied().collect();
+        let place = |f: &Frame| {
+            let func = &self.code.funcs[f.func as usize];
+            (func.name.clone(), func.spans[(f.ip as usize).saturating_sub(1)])
+        };
         let mut go_on = true;
-        if d.wants(&program.src, span, depth) {
-            self.host.flush().ok();
-            let mut locals: Vec<(String, String)> = vec![];
-            for (i, name) in func.names.iter().enumerate() {
-                let v = &self.stack[f.base as usize + i];
-                // `()` is what a variable holds before its line has run.
-                if !name.is_empty() && !matches!(v, Value::Unit) {
-                    locals.retain(|l| l.0 != *name);
-                    let s = Value::list(vec![v.clone()]).show(&self.code.types);
-                    locals.push((name.clone(), s[1..s.len() - 1].to_string()));
-                }
+        // A step ends at the statement itself, also when that is inside of library code.
+        let here = self.frames.last().map(place);
+        if let (Some((_, span)), false) = (here, shown.is_empty()) {
+            if problem.is_some() || d.wants(&program.src, span, shown.len()) {
+                self.host.flush().ok();
+                let values = |f: &Frame| {
+                    let mut out: Vec<(String, Value)> = vec![];
+                    for (i, name) in self.code.funcs[f.func as usize].names.iter().enumerate() {
+                        // `()` is what a variable holds before its line has run.
+                        match self.stack.get(f.base as usize + i) {
+                            Some(v) if !name.is_empty() && !matches!(v, Value::Unit) => {
+                                out.retain(|l| l.0 != *name);
+                                out.push((name.clone(), v.clone()));
+                            }
+                            _ => {}
+                        }
+                    }
+                    out
+                };
+                let at = Stopped { span, trace: shown.iter().map(place).collect(), locals: shown.iter().map(values).collect() };
+                go_on = d.talk(&program.src, &self.code.types, problem.unwrap_or(""), &at);
             }
-            go_on = d.talk(&program.src, &Stopped { span, trace: self.trace(), locals });
         }
         self.host.debugger = Some(d);
         if go_on {
@@ -451,7 +471,7 @@ impl<'a> Vm<'a> {
                 }
                 Op::Pause => {
                     save!();
-                    self.pause()?;
+                    self.pause(None)?;
                 }
                 Op::CallTrait(row, argc) => {
                     save!();
@@ -555,6 +575,25 @@ impl<'a> Vm<'a> {
                 Op::StorePath(p) => {
                     let v = self.pop();
                     check!(Self::at_place(&mut self.stack, base, &code.paths[p as usize], true, |place| place.set(v)));
+                }
+                Op::StoreItem(s, i) => {
+                    let v = self.pop();
+                    let Value::Int(k) = self.stack[base + i as usize] else { return Err(internal()) };
+                    let Value::List(l) = &mut self.stack[base + s as usize] else { return Err(internal()) };
+                    let len = l.len();
+                    match usize::try_from(k) {
+                        Ok(k) if k < len => Rc::make_mut(l)[k].set(v),
+                        _ => check!(Err(out_of_range(k, len))),
+                    }
+                }
+                Op::AddLocals(to, from) => {
+                    let Value::Int(b) = self.stack[base + from as usize] else { return Err(internal()) };
+                    let Value::Int(a) = &mut self.stack[base + to as usize] else { return Err(internal()) };
+                    *a = check!(a.checked_add(b).ok_or(OVERFLOW));
+                }
+                Op::AddLocalConst(to, k) => {
+                    let Value::Int(a) = &mut self.stack[base + to as usize] else { return Err(internal()) };
+                    *a = check!(a.checked_add(i64::from(k)).ok_or(OVERFLOW));
                 }
                 Op::Jump(t) => {
                     ip = t as usize;

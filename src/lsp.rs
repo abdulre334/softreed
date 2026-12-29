@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
-fn read(input: &mut impl BufRead) -> Option<J> {
+pub fn read(input: &mut impl BufRead) -> Option<J> {
     let mut length = 0;
     loop {
         let mut line = String::new();
@@ -32,7 +32,7 @@ fn read(input: &mut impl BufRead) -> Option<J> {
     Some(serde_json::from_slice(&body).unwrap_or(J::Null))
 }
 
-fn write(out: &mut impl Write, j: &J) {
+pub fn write(out: &mut impl Write, j: &J) {
     let s = j.to_string();
     write!(out, "Content-Length: {}\r\n\r\n{s}", s.len()).ok();
     out.flush().ok();

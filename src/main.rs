@@ -1,4 +1,5 @@
 //! The `reed` command.
+mod dap;
 mod doc;
 mod lsp;
 mod page;
@@ -20,7 +21,7 @@ Usage: reed <command> [options]
   run [file] [args...]   run a file, or the project in this folder
   check [file]           look for mistakes without running
   lint [file or folder]  look for risks and leftovers in code that compiles
-  test [file or folder]  run the `test` blocks
+  test [file or folder]  run the `test` blocks (--only=NAME: just this one)
   fmt [file or folder]   format code (--check: only report)
   new <name>             create a project folder (--web: a browser app,
                          --api: a web service with a database)
@@ -34,7 +35,7 @@ Usage: reed <command> [options]
   build --exe [file]     make one program file that runs without reed; it keeps
                          the permissions that you give here or in reed.toml
   playground             make a page to write and run code in the browser
-  lsp                    language server for editors
+  lsp, dap               language server and debugger for editors
   version, help
 
 Debugging: reed run --debug file.reed, or --break=LINE (or FILE:LINE), then type ?
@@ -92,6 +93,7 @@ fn real_main(args: Vec<String>) -> i32 {
         },
         "doc" => write_docs(rest),
         "lsp" => lsp::run(&mut std::io::stdin().lock(), &mut std::io::stdout().lock()),
+        "dap" => dap::run(std::io::stdin(), std::io::stdout().lock()),
         "repl" => repl::run(),
         "build" => build_page(rest),
         "playground" => write_page(Path::new("playground.html"), &page::playground()),
@@ -119,6 +121,7 @@ fn real_main(args: Vec<String>) -> i32 {
                 "build",
                 "playground",
                 "lsp",
+                "dap",
                 "version",
                 "help",
             ];
@@ -253,7 +256,8 @@ fn run(args: &[String]) -> i32 {
     let mut perms = Perms::default();
     // Only options before the file are ours.
     let own = args.iter().take_while(|a| a.starts_with("--")).count();
-    let (debug, plain): (Vec<String>, Vec<String>) = args[..own].iter().cloned().partition(|a| a == "--debug" || a.starts_with("--break="));
+    let (debug, plain): (Vec<String>, Vec<String>) =
+        args[..own].iter().cloned().partition(|a| ["--debug", "--debug-connect"].contains(&a.as_str()) || a.starts_with("--break="));
     let args = &[plain, args[own..].to_vec()].concat();
     let args = match permissions(args, &mut perms) {
         Ok(a) => a,
@@ -286,7 +290,13 @@ fn run(args: &[String]) -> i32 {
     }
     let mut host = Host::new(perms, args.to_vec(), true);
     let program = Program::new(src, code);
-    if !debug.is_empty() {
+    let connect = debug.iter().any(|d| d == "--debug-connect");
+    if connect {
+        match dap::connect(&program) {
+            Ok((remote, first)) => host.debugger = Some(Debugger::remote(remote, first)),
+            Err(e) => return fail(&e),
+        }
+    } else if !debug.is_empty() {
         let points: Vec<String> = debug.iter().filter_map(|d| d.strip_prefix("--break=")).map(String::from).collect();
         match Debugger::new(&program, &points) {
             Ok(d) => host.debugger = Some(d),
@@ -295,6 +305,9 @@ fn run(args: &[String]) -> i32 {
     }
     let (status, err) = execute(&program, &mut host);
     eprint!("{err}");
+    if connect {
+        dap::ended(status);
+    }
     status
 }
 
@@ -597,7 +610,9 @@ fn lint_all(arg: Option<&Path>) -> i32 {
 
 fn test(args: &[String]) -> i32 {
     let mut perms = Perms::default();
-    let args = match permissions(args, &mut perms) {
+    let (only, args): (Vec<String>, Vec<String>) = args.iter().cloned().partition(|a| a.starts_with("--only="));
+    let only: Vec<&str> = only.iter().filter_map(|o| o.strip_prefix("--only=")).collect();
+    let args = match permissions(&args, &mut perms) {
         Ok(a) => a,
         Err(e) => return usage(&e),
     };
@@ -614,7 +629,7 @@ fn test(args: &[String]) -> i32 {
         };
         let program = Program::new(src, code);
         let Program { src, code } = &*program;
-        for (name, func) in &code.tests {
+        for (name, func) in code.tests.iter().filter(|t| only.is_empty() || only.contains(&t.0.as_str())) {
             // Every test starts fresh; its output is shown only if it fails.
             let mut host = Host::new(perms.clone(), vec![], false);
             host.program = Some(program.clone());
@@ -640,6 +655,10 @@ fn test(args: &[String]) -> i32 {
         }
     }
     println!("\n{passed} passed, {failed} failed");
+    if passed + failed == 0 && !only.is_empty() {
+        println!("(no test has this name)");
+        return 1;
+    }
     if passed + failed == 0 {
         println!("(no tests found; write one like: test \"adds\" {{ assert_eq(1 + 1, 2) }})");
     }

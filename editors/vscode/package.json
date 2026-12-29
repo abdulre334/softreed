@@ -1,44 +1,204 @@
 {
   "name": "softreed",
   "displayName": "SoftReed",
-  "description": "Colors, errors, completion, hover, go to definition, references, rename and formatting for SoftReed (.reed)",
-  "version": "1.0.1",
+  "description": "Colors, errors, completion, hover, go to definition, references, rename, formatting, debugging and tests for SoftReed (.reed)",
+  "version": "1.1.0",
   "publisher": "arsoft-labs",
   "license": "MIT",
   "icon": "icon.png",
   "main": "./extension.js",
-  "engines": { "vscode": "^1.75.0" },
-  "categories": ["Programming Languages", "Formatters"],
-  "activationEvents": ["onLanguage:softreed"],
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters",
+    "Debuggers",
+    "Testing"
+  ],
+  "activationEvents": [
+    "onLanguage:softreed",
+    "onDebugResolve:softreed",
+    "onDebugDynamicConfigurations:softreed",
+    "workspaceContains:reed.toml"
+  ],
   "capabilities": {
-    "untrustedWorkspaces": { "supported": "limited", "description": "In an untrusted folder only the colors work: checking starts the program named in the settings." }
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In an untrusted folder only the colors work: checking, running and debugging start the program named in the settings."
+    }
   },
   "contributes": {
     "languages": [
       {
-        "id": "softreed", "aliases": ["SoftReed"], "extensions": [".reed"], "configuration": "./language-configuration.json",
-        "icon": { "light": "./file-icon.svg", "dark": "./file-icon.svg" }
+        "id": "softreed",
+        "aliases": [
+          "SoftReed"
+        ],
+        "extensions": [
+          ".reed"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./file-icon.svg",
+          "dark": "./file-icon.svg"
+        }
       }
     ],
     "grammars": [
-      { "language": "softreed", "scopeName": "source.reed", "path": "./reed.tmLanguage.json" }
+      {
+        "language": "softreed",
+        "scopeName": "source.reed",
+        "path": "./reed.tmLanguage.json"
+      }
     ],
     "commands": [
-      { "command": "softreed.run", "title": "Run this file", "category": "SoftReed", "icon": "$(play)" },
-      { "command": "softreed.restart", "title": "Restart the language server", "category": "SoftReed" }
+      {
+        "command": "softreed.run",
+        "title": "Run this file",
+        "category": "SoftReed",
+        "icon": "$(play)"
+      },
+      {
+        "command": "softreed.debug",
+        "title": "Debug this file",
+        "category": "SoftReed",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "softreed.restart",
+        "title": "Restart the language server",
+        "category": "SoftReed"
+      }
     ],
     "menus": {
-      "editor/title/run": [ { "command": "softreed.run", "when": "resourceLangId == softreed && isWorkspaceTrusted" } ]
+      "editor/title/run": [
+        {
+          "command": "softreed.run",
+          "when": "resourceLangId == softreed && isWorkspaceTrusted"
+        },
+        {
+          "command": "softreed.debug",
+          "when": "resourceLangId == softreed && isWorkspaceTrusted"
+        }
+      ]
     },
     "configuration": {
       "title": "SoftReed",
       "properties": {
         "softreed.path": {
-          "type": "string", "default": "reed", "scope": "machine-overridable",
+          "type": "string",
+          "default": "reed",
+          "scope": "machine-overridable",
           "description": "The reed program. A full path helps when it is not in PATH."
+        },
+        "softreed.testPermissions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine-overridable",
+          "description": "What tests that the test panel starts may do, for example [\"--allow-read=data\"]. A normal `reed test` starts with none."
         }
       }
     },
-    "configurationDefaults": { "[softreed]": { "editor.tabSize": 4, "editor.insertSpaces": true, "editor.defaultFormatter": "arsoft-labs.softreed" } }
+    "configurationDefaults": {
+      "[softreed]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.defaultFormatter": "arsoft-labs.softreed"
+      }
+    },
+    "breakpoints": [
+      {
+        "language": "softreed"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "softreed",
+        "label": "SoftReed",
+        "languages": [
+          "softreed"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The file to run. Leave it out to run the project in the folder `cwd`."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "The folder that the program starts in.",
+                "default": "${workspaceFolder}"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Arguments for the program.",
+                "default": []
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What the program may do, for example [\"--allow-read=data\"]. In a project the line `allow` in reed.toml counts already.",
+                "default": []
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Stop at the first statement.",
+                "default": false
+              },
+              "console": {
+                "enum": [
+                  "integratedTerminal",
+                  "internalConsole"
+                ],
+                "description": "Where the program prints. Only a terminal can also ask you something.",
+                "default": "integratedTerminal"
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "softreed",
+            "request": "launch",
+            "name": "Debug this file",
+            "program": "${file}",
+            "cwd": "${workspaceFolder}"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "SoftReed: this file",
+            "description": "Debug the open file",
+            "body": {
+              "type": "softreed",
+              "request": "launch",
+              "name": "Debug this file",
+              "program": "^\"\\${file}\"",
+              "cwd": "^\"\\${workspaceFolder}\""
+            }
+          },
+          {
+            "label": "SoftReed: project",
+            "description": "Debug src/main.reed with the permissions of reed.toml",
+            "body": {
+              "type": "softreed",
+              "request": "launch",
+              "name": "Debug the project",
+              "cwd": "^\"\\${workspaceFolder}\""
+            }
+          }
+        ]
+      }
+    ]
   }
 }
