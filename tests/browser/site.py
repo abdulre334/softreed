@@ -36,7 +36,7 @@ threading.Thread(target=s.serve_forever, daemon=True).start()
 base = f"https://127.0.0.1:{s.server_port}/"
 apps = ["search.html", "playground.html", "apps/calculator.html", "apps/expenses.html", "apps/signup.html"]
 pages = sorted(p.relative_to(out).as_posix() for p in out.rglob("*.html"))
-documents = [p for p in pages if p not in apps and p != "docs/windows-check.html"]
+documents = [p for p in pages if p not in apps]
 texts = {p: (out / p).read_text("utf-8") for p in documents}
 check("no document has a script, a style inside, or an event", not [p for p, t in texts.items() if re.search(r"<script|<style|<iframe|<form|\sstyle=|\son\w+=|javascript:", re.sub(r"<pre.*?</pre>|<code>.*?</code>", "", t, flags=re.S))])
 check("every document has the strict rule", all("default-src 'none'" in t.split('<body')[0] and "script-src" not in t.split('<body')[0] for t in texts.values()))

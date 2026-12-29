@@ -33,7 +33,7 @@ The answers of a full second are the network code of Linux trying a connection a
 |---|---|---|
 | `.deb`: install, use as another user, upgrade, remove; the archive: portable, installed, removed | clean Ubuntu 20.04 and 24.04, **without any network** | all passed, 19 steps each |
 | rc.7 to rc.8, back, and forward again | the same two | passed |
-| ARM64 programs, `.rpm` | | built and compared by SHA-256, **not started for rc.8** |
+| ARM64 programs, `.rpm` | library and examples under QEMU: 49 and 19 passed. The packages for ARM and the `.rpm` were **not installed** for rc.8 |
 
 | Wine, **not a proof for Windows** | Result |
 |---|---|
@@ -42,10 +42,10 @@ The answers of a full second are the network code of Linux trying a connection a
 
 | The website (`tests/browser/site.py`) | Result |
 |---|---|
-| 94 documents in Chrome, with HTTPS and the headers of Netlify | no error, no request to anybody else, nothing wider than 360 pixels |
+| 95 documents in Chrome, with HTTPS and the headers of Netlify | no error, no request to anybody else, nothing wider than 360 pixels |
 | Accessibility with axe-core, all documents, light; eight also dark; the search | nothing found. That is what a program can find, not a test by people |
 | Search, playground, three apps, wrong address, without JavaScript | passed |
-| Start page | 113 KB, 9 requests, no movement while loading |
+| Start page | 128 KB, 9 requests, no movement while loading |
 | `vercel build` with the finished folder; `_headers` read by Netlify's own parser | accepted. **Not deployed anywhere** |
 
 | **Not run for rc.8** | |
