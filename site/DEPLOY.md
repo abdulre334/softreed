@@ -1,51 +1,44 @@
 # Put the website online
 
-Free on both services; no account is needed for anything else. **Try it on a test address first.** The live site stays as it is until you change it yourself.
+Four zips, two for each service. **Do not unpack them:** `index.html` lies at the top of each, where both services look for it.
 
-You have two folders: `test` is for the test address and tells search engines to leave it out. `live` is for everybody. Apart from that they are the same. Both are finished: no build, no Node.js, no settings.
+| Zip | For |
+|---|---|
+| `...-test-netlify.zip`, `...-test-vercel.zip` | a test address. Search engines are told to leave it out |
+| `...-live-netlify.zip`, `...-live-vercel.zip` | everybody |
+
+Apart from that, test and live are the same. They are finished: no build, no Node.js, no settings, and free on both services.
 
 ## 1. Test address
 
-**Netlify, about a minute.** Open [app.netlify.com/drop](https://app.netlify.com/drop) and drop the folder `test` on it. You get a new address. This makes a **new** site and does not touch the old one. Never drop `test` on the *Deploys* page of the live site.
+**Netlify:** open [app.netlify.com/drop](https://app.netlify.com/drop) and drop `...-test-netlify.zip` on it. That makes a **new** site with a new address.
 
-**Or Vercel.** With Node.js, in a terminal in the folder `test`:
+**Or Vercel:** open [vercel.com/drop](https://vercel.com/drop) and drop `...-test-vercel.zip` on it.
 
-```text
-npm i -g vercel
-vercel
-```
-
-Answer: *Link to existing project?* **No**. Framework: **Other**. Build command and output folder: leave them empty. It shows a preview address.
+If the address says *Page not found*, you dropped another zip or a folder that contains the zip.
 
 ## 2. Look at it, five minutes
 
 - [ ] The start page on your phone, and once with the dark setting of the phone
-- [ ] *All documents*, opened and closed
-- [ ] Search: type `maps`, open a result
-- [ ] *Try it*: change the program and press *Run*
-- [ ] One example app
-- [ ] [securityheaders.com](https://securityheaders.com): enter the test address. It should show `nosniff`, `Referrer-Policy`, `Permissions-Policy`
+- [ ] *Menu*, opened and closed
+- [ ] Type `maps` into the search at the top, open a result
+- [ ] *Playground*: change the program and press *Run*
+- [ ] [securityheaders.com](https://securityheaders.com): enter the test address
 
-## 3. Replace the live site, when you say so
+## 3. Replace the live site, when you want to
 
-**Netlify.** Open your live site, *Deploys*, and drop the folder `live` there.
+**Netlify:** open your live site, *Deploys*, and drop `...-live-netlify.zip` there. **Back:** choose the earlier deploy, *Publish deploy*.
 
-**Vercel.** In the folder `live`: `vercel --prod`. The addresses in previews and in the sitemap belong to the Netlify site; for another address make the folder again: `reed run base=https://NAME.vercel.app`.
+**Vercel:** each drop makes a new project. For the same address again use its command in the unpacked zip: `npx vercel --prod`. The addresses in previews and in the sitemap belong to the Netlify site; for another one make the site again with `reed run base=https://NAME.vercel.app`.
 
-**Back:** Netlify: *Deploys*, choose the earlier one, *Publish deploy*. Vercel: *Deployments*, the earlier one, *Promote to Production*.
-
-## What sets what
-
-| File in the folder | For |
-|---|---|
-| `_headers` | Netlify: security headers, how long letters are kept |
-| `vercel.json` | Vercel: the same |
-| `404.html` | both, by themselves |
-
-## Make the folders again
+## Make the zips again
 
 ```text
 cd site
-reed run preview      then rename out to test
-reed run              then rename out to live
+reed run preview
+python3 ../packaging/site.py out ../dist test
+reed run
+python3 ../packaging/site.py out ../dist live
 ```
+
+`site.py` unpacks each zip again and stops if the start page is not at the top, a link leads nowhere, or a file of the workshop slipped in.

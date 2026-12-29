@@ -1,6 +1,6 @@
 # SoftReed for AI assistants
 
-For SoftReed 1.0.0-rc.8. Give this file to an assistant together with a task. Every `reed` block below is compiled and run by our tests. Full rules: [specification](spec.md); every function: [library](library.md), or `reed doc --std`.
+For SoftReed 1.0.0-rc.9. Give this file to an assistant together with a task. Every `reed` block below is compiled and run by our tests. Full rules: [specification](spec.md); every function: [library](library.md), or `reed doc --std`.
 
 SoftReed is a small, statically typed language. Command `reed`, files `.reed`. **It is not Rust, Go or Python, although parts look alike. If a function is not listed in the library, it does not exist.** Check your answer with `reed check` and `reed test`.
 
@@ -210,7 +210,7 @@ test "a click counts" { assert_eq(update(State { count: 1, name: "" }, Msg.Add).
 fn main() { web.run(State { count: 0, name: "" }, view, update) }
 ```
 
-Requests to servers, timers and addresses: `web.launch`, see `docs/web-apps.md`.
+Requests to servers, timers and addresses: `web.launch`, see `docs/web-apps.md`. `web.link("Prices", "prices.html")` leads to a page of the same site, `web.link("Reed", "https://example.org")` to another one in a new tab. `web.parameter("q", Msg.Ask)` is a job that reads `?q=...`; `.with_cursor()` on a field puts the cursor there.
 
 ## Before you answer
 

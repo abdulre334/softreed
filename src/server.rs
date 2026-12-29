@@ -731,6 +731,16 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limits: Limits, handler
         stop_on_signal(a);
     }
     eprintln!("listening on http://{at} (stop with Ctrl+C)");
+    // Closing with unread data can destroy the answer on its way. So whoever is refused stays a
+    // moment, in one thread for all; if too many come, the rest is closed at once.
+    let (bye, leaving) = sync_channel::<(TcpStream, Instant)>(256);
+    std::thread::spawn(move || {
+        for (mut s, since) in leaving {
+            std::thread::sleep(Duration::from_millis(200).saturating_sub(since.elapsed()));
+            s.set_nonblocking(true).ok();
+            std::io::copy(&mut Read::by_ref(&mut s).take(1 << 20), &mut std::io::sink()).ok();
+        }
+    });
     for s in listener.incoming() {
         if STOP.load(Ordering::SeqCst) {
             break;
@@ -747,6 +757,8 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limits: Limits, handler
             Err(status) => {
                 s.set_write_timeout(Some(Duration::from_millis(100))).ok();
                 write(&mut s, plain(status), false, true).ok();
+                s.shutdown(std::net::Shutdown::Write).ok();
+                bye.try_send((s, Instant::now())).ok();
                 continue;
             }
         };

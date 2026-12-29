@@ -775,3 +775,17 @@ fn main() -> Result[()] {
     std::fs::remove_dir_all(&dir).ok();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
 }
+
+#[test]
+fn routes_that_cannot_work_stop_at_the_start() {
+    let dir = std::env::temp_dir().join(format!("reed-routes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (path, said) in [("/a/*name", "stands alone and last"), ("/*/a", "stands alone and last"), ("a", "must start with `/`"), ("", "must start with `/`"), ("/a/*", ""), ("/a/:id", "")] {
+        let file = dir.join("r.reed");
+        std::fs::write(&file, format!("import std.server\n_ = server.get(\"{path}\", fn(_) {{ server.text(\"\") }})\n")).unwrap();
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_reed")).arg("run").arg(&file).output().unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.success() == said.is_empty() && err.contains(said), "{path}: {err}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}

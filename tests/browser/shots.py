@@ -8,7 +8,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(executable_path=sys.argv[2] if len(sys.argv) > 2 else None)
     def page(source, name, w, h):
         g = b.new_page(viewport={"width": w, "height": h}, device_scale_factor=1.5); g.goto(built(source, name)); g.wait_for_selector("h1"); return g
-    g = page("site/content/uses/browser.reed", "tea", 760, 300); g.screenshot(path=out / "tea.png")
+    g = page("site/content/one/browser.reed", "tea", 760, 340); g.locator("input").fill("REED"); g.keyboard.press("Tab"); g.screenshot(path=out / "tea.png")
     g = page("examples/web/calculator.reed", "calculator", 720, 450); f = g.locator("input"); f.nth(0).fill("19.5"); f.nth(1).fill("4"); g.screenshot(path=out / "calculator.png")
     g = page("examples/web/expenses.reed", "expenses", 720, 450); g.click("text=Add an expense")
     for title, amount, group in [("Rice and lentils", "1850", 0), ("Bus", "420", 1), ("Electricity", "5200", 2), ("Books", "1300", 3)]:

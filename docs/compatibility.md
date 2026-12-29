@@ -1,6 +1,6 @@
 # Compatibility policy
 
-**Release candidates** (1.0.0-rc.8): the language is meant to stay as it is. Something may still change if testing on real Windows or real use shows a mistake; the changelog will say so.
+**Release candidates** (1.0.0-rc.9): the language is meant to stay as it is. Something may still change if testing on real Windows or real use shows a mistake; the changelog will say so.
 
 **From 1.0:** a program that compiles keeps compiling and keeps its meaning in all 1.x releases. Exceptions: a security problem, or a program that only worked because of a compiler bug. When a new default would change behaviour, it applies only to projects that ask for the newer language version in `reed.toml`.
 
@@ -13,7 +13,7 @@
 | | Tested how |
 |---|---|
 | Linux x86-64 | All tests natively; packages on clean Ubuntu 20.04 and 24.04 |
-| Windows x86-64 | Self-check of rc.3 on one real computer. rc.8: under Wine, which is **not** a proof |
+| Windows x86-64 | Self-check of rc.3 on one real computer. rc.9: under Wine, which is **not** a proof |
 | Linux ARM64 | Library and examples under QEMU |
 | macOS | Not tested. No package |
 | Chrome | 159 on Linux |

@@ -62,6 +62,7 @@
 - **`examples/chat`** was tested with a pretended AI service. The older chat of the owner worked with Groq on Windows.
 - **Running a public service** for days, behind a proxy, started by the system.
 - **CI:** the workflow has never run.
+- **Website:** documents have no button to copy code, because that needs a script and they have none. The search looks for words, not for meaning.
 - **Name:** nobody has searched trademark registers.
 
 ## Open risks

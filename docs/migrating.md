@@ -2,6 +2,18 @@
 
 First: `reed version`, then `reed check` and `reed test` in your project. The examples of every older version are checked again before each release ([test report](test-report.md)).
 
+## From 1.0.0-rc.8 to rc.9
+
+All 119 example files of every version since 0.2 are accepted as they are. These are refused now, each with a message that says what to do:
+
+- **Invisible signs that turn text around** (U+202A to U+202E, U+2066 to U+2069) anywhere in a source file. In a string write `\u{202e}`. Ordinary Arabic, Hebrew and Urdu text needs none of them.
+- **A struct that holds itself** without `?` or a list. Nobody could ever make a value of it.
+- **A block, type or script with more than 10,000 parts.** Put large data into a list or a file.
+- **A route that can never fit**, such as `/files/*name` or `prices`. It stops when the server starts; before, it answered 404 to everybody.
+- **A database in memory that is closed or belongs to another task.** Before, you silently got a new, empty one.
+
+`reed check`, `test`, `lint` and `doc` look for the imports of a file beside `src` and `tests` in its own folder, as `run`, `build` and the editor always did.
+
 ## From 1.0.0-rc.7 to rc.8
 
 **Two expressions are refused now**, because people read them differently ([decision 36](adr/0036-unclear-numbers.md)). `reed check` shows every place. Add the parentheses that keep the old meaning, or those that you meant:

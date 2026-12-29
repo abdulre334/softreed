@@ -231,6 +231,39 @@ fn main() { web.launch(web.step(State { path: "/", quote: "" }), view, update, M
 
 `examples/portfolio` shows addresses and design, `examples/weather` a public service, `examples/notes` a page with its own server.
 
+### Pages beside your app
+
+`web.link("Prices", "prices.html")` leads to another page of the same site and stays in the tab. An address with `https:`, `http:` or `mailto:` opens a new tab. Anything else that contains a `:` is no link, so `javascript:` cannot sneak in.
+
+An app can be opened with a question in its address, like `search.html?q=tea`. `web.parameter` reads it. The text may come from anybody, like the text of a field.
+
+```reed web
+import std.web
+
+enum Msg {
+    Start
+    Ask(Str)
+}
+
+fn view(question: Str) -> web.Node[Msg] {
+    web.page("Search", [
+        web.field("Search", question, Msg.Ask).with_cursor(),
+        web.link("All prices", "prices.html")
+    ])
+}
+
+fn update(old: Str, msg: Msg) -> web.Step[Str, Msg] {
+    match msg {
+        Msg.Start => web.step_with(old, [web.parameter("q", Msg.Ask)])
+        Msg.Ask(text) => web.step(text)
+    }
+}
+
+fn main() { web.launch(web.step(""), view, update, fn(_) { Msg.Start }) }
+```
+
+`.with_cursor()` puts the cursor into the field when it appears. Use it only where the field is what people came for.
+
 ## Answers piece by piece, files
 
 ```reed web

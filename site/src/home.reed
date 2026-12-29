@@ -41,7 +41,7 @@ fn bench(s: Shown) -> Str {
         inputs += "<input type='radio' name='place' id='p{i}'{if i == 0 { " checked" } else { "" }}>"
         labels += "<label for='p{i}'>{p.name}</label>"
         let said = if p.output == "" {
-            "<figure><img src='shots/tea.png' width='760' height='300' alt='The page in Chrome: a field with the code REED, a button that says 4 cups, one more, and the answer 900 cents'></figure>"
+            "<figure><img src='shots/tea.png' width='760' height='340' alt='The page in Chrome: a field with the code REED, a button that says 4 cups, one more, and the answer 900 cents'></figure>"
         } else { highlight.block(p.output, "text").replace("<pre>", "<pre class='said'>") }
         views += "<div class='place-view v{i}'><p class='file'>{p.name.lower()}.reed</p>{highlight.block(p.code, "reed")}{said}</div>"
     }

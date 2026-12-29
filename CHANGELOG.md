@@ -1,8 +1,29 @@
 # Changelog
 
-## After rc.8: website and documents
+## 1.0.0-rc.9 (not released)
 
-The programs are those of rc.8.
+Corrects what a second round of attacks on rc.8 found, and what the website needed. [What to change](docs/migrating.md): for ordinary programs nothing.
+
+**Security and reliability** ([all of it](docs/security-assessment.md#what-rc9-corrected))
+- **Databases are closed.** Only 32 files stay open; a database in memory ends with its request. New: `db.close()`.
+- **Invisible signs that turn text around are refused** in source files.
+- A block, type or script with more than 10,000 parts is refused at once instead of keeping the compiler busy.
+- A route that can never fit stops the program at the start.
+- Whoever a server refuses gets the answer, not a broken connection.
+
+**Language and tools**
+- A struct that holds itself is refused, with the way out.
+- `ok(...)` for a value that may be missing, and `some(...)` for one that may fail, give one message that names the right words.
+- `check`, `test`, `lint` and `doc` find imports in the same folder as `run`.
+
+**Browser apps**
+- `web.link` leads to pages of the same site, in the same tab. `web.parameter` reads `?q=...`. `.with_cursor()` puts the cursor into a field.
+
+**Website and documents**
+- **A new website** ([decision 37](docs/adr/0037-website.md)): new look, a search field on every page, long lines of code go on below instead of a bar to scroll, tables become lists on a phone.
+- New: [what it is, and why](docs/about.md), [types](docs/types.md), [when something fails](docs/failures.md), [memory and limits](docs/memory.md).
+
+**Before that, after rc.8**
 
 - **The website is a SoftReed program now** ([decision 37](docs/adr/0037-website.md)), with search, examples to open, and a menu of all documents on every page. No script on any document.
 - New guides: [syntax on one page](docs/syntax.md), [programs for the terminal](docs/cli.md), [apps with an AI service](docs/ai-apps.md), [errors explained](docs/errors.md), [VS Code](docs/vscode.md), and [one file for AI assistants](docs/ai-context.md). Their code runs in the tests.

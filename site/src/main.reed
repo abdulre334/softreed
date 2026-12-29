@@ -1,6 +1,5 @@
 // Makes the website of SoftReed. In this folder: reed run
 //   reed run base=https://example.org   its address, for search engines and previews
-//   reed run local                      for looking at it with a plain http server at home
 //   reed run preview                    a test address: search engines are told to leave it out
 //   reed run release=FOLDER             also offers the files of a release, with their SHA-256
 import examples
@@ -8,7 +7,6 @@ import highlight
 import home
 import layout
 import markdown
-import reeds
 import std.crypto
 import std.env
 import std.fs
@@ -21,16 +19,13 @@ const root = ".."
 
 struct Options {
     base: Str
-    local: Bool
     preview: Bool
     release: Str
 }
 fn read(args: List[Str]) -> Result[Options] {
-    var o = Options { base: "https://endearing-biscuit-a8727f.netlify.app", local: false, preview: false, release: "" }
+    var o = Options { base: "https://endearing-biscuit-a8727f.netlify.app", preview: false, release: "" }
     for a in args {
-        if a == "local" {
-            o.local = true
-        } else if a == "preview" {
+        if a == "preview" {
             o.preview = true
         } else if a.starts_with("base=https://") {
             o.base = a.slice(5, a.len())
@@ -38,7 +33,7 @@ fn read(args: List[Str]) -> Result[Options] {
         } else if a.starts_with("release=") {
             o.release = a.slice(8, a.len())
         } else {
-            return fail("unknown option {a}; there are base=https://..., local, preview and release=FOLDER")
+            return fail("unknown option {a}; there are base=https://..., preview and release=FOLDER")
         }
     }
     ok(o)
@@ -157,36 +152,25 @@ fn flat(place: Str) -> Str {
 
 fn step(text: Str, code: Str) -> Str { "<li><p>{text}</p>{if code == "" { "" } else { highlight.block(code, "text") }}</li>" }
 
-/// One way to install for each system, one visible at a time.
+/// How to install, for each system.
 fn systems() -> Str {
-    let names = ["Windows", "Linux", "macOS"]
-    let states = ["Experimental", "Available", "Planned"]
-    let notes = [
-        "Windows 10 and 11, 64-bit. An older candidate passed its check on one real computer; this one ran only under Wine. The files are not signed, so Windows warns and may refuse them. Do not switch your protection off for it.",
-        "64-bit Intel and AMD, systems since 2018. Tested on clean Ubuntu 20.04 and 24.04, without the internet. On ARM only under emulation.",
-        "The sources compile, but nobody has run them on a Mac, so there is no package.",
-    ]
+    let one = fn(name: Str, state: Str, about: Str, steps: List[Str]) {
+        "<section class='system'><div><h3>{name}</h3>{home.state(state)}</div><div><p>{about}</p><ol class='steps'>{"".join(steps)}</ol></div></section>"
+    }
     let first = "reed doctor\nreed new hello\ncd hello\nreed run"
-    let steps = [
-        [
+    "".join([
+        one("Windows", "Experimental", "Windows 10 and 11, 64-bit. An older candidate passed its check on one real computer; this one ran only under Wine. The files are not signed, so Windows warns and may refuse them. Do not switch your protection off for it.", [
             step("Compare the SHA-256 of the file with the one on this page.", "(Get-FileHash softreed-setup.exe).Hash.ToLower()"),
             step("Start the installer. It needs no administrator, changes nothing for other accounts, and keeps your older version in reserve.", ""),
             step("Open a new terminal.", first),
-        ],
-        [
+        ]),
+        one("Linux", "Available", "64-bit Intel and AMD, systems since 2018. Tested on clean Ubuntu 20.04 and 24.04, without the internet. On ARM only under emulation.", [
             step("Compare the SHA-256.", "sha256sum softreed.deb"),
-            step("Install the package for your system.", "sudo dpkg -i softreed.deb      Debian, Ubuntu\nsudo rpm -i softreed.rpm       Fedora, RHEL"),
+            step("Install the package: the first line for Debian and Ubuntu, the second for Fedora and RHEL.", "sudo dpkg -i softreed.deb\nsudo rpm -i softreed.rpm"),
             step("Then, as yourself:", first),
-        ],
-        [step("Build it from the sources. This is untested.", "cargo build --release\n./target/release/reed doctor")],
-    ]
-    var choices = ""
-    var panels = ""
-    for i, name in names {
-        choices += "<input type='radio' name='system' id='use{i}'{if i == 0 { " checked" } else { "" }}><label for='use{i}'><strong>{name}</strong>{home.state(states[i])}</label>"
-        panels += "<div class='use u{i}'><p>{notes[i]}</p><ol class='steps'>{"".join(steps[i])}</ol></div>"
-    }
-    "<fieldset class='uses systems'><legend>Choose your system</legend><div class='choices'>{choices}</div>{panels}</fieldset>"
+        ]),
+        one("macOS", "Planned", "The sources compile, but nobody has run them on a Mac, so there is no package.", [step("Build it from the sources. This is untested.", "cargo build --release\n./target/release/reed doctor")]),
+    ])
 }
 
 fn download(o: Options, version: Str) -> Result[Str] {
@@ -223,7 +207,7 @@ fn download(o: Options, version: Str) -> Result[Str] {
     }
     ok("\n".join([
         "<main id='main'><section class='band first'><div class='wide'><h1>Download</h1><p class='lead'>Version {version}, a release candidate. One program of about 10 MB; no Rust, no Node.js, no account.</p>{files}</div></section>",
-        "<section class='band tint'><div class='wide'><h2>How it will be installed</h2>{systems()}</div></section>",
+        "<section class='band mist'><div class='wide'><div class='head'><h2>How it is installed</h2></div>{systems()}</div></section>",
         "<section class='band'><div class='wide'><div class='ways'>",
         "<div><h3>Something does not work</h3><p><a href='docs/install.html#troubleshooting'>Troubleshooting</a>, and <code>reed doctor</code> says what is wrong.</p></div>",
         "<div><h3>A new version</h3><p><code>reed upgrade</code> tries it out first, and <code>--back</code> returns to the old one. <a href='docs/install.html#a-new-version'>More</a></p></div>",
@@ -232,37 +216,32 @@ fn download(o: Options, version: Str) -> Result[Str] {
     ]))
 }
 
-/// The four programs of the start page, checked or run now.
-fn uses() -> Result[List[home.Use]] {
-    let one = fn(file: Str, name: Str, text: Str, state: Str, args: List[Str], link: Str, link_text: Str) -> Result[home.Use] {
-        let place = "content/uses/{file}.reed"
-        let output = if args.is_empty() { "" } else {
-            let run = process.run("reed", [args[0], place].concat(args.skip(1)))?
-            if not run.is_ok() { return fail("{place}: {run.errors}{run.text}") }
-            "$ reed {args[0]} {file}.reed{"".join(args.skip(1).map(fn(a) { " " + a }))}\n{run.text.trim()}"
+/// The programs of the start page, checked or run now.
+fn places() -> Result[List[home.Place]] {
+    let one = fn(name: Str, commands: List[List[Str]]) -> Result[home.Place] {
+        let file = "{name.lower()}.reed"
+        var said: List[Str] = []
+        for c in commands {
+            let run = process.run("reed", [c[0], "content/one/{file}"].concat(c.skip(1)))?
+            // What it says to a wrong order belongs here too.
+            said.push("$ reed {c[0]} {file}{"".join(c.skip(1).map(fn(a) { " " + a }))}\n{(run.text + run.errors).trim()}")
         }
-        let code = fs.read_text(place)?.trim()
-        ok(home.Use { name: name, text: text, state: state, file: "{file}.reed", code: code, output: output, link: link, link_text: link_text })
+        ok(home.Place { name: name, code: fs.read_text("content/one/{file}")?.trim(), output: "\n\n".join(said) })
     }
-    ok([
-        one("terminal", "A tool for the terminal", "One file that runs without SoftReed", "Available", ["run", "tea", "cup", "tea"], "docs/cli.html", "Programs for the terminal")?,
-        one("browser", "An app in the browser", "One HTML file, with your own design", "Experimental", [], "docs/web-apps.html", "Apps in the browser")?,
-        one("service", "A service with a database", "Routes, SQLite, limits for each visitor", "Experimental", ["test"], "docs/backend.html", "Services and databases")?,
-        one("assistant", "An app with an AI service", "The key stays on your server", "Experimental", ["test"], "docs/ai-apps.html", "Apps with an AI service")?,
-    ])
+    ok([one("Terminal", [["run", "4", "REED"], ["run", "0"]])?, one("Browser", [])?, one("Server", [["test"]])?])
 }
 
 fn licences() -> Result[markdown.Page] {
     let text = fn(name: Str) -> Result[Str] {
-        ok("<pre tabindex='0' aria-label='{name}'><code>{markdown.escape(fs.read_text("{root}/{name}")?.trim())}</code></pre>")
+        ok("<pre><code>{markdown.escape(fs.read_text("{root}/{name}")?.trim())}</code></pre>")
     }
     let mit = text("LICENSE-MIT")?
     let apache = text("LICENSE-APACHE")?
     let about = "SoftReed is free software. You may choose: MIT or Apache-2.0. Programs that you write in it are yours alone; you owe nobody anything. A program made with <code>reed build --exe</code> contains parts of others, whose licences are in <a href='THIRD-PARTY.txt'>THIRD-PARTY.txt</a>."
-    let fonts = "IBM Plex, under the SIL Open Font License 1.1: <a href='fonts/LICENSE.txt'>text</a>."
+    let fonts = "Familjen Grotesk, Source Sans 3 and Commit Mono, under the SIL Open Font License 1.1: <a href='fonts/LICENSE.txt'>text</a>. The apps use IBM Plex, under the same licence."
     ok(markdown.Page {
         title: "Licences",
-        html: "<h1 id='licences'>Licences</h1><p>{about}</p><p>The letters of this site and of the apps: {fonts}</p><h2 id='mit'>MIT</h2>{mit}<h2 id='apache'>Apache-2.0</h2>{apache}",
+        html: "<h1 id='licences'>Licences</h1><p>{about}</p><p>The letters of this site: {fonts}</p><h2 id='mit'>MIT</h2>{mit}<h2 id='apache'>Apache-2.0</h2>{apache}",
         headings: [markdown.Heading { level: 2, text: "MIT", id: "mit" }, markdown.Heading { level: 2, text: "Apache-2.0", id: "apache" }]
     })
 }
@@ -272,6 +251,8 @@ fn main() -> Result[()] {
     let o = read(env.args())?
     if fs.exists("out") and not fs.exists("out/site.css") { return fail("the folder `out` has other files in it") }
     let version = reed(["version"])?.words().get(1) ?? "?"
+    // Nothing of an earlier run may stay: a page that is gone, or files of a release.
+    if fs.exists("out") { for old in fs.walk("out")? { fs.remove_file(old)? } }
     fs.create_dir("out")?
 
     // ---- pictures, letters, style ----
@@ -282,6 +263,7 @@ fn main() -> Result[()] {
     for name in ["LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.txt"] { copy("{root}/{name}", name)? }
     var widths: List[Str] = []
     for i in 1..51 { widths.push(".w{i} \{ width: {i * 2}% \}") }
+    for i in 1..41 { widths.push(".d{i} \{ --n: {i} \}") }
     let css = "{fs.read_text("assets/site.css")?}\n{"\n".join(widths)}\n"
     save("site.css", css)?
     let site = layout.Site { version: version, base: o.base, mark: crypto.sha256(css).slice(0, 10) }
@@ -323,10 +305,8 @@ fn main() -> Result[()] {
 
     // ---- start, download, not found ----
     let shown = home.Shown {
-        modules: reeds.modules(fs.read_text("{root}/docs/library.md")?),
-        uses: uses()?,
-        program: fs.read_text("content/minutes.reed")?,
-        output: reed(["run", "content/minutes.reed"])?,
+        shared: fs.read_text("content/one/order.reed")?.trim(),
+        places: places()?,
         missing: message("check", "content/missing.reed")?,
         habit: message("check", "content/habit.txt")?,
         closed: message("run", "content/closed.reed")?,
@@ -337,24 +317,25 @@ fn main() -> Result[()] {
         sample: sample()?
     }
     // What the page promises must be true.
+    let said = shown.places.map(fn(p) { p.output })
+    if not said[0].contains("900 cents") or not said[0].contains("at least one cup") or not said[2].contains("1 passed, 0 failed") { return fail("the programs of the start page say something else") }
     if not shown.missing.contains("?? fallback") or not shown.habit.contains("0..n + 1") or not shown.closed.contains("--allow-read") { return fail("the compiler says something else than the start page needs") }
     if shown.speed.len() != 4 { return fail("the table in docs/benchmarks.md looks different") }
     let first = "A small typed language with one program for everything: run, check, test, format, debug, build pages, serve them."
-    pages["index.html"] = layout.page(site, "index", "SoftReed, one language from terminal to web page", first, "home", home.body(shown))
+    pages["index.html"] = layout.page(site, "index", "SoftReed, a small typed language for the terminal, the browser and the server", first, "home", home.body(shown))
     pages["download.html"] = layout.page(site, "download", "Download", "SoftReed for Windows and Linux: files, checksums, and what was tested.", "plain", download(o, version)?)
-    let frame = "<main id='main' class='trying'><div class='wide'><h1>Playground</h1><p>The real compiler, in your browser. What you write stays on this computer. <a href='playground.html'>Open it alone</a></p></div><iframe src='playground.html' title='Playground: write and run SoftReed'></iframe></main>"
-    pages["try.html"] = layout.page(site, "try", "Playground", "Write and run SoftReed in your browser. Nothing is installed and nothing is sent.", "plain", frame)
+    let frame = "<main id='main'><h1 class='sr'>Playground</h1><iframe src='playground.html' title='Playground: write and run SoftReed'></iframe></main>"
+    pages["try.html"] = layout.page(site, "try", "Playground", "Write and run SoftReed in your browser. Nothing is installed and nothing is sent.", "playing", frame)
     let lost = "<main id='main'><section class='band first'><div class='wide'><h1>This page does not exist</h1><p class='lead'>The address may have changed. The search knows all documents, and the start page leads to the rest.</p><p class='do'><a class='main' href='/search.html'>Search</a><a href='/index.html'>Start page</a></p></div></section></main>"
     pages["404.html"] = layout.page(site, "404", "Not found", "This page does not exist.", "plain", lost)
 
     // ---- programs in the browser ----
-    let scheme = if o.local { "http:" } else { "https:" }
     let quoted = "\n".join(words)
     if quoted.contains("\"###") { return fail("a document has the sign that ends the text of the search") }
-    // `https:docs/x.html` is an address next to the page, whatever the name of the site is.
-    fs.write_text("search/index.reed", "// Made by src/main.reed from the documents.\npub const scheme = \"{scheme}\"\npub const text = r###\"{quoted}\"###\n")?
+    fs.write_text("search/index.reed", "// Made by src/main.reed from the documents.\npub const text = r###\"{quoted}\"###\n")?
     fs.create_dir("search/assets")?
-    fs.write_bytes("search/assets/display-800.woff2", fs.read_bytes("assets/fonts/display-800.woff2")?)?
+    fs.write_bytes("search/assets/head.woff2", fs.read_bytes("assets/fonts/head.woff2")?)?
+    fs.write_bytes("search/assets/text.woff2", fs.read_bytes("assets/fonts/text.woff2")?)?
     fs.write_bytes("search/assets/logo-dark.svg", fs.read_bytes("{root}/brand/logo-dark.svg")?)?
     let made = process.run("reed", ["build", "search/app.reed", "--out=out/search.html"])?
     if not made.is_ok() { return fail(made.errors) }
@@ -432,7 +413,6 @@ test "a broken link is found" {
     assert_eq(broken(pages, fn(_) { false }).len(), 2)
 }
 test "options" {
-    assert(read(["local"])?.local)
     assert(read(["base=https://x.org/", "preview"])?.preview)
     assert(not read(["base=http://x"]).is_ok())
 }

@@ -1,6 +1,6 @@
 # Release and supply chain: security assessment
 
-Made on 29 December 2026 for 1.0.0-rc.7 and brought up to rc.8, **by the project itself. It is not an independent review.** The model of attackers is in the [security model](security-model.md#who-might-attack-and-what-stops-them).
+Made on 29 December 2026 for 1.0.0-rc.7 and brought up to rc.9, **by the project itself. It is not an independent review.** The model of attackers is in the [security model](security-model.md#who-might-attack-and-what-stops-them).
 
 ## What is inside
 
@@ -29,6 +29,24 @@ Made on 29 December 2026 for 1.0.0-rc.7 and brought up to rc.8, **by the project
 | Paths of the build computer | Removed from the programs, except names of public crates |
 | Secrets | `make.py` stops at files like `.env` or `.db` and at texts that look like keys. The whole Git history was searched for the same patterns: nothing |
 | Network | `reed` connects only for `add`, `fetch`, `update`, `upgrade ADDRESS`, and for programs that you allowed to |
+
+## What rc.9 corrected
+
+We attacked rc.8 with programs, requests and files made for it. What held is in the [test report](test-report.md); this did not:
+
+| | rc.8 | rc.9 | Test |
+|---|---|---|---|
+| **B1** Databases are never closed | After about 340 files the system gave no more; a server that opens a database in memory for each request grew without end | 32 files stay open, the one that rested longest is closed and opens again by itself, never in a transaction. Memory of a request ends with it. New: `db.close()` | `databases_do_not_pile_up` |
+| **B2** Code that looks different from what it does | Invisible signs that turn text around were accepted ([CVE-2021-42574](https://nvd.nist.gov/vuln/detail/CVE-2021-42574)) | Refused everywhere in a source file | `signs_that_hide_code_are_refused` |
+| **B3** A small file keeps the compiler busy for minutes | 70,000 names in one block | Refused above 10,000, at once | `endless_lists_of_names_are_refused_at_once` |
+| **B4** A database in memory, used by another task | silently a new, empty one | an error | `databases_do_not_pile_up` |
+| **B5** A route that can never fit | 404 for everybody, and no word to the developer | stops at the start, with the reason | `routes_that_cannot_work_stop_at_the_start` |
+| **B6** Who is refused with 429 sometimes sees a broken connection | 2 of 7 runs of our own test | the answer arrives | `endless_queries_do_not_keep_others_waiting`, repeated |
+| **B7** Wrong hints | a struct that holds itself was accepted; `ok` for something that may be missing gave six messages; `check` and `run` looked in different folders for the same import | corrected | `a_struct_cannot_hold_itself`, `the_wrong_pair_of_words_in_a_match_gives_one_error`, `a_file_beside_the_project_finds_its_neighbours` |
+
+None of these gave a stranger access to files or data. B1 could stop a server.
+
+**Three attacks are now part of the tests** (`tests/attack`): random programs that must do the same as in Python, damaged programs that must never crash the compiler, and malformed requests against a real server.
 
 ## What rc.8 corrected
 

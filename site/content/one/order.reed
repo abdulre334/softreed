@@ -2,7 +2,7 @@
 
 /// The price in cents.
 pub fn price(cups: Int, code: Str?) -> Result[Int] {
-    if cups < 1 { return fail("order at least one cup") }
+    if cups < 1 { return fail("at least one cup") }
     let full = cups * 250
     match code {
         some("REED") => ok(full * 9 / 10)

@@ -8,7 +8,6 @@
 | `src/markdown.reed` | reads Markdown; HTML inside a document is dropped, never passed on |
 | `src/highlight.reed` | colors SoftReed code and messages of the compiler |
 | `src/layout.reed` | head, menu, list of documents, foot |
-| `src/reeds.reed` | draws the picture of the start page |
 | `src/home.reed`, `src/examples.reed` | start page, gallery |
 | `src/main.reed` | puts it together and checks every link inside the site; a broken one ends the build |
 | `search/app.reed` | the search, an app made with `std.web` |
@@ -18,35 +17,41 @@
 
 **What is not SoftReed.** HTML and CSS are what a browser reads. The apps bring the machine of SoftReed as WebAssembly and 400 lines of JavaScript that connect it to the page; both belong to `reed build` and are the same for everybody. Tests of the finished site, and the pictures of the three apps, use Python and Chrome, like the tests of `reed build`.
 
-**What the site shows of the compiler is real.** The output of the program and the three messages on the start page come from `reed`, which the generator starts. If a message changes so that the text next to it would be wrong, the build stops. The bars are read from [benchmarks.md](../benchmarks.md).
+**What the site shows of the compiler is real.** The answers of the programs and the three messages on the start page come from `reed`, which the generator starts. If one changes so that the text next to it would be wrong, the build stops. The bars are read from [benchmarks.md](../benchmarks.md).
 
 ## The look
 
-Studied before the second version, in December 2026: rust-lang.org, go.dev and swift.org. What they do well, and what became of it here:
+This is the third one. The first two were rejected by the owner: too much picture, too little language, and bars for scrolling in most blocks of code.
+
+Studied in December 2026: rust-lang.org, go.dev, swift.org, ziglang.org, kotlinlang.org. What they do well, and what became of it here:
 
 | | What works there | Here |
 |---|---|---|
-| Rust | its name, one sentence, one button; whole bands of one color | one sentence and two buttons; sky, water and paper as bands |
-| Go | the playground on the site itself; one menu with everything | the playground inside the site; one panel with all documents |
-| Swift | a picture that belongs to nobody else; each claim next to real code | the reeds; programs with their real output |
-| All three | what you can build comes early | four programs to choose from |
+| Rust | its name, one sentence, one button; whole bands of one color | one sentence and one button; green bands for what `reed` does |
+| Go | the playground on the site itself | the same, exactly one screen high |
+| Swift | each claim next to real code | one function, used in a terminal, a browser and a server, with real answers |
+| Zig | code at once, beside the sentence that explains it | code is the picture of the start page. There is no other |
+| Kotlin | what you can build comes early | four kinds of programs, each with an honest word about its state |
 
 What they have and we do not show, because we do not have it: companies, stories, numbers of users.
 
-**The reeds are data.** Each reed is a module of the standard library, as high as the module is large, with one blade for each function, and a link to its description. `src/reeds.reed` draws them from `docs/library.md`. A new function changes the picture.
+**One shape.** The sign of SoftReed is an r with a bow. Code, buttons and pictures have that bow as one large round corner at the top left, and straight edges elsewhere.
 
-**Letters.** Alegreya Sans ExtraBold for headlines: its strokes follow a broad pen, and a reed pen is what the language is named after. IBM Plex for everything that is read, because the logo comes from it.
+**Bottle green, lilac, white.** Green is the brand. Lilac marks one thing at a time: the button, the page where you are, what was found.
+
+**Letters.** Familjen Grotesk for headlines, Source Sans 3 for reading, Commit Mono for code. All three are free, together 66 KB.
+
+**No sideways scrolling, anywhere.** We measured the second website: 120 blocks of code had a bar at 1440 pixels, 176 at 320, because the column was narrow and lines are up to 150 letters long. Now a long line goes on below, two places further in than it began. The generator gives each line its own box for that. Below 640 pixels each row of a table becomes a block, and each cell carries the name of its column. `tests/browser/site.py` measures every page at eight widths.
 
 **Four words for the state of things**, the same everywhere: available, experimental, planned, not supported ([list](../features.md)).
 
-**Without a script:** the panel of documents is `popover`, the choices on the start page are radio buttons, both parts of HTML. Colors follow the setting of the system. A switch on the page would need a script to remember it, so there is none.
+**Without a script:** the menu of small screens is `popover`, the lists of documents are `details`, the choice on the start page is a group of radio buttons, and the search field is a form that opens `search.html?q=...`. All of these are parts of HTML. Colors follow the setting of the system. A switch on the page would need a script to remember it, so there is none.
 
-**What SoftReed could not do for it.** Each of these is a wish for a later version, not hidden by another language:
+**What SoftReed could not do for it.** Three wishes of the second website are part of rc.9 now: links to pages of the same site, reading `?q=...`, and the cursor in a field. Still open, and not hidden by another language:
 
-- `std.web` has no link to another page of the same site: only full addresses, always in a new tab. The search therefore opens results in a new tab, and writes them as `https:docs/spec.html`, which browsers read as "next to this page".
-- An app cannot read `?q=...` in its address, so the documents have a link to the search and no search field.
-- An app cannot put the cursor into a field when it starts.
-- `reed run` in a project takes no arguments that begin with `--`, so the options of the generator are words like `local`.
+- Documents have no button to copy code. A button needs a script, and std.web makes whole pages, not parts of one.
+- `reed run` in a project takes no arguments that begin with `--`, so the options of the generator are words like `preview`.
 - `reed playground` cannot be given a program to begin with, so the examples cannot be opened in it, and it always writes `playground.html` into the present folder.
+- Each app brings its own copy of the machine, about 2 MB. They cannot share one.
 
-**Security.** Every document has the rule `default-src 'none'` and allows only its own style, pictures and letters: no script, no form, nothing from elsewhere. One page, the playground, may show another page of this site in a frame. `_headers` (Netlify) and `vercel.json` (Vercel) add `nosniff`, no frames on other sites, no referrer, no camera or microphone. The apps need `'unsafe-inline'` for their one file ([why](../security-model.md#in-a-browser)). There are no visitors' texts, no forms, no cookies and no counting on the site.
+**Security.** Every document has the rule `default-src 'none'` and allows only its own style, pictures and letters: no script, one form that leads to our own search, nothing from elsewhere. One page, the playground, may show another page of this site in a frame. `_headers` (Netlify) and `vercel.json` (Vercel) add `nosniff`, no frames on other sites, no referrer, no camera or microphone. The apps need `'unsafe-inline'` for their one file ([why](../security-model.md#in-a-browser)). There are no visitors' texts, no cookies and no counting on the site.

@@ -1,4 +1,4 @@
-# SoftReed 1.0.0, release candidate 8
+# SoftReed 1.0.0, release candidate 9
 
 SoftReed can now do a whole job: a program in the terminal, an app in the browser, and the service with a database behind it, in one small language and with one program to install.
 
@@ -15,6 +15,8 @@ SoftReed can now do a whole job: a program in the terminal, an app in the browse
 **New since the third candidate:** a debugger and a test panel in VS Code, versions of packages, answers that come piece by piece, servers that end in peace, typed JSON, drawing, keys and the clipboard in the browser, opening and saving files, CSV, and changing the tables of a database.
 
 **New since the seventh candidate:** one visitor can no longer stop a server, with a query that never ends, with memory, or with hundreds of half requests. Checking a project with 200 modules takes a third of a second instead of 34. Over a hundred habits from other languages now get an answer that shows how it is written here. **Two unclear expressions are refused**: [what to change](migrating.md).
+
+**New since the eighth candidate:** we attacked the program once more and corrected what we found, above all databases that were never closed: a service with a file for each customer stopped after about 340 of them. Browser apps can lead to other pages of their site and read their address. There are new guides about [types](types.md), [failures](failures.md) and [memory](memory.md).
 
 **Read this before you use it**
 

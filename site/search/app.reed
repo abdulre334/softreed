@@ -19,6 +19,7 @@ struct State {
     all: List[Entry]
 }
 enum Msg {
+    Start
     Ask(Str)
     Kind(Str)
 }
@@ -27,7 +28,7 @@ const kinds = ["Everything", "Guides", "Library", "Examples", "Project"]
 fn kind(address: Str) -> Str {
     if address.starts_with("docs/library") { return "Library" }
     if address.starts_with("examples/") { return "Examples" }
-    let guides = ["install", "getting-started", "tutorials", "errors", "syntax", "spec", "concurrency", "cli", "web-apps", "backend", "ai-apps", "commands", "tools", "vscode", "packages", "ai-context", "features"]
+    let guides = ["install", "getting-started", "tutorials", "errors", "syntax", "spec", "concurrency", "cli", "web-apps", "backend", "ai-apps", "commands", "tools", "vscode", "packages", "ai-context", "features", "about", "types", "failures", "memory", "comparison"]
     if guides.any(fn(g) { address.starts_with("docs/{g}.html") }) { "Guides" } else { "Project" }
 }
 
@@ -79,12 +80,10 @@ fn around(e: Entry, question: Str) -> List[Str] {
     ["{if from > 0 { "... " } else { "" }}{e.text.slice(from, at)}", e.text.slice(at, end), "{e.text.slice(end, to.max(end))}{if to < e.text.len() { " ..." } else { "" }}"]
 }
 
-fn go(label: Str, address: Str) -> web.Node[Msg] { web.link(label, index.scheme + address) }
-
 fn hit(e: Entry, question: Str) -> web.Node[Msg] {
     let part = around(e, question)
     web.box("hit", [
-        web.box("name", [go(e.title, e.address), web.cell(if e.page == e.title { e.kind } else { "{e.kind}, {e.page}" }).class("from")]),
+        web.box("name", [web.link(e.title, e.address), web.cell(if e.page == e.title { e.kind } else { "{e.kind}, {e.page}" }).class("from")]),
         web.box("part", [web.cell(part[0]), web.cell(part[1]).class("found"), web.cell(part[2])])
     ])
 }
@@ -104,30 +103,32 @@ fn view(s: State) -> web.Node[Msg] {
     let ideas = ["match", "Result", "permission", "server.limits", "breakpoint", "Path"].map(fn(w) { web.button_as(web.Look.Quiet, w, Msg.Ask(w)) })
     web.screen("Search | SoftReed", [
         web.header([
-            web.image("assets/logo-dark.svg", "SoftReed"),
-            web.navigation([go("Start page", "index.html"), go("Documents", "docs/index.html"), go("Library", "docs/library.html"), go("Examples", "examples/index.html")]).described("Main places")
+            web.link("Start page", "index.html").class("home"),
+            web.navigation([web.link("Learn", "docs/getting-started.html"), web.link("Documents", "docs/index.html"), web.link("Library", "docs/library.html"), web.link("Examples", "examples/index.html")]).described("Main places")
         ]),
         web.content([
             web.heading("Search"),
-            web.field("Search all documents", s.question, Msg.Ask),
+            web.field("Search all documents", s.question, Msg.Ask).with_cursor(),
             web.tabs(kinds, s.kind, Msg.Kind),
             web.note(state),
             if empty { web.row(ideas) } else { web.list(found.map(fn(e) { hit(e, s.question) })) }
         ]),
-        web.footer([web.note("A SoftReed app: it runs in your browser, and what you type stays there. Results open in a new tab.")])
+        web.footer([web.note("A SoftReed app: it runs in your browser, and what you type stays there.")])
     ])
 }
 
-fn update(old: State, msg: Msg) -> State {
+fn update(old: State, msg: Msg) -> web.Step[State, Msg] {
     var s = old
     match msg {
+        // Every page has a field that leads here: `search.html?q=tea`.
+        Msg.Start => return web.step_with(s, [web.parameter("q", Msg.Ask)])
         Msg.Ask(text) => s.question = text
         Msg.Kind(name) => s.kind = name
     }
-    s
+    web.step(s)
 }
 
-fn main() { web.run(State { question: "", kind: "Everything", all: entries(index.text) }, view, update) }
+fn main() { web.launch(web.step(State { question: "", kind: "Everything", all: entries(index.text) }), view, update, fn(_) { Msg.Start }) }
 
 test "the title counts most, and all words must be there" {
     let all = entries("a.html\tBook\tMaps\tkeys and lists\nb.html\tBook\tOther\tmaps are here\nc.html\tBook\tLists\tnothing\n")

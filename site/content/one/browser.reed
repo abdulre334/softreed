@@ -11,6 +11,7 @@ fn view(s: State) -> web.Node[Msg] {
         err(e) => e.message
     }
     web.page("Tea", [
+        web.heading("Tea"),
         web.field("Code", s.code, Msg.Code),
         web.button("{s.cups} cups, one more", Msg.More),
         web.text(answer)
