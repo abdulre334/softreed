@@ -1,0 +1,19 @@
+struct Task {
+    title: Str
+    minutes: Int?
+}
+
+fn read(line: Str) -> Result[Task] {
+    let part = line.split(":")
+    if part.len() != 2 { return fail("no time in \"{line}\"") }
+    ok(Task { title: part[0], minutes: part[1].trim().to_int() })
+}
+
+var sum = 0
+for line in ["docs: 45", "review: soon", "lunch"] {
+    match read(line) {
+        ok(task) => sum += task.minutes ?? 15
+        err(e) => print("skipped, {e.message}")
+    }
+}
+print("{sum} minutes of work")

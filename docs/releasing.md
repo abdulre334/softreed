@@ -32,7 +32,7 @@ sudo sh packaging/linux/test_install.sh OUT older.tar.gz          on a system th
 
 Installation guide, migration guide, limitations and security notes are inside every package.
 
-**The website:** `python packaging/site.py OUT path/to/reed [FOLDER-WITH-THE-RELEASE]` makes it from these documents. Every example on it is run while it is made. Without a release it says that there is nothing to download yet.
+**The website** is a SoftReed program: `cd site`, then `reed run` makes it from these documents ([guide](../site/README.md), [decision 37](adr/0037-website.md)). `reed run release=FOLDER` also offers the files of a release; without it the site says that there is nothing to download yet. Test it with `tests/browser/site.py` before it goes online.
 
 **The first push** goes to a private repository that the owner has made, and only after a clear yes: check that it is private and empty, push `main` and the tags, run *CI*, then *Release files*. A run of *CI* takes about 90 of the 2,000 free minutes a month, because Windows counts double; with macOS, which counts ten times, about 250; *Release files* about 170. These are estimates.
 

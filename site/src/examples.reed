@@ -1,0 +1,75 @@
+// The gallery of example programs: every source file, colored, with its explanation.
+import highlight
+import markdown
+import std.fs
+
+pub struct Example {
+    /// Folder or file below `examples`.
+    pub place: Str
+    pub title: Str
+    pub about: Str
+    /// A built app that can be opened, or empty.
+    pub open: Str
+}
+
+fn one(place: Str, title: Str, about: Str, open: Str) -> Example { Example { place: place, title: title, about: about, open: open } }
+
+pub fn all() -> List[Example] {
+    [
+        one("hello.reed", "Hello", "The smallest program.", ""),
+        one("tour.reed", "Tour of the language", "Most of the language in one file, with remarks.", ""),
+        one("report.reed", "Sales report", "Reads JSON into structs, adds up, prints a table.", ""),
+        one("files", "Sales from many files", "Reads a folder of CSV files. Needs permission to read it.", ""),
+        one("web/calculator.reed", "Calculator", "Buttons, keys and a state. The first app to read.", "apps/calculator.html"),
+        one("web/expenses.reed", "Expense dashboard", "Fields, a table, a chart; keeps its data in the browser.", "apps/expenses.html"),
+        one("web/signup_form.reed", "Registration form", "Checks what people type and says what is wrong, next to the field.", "apps/signup.html"),
+        one("weather", "Weather", "Asks a server and shows the answer; an address for each city.", ""),
+        one("notes", "Notes with accounts", "A page, a server and a database: names, passwords, sessions, limits.", ""),
+        one("chat", "Chat with an AI service", "The answer appears while it is written. The key stays on the server.", ""),
+        one("portfolio", "Portfolio", "A page with pictures, fonts and your own CSS.", ""),
+    ]
+}
+
+/// The name of its page: `web/calculator.reed` is `examples/calculator`.
+pub fn file(e: Example) -> Str { "examples/{(e.place.split("/").last() ?? "").replace(".reed", "")}" }
+
+fn sources(root: Str, e: Example) -> Result[List[Str]] {
+    if e.place.ends_with(".reed") { return ok([e.place]) }
+    let inside = fs.walk("{root}/examples/{e.place}")?.map(fn(p) { p.replace("\\", "/") })
+    let kept = inside.filter(fn(p) { p.ends_with(".reed") or p.ends_with(".css") or p.ends_with("reed.toml") })
+    // The program first, then its modules.
+    let names = kept.map(fn(p) { p.slice((p.find("examples/") ?? 0) + 9, p.len()) })
+    ok(names.filter(fn(n) { n.ends_with("main.reed") }).concat(names.filter(fn(n) { not n.ends_with("main.reed") })))
+}
+
+/// The page of one example, as Markdown that `render` already understands plus code.
+pub fn page(root: Str, e: Example) -> Result[markdown.Page] {
+    var html = ["<h1 id='top'>{e.title}</h1>", "<p>{e.about}</p>"]
+    if e.open != "" { html.push("<p class='do'><a class='main' href='../{e.open}'>Open the app</a></p>") }
+    let readme = "{root}/examples/{e.place}/README.md"
+    if fs.exists(readme) {
+        let r = markdown.render(fs.read_text(readme)?, fn(l) { if l.starts_with("http") { l } else { "" } })
+        html.push(r.html.replace("<h1 id=", "<h2 id=").replace("</h1>", "</h2>"))
+    }
+    var parts: List[markdown.Heading] = []
+    for name in sources(root, e)? {
+        let id = markdown.slug(name.replace("/", "-").replace(".", "-"))
+        html.push("<h2 id='{id}'><code>{markdown.escape(name)}</code></h2>")
+        html.push(highlight.block(fs.read_text("{root}/examples/{name}")?.trim(), if name.ends_with(".reed") { "reed" } else { "text" }))
+        parts.push(markdown.Heading { level: 2, text: name.split("/").last() ?? name, id: id })
+    }
+    ok(markdown.Page { title: e.title, html: "\n".join(html), headings: parts })
+}
+
+pub fn list() -> markdown.Page {
+    let rows = all().map(fn(e) {
+        let open = if e.open == "" { "" } else { " <a href='../{e.open}'>Open the app</a>" }
+        "<li><h2 id='{markdown.slug(e.title)}'><a href='../{file(e)}.html'>{e.title}</a></h2><p>{e.about}{open}</p></li>"
+    })
+    let text = "All of them are in every package, in the folder <code>examples</code>, and our tests check them. Three can be opened here."
+    markdown.Page {
+        title: "Examples",
+        html: "<h1 id='examples'>Examples</h1><p>{text}</p><ul class='gallery'>{"".join(rows)}</ul>",
+        headings: []
+    }
+}

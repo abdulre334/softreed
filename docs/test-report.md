@@ -29,7 +29,29 @@
 
 The answers of a full second are the network code of Linux trying a connection again, not work of the server. During the endless texts the whole server used up to 2.4 GB for a moment, although the requests may hold 1 GB.
 
-<!-- packages rc.8 -->
+| Installing | Where | Result |
+|---|---|---|
+| `.deb`: install, use as another user, upgrade, remove; the archive: portable, installed, removed | clean Ubuntu 20.04 and 24.04, **without any network** | all passed, 19 steps each |
+| rc.7 to rc.8, back, and forward again | the same two | passed |
+| ARM64 programs, `.rpm` | | built and compared by SHA-256, **not started for rc.8** |
+
+| Wine, **not a proof for Windows** | Result |
+|---|---|
+| All tests as Windows programs | 118 of 121. The other three need `git`, which Wine does not have |
+| `setup.exe`: fresh, ten kinds of `Path`, upgrade from rc.7 while it runs, back, removing | 45 steps passed |
+
+| The website (`tests/browser/site.py`) | Result |
+|---|---|
+| 94 documents in Chrome, with HTTPS and the headers of Netlify | no error, no request to anybody else, nothing wider than 360 pixels |
+| Accessibility with axe-core, all documents, light; eight also dark; the search | nothing found. That is what a program can find, not a test by people |
+| Search, playground, three apps, wrong address, without JavaScript | passed |
+| Start page | 113 KB, 9 requests, no movement while loading |
+| `vercel build` with the finished folder; `_headers` read by Netlify's own parser | accepted. **Not deployed anywhere** |
+
+| **Not run for rc.8** | |
+|---|---|
+| Real Windows, macOS, real ARM, Fedora, the workflows at GitHub | nothing |
+
 
 ## 1.0.0-rc.7, 29 December 2026
 

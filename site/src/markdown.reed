@@ -1,0 +1,322 @@
+// Markdown to HTML: the part of it that our documents use. HTML inside a document is left
+// out, never passed on, so a document cannot bring a script with it.
+import highlight
+
+pub struct Heading {
+    pub level: Int
+    pub text: Str
+    pub id: Str
+}
+
+pub struct Page {
+    pub title: Str
+    pub html: Str
+    pub headings: List[Heading]
+}
+
+struct Out {
+    parts: List[Str]
+    headings: List[Heading]
+    link: fn(Str) -> Str
+}
+
+pub fn escape(text: Str) -> Str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&#39;").replace("\"", "&quot;")
+}
+
+/// `link` changes the target of every link, for example `spec.md` to `spec.html`.
+/// An empty answer leaves only the text of the link.
+pub fn render(text: Str, link: fn(Str) -> Str) -> Page {
+    var out = Out { parts: [], headings: [], link: link }
+    blocks(mut out, text.lines())
+    let first = out.headings.first()
+    Page { title: match first { some(h) => h.text, none => "SoftReed" }, html: "\n".join(out.parts), headings: out.headings }
+}
+
+/// The names that GitHub gives to headings.
+pub fn slug(text: Str) -> Str {
+    let kept = text.trim().lower().chars().filter(fn(c) { c == " " or c == "-" or c == "_" or letter(c) })
+    "".join(kept).replace(" ", "-")
+}
+fn letter(c: Str) -> Bool { "abcdefghijklmnopqrstuvwxyz0123456789".contains(c) or (c.code() ?? 0) > 127 and c.upper() != c }
+
+/// The text without its marks, for titles and the search.
+pub fn plain(html: Str) -> Str {
+    var out: List[Str] = []
+    for i, part in html.split("<") {
+        if i == 0 { out.push(part) } else { out.push(part.slice((part.find(">") ?? -1) + 1, part.len())) }
+    }
+    "".join(out).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+}
+
+// ---- blocks ----
+
+fn indent(line: Str) -> Int { line.len() - line_start(line).len() }
+fn line_start(line: Str) -> Str {
+    var i = 0
+    let c = line.chars()
+    while i < c.len() and c[i] == " " { i += 1 }
+    line.slice(i, c.len())
+}
+
+/// The text of a list item and whether it is numbered; `none` for any other line.
+fn item(line: Str) -> (Str)? {
+    let t = line_start(line)
+    if t.starts_with("- ") or t.starts_with("* ") { return some(t.slice(2, t.len())) }
+    let dot = (t.find(". ") ?? 0)
+    if dot > 0 and dot < 4 and t.slice(0, dot).to_int().is_some() { return some(t.slice(dot + 2, t.len())) }
+    none
+}
+
+fn starts_block(line: Str, next: Str) -> Bool {
+    let t = line_start(line)
+    t.starts_with("```") or t.starts_with("#") or t.starts_with("> ") or t.starts_with("<") or t == "---" or item(line).is_some() or is_table(line, next)
+}
+fn is_table(line: Str, next: Str) -> Bool { line_start(line).starts_with("|") and line_start(next).starts_with("|--") or line_start(next).starts_with("| --") }
+
+fn blocks(mut out: Out, lines: List[Str]) {
+    let link = out.link
+    var i = 0
+    while i < lines.len() {
+        let line = lines[i]
+        let t = line_start(line)
+        let next = lines.get(i + 1) ?? ""
+        if t.trim() == "" {
+            i += 1
+        } else if t.starts_with("```") {
+            let kind = t.slice(3, t.len()).words().first() ?? ""
+            let deep = indent(line)
+            var code: List[Str] = []
+            i += 1
+            while i < lines.len() and not line_start(lines[i]).starts_with("```") {
+                code.push(lines[i].slice(deep.min(indent(lines[i])), lines[i].len()))
+                i += 1
+            }
+            i += 1
+            out.parts.push(highlight.block("\n".join(code), kind))
+        } else if t.starts_with("#") {
+            let level = t.find(" ") ?? 1
+            let html = inline(t.slice(level + 1, t.len()), link)
+            var id = slug(plain(html))
+            let same = out.headings.count(fn(h) { h.id == id or h.id.starts_with("{id}-") and h.id.slice(id.len() + 1, h.id.len()).to_int().is_some() })
+            if same > 0 { id = "{id}-{same}" }
+            out.headings.push(Heading { level: level, text: plain(html), id: id })
+            let sign = if level == 1 { "" } else { "<a class='sign' href='#{id}' aria-label='Link to this part'>#</a>" }
+            out.parts.push("<h{level} id='{id}'>{html}{sign}</h{level}>")
+            i += 1
+        } else if t.starts_with("<") {
+            // HTML up to the next empty line.
+            while i < lines.len() and lines[i].trim() != "" { i += 1 }
+        } else if t == "---" {
+            out.parts.push("<hr>")
+            i += 1
+        } else if t.starts_with(">") {
+            var inside: List[Str] = []
+            while i < lines.len() and line_start(lines[i]).starts_with(">") {
+                let q = line_start(lines[i])
+                inside.push(q.slice(1, q.len()).trim())
+                i += 1
+            }
+            out.parts.push("<blockquote>")
+            blocks(mut out, inside)
+            out.parts.push("</blockquote>")
+        } else if is_table(line, next) {
+            out.parts.push("<div class='table' tabindex='0'><table>")
+            let head = cells(line)
+            if head.any(fn(c) { c != "" }) {
+                out.parts.push("<thead><tr>{"".join(head.map(fn(c) { if c == "" { "<td></td>" } else { "<th>{inline(c, link)}</th>" } }))}</tr></thead>")
+            }
+            out.parts.push("<tbody>")
+            i += 2
+            while i < lines.len() and line_start(lines[i]).starts_with("|") {
+                out.parts.push("<tr>{"".join(cells(lines[i]).map(fn(c) { "<td>{inline(c, link)}</td>" }))}</tr>")
+                i += 1
+            }
+            out.parts.push("</tbody></table></div>")
+        } else if item(line).is_some() {
+            i = list(mut out, lines, i)
+        } else {
+            var text = [t.trim()]
+            i += 1
+            while i < lines.len() and lines[i].trim() != "" and not starts_block(lines[i], lines.get(i + 1) ?? "") {
+                text.push(lines[i].trim())
+                i += 1
+            }
+            out.parts.push("<p>{inline(" ".join(text), link)}</p>")
+        }
+    }
+}
+
+/// A list from line `from` on; gives the line behind it.
+fn list(mut out: Out, lines: List[Str], from: Int) -> Int {
+    let deep = indent(lines[from])
+    let numbered = not (line_start(lines[from]).starts_with("- ") or line_start(lines[from]).starts_with("* "))
+    let tag = if numbered { "ol" } else { "ul" }
+    out.parts.push("<{tag}>")
+    var i = from
+    while i < lines.len() {
+        // An empty line between two items does not end the list.
+        if lines[i].trim() == "" and item(lines.get(i + 1) ?? "").is_some() and indent(lines.get(i + 1) ?? "") == deep { i += 1 }
+        let first = match item(lines[i]) {
+            some(text) if indent(lines[i]) == deep => text
+            _ => break
+        }
+        var inside = [first]
+        i += 1
+        while i < lines.len() {
+            let empty = lines[i].trim() == ""
+            let deeper = indent(lines[i]) > deep
+            // Text after an empty line belongs to the item only if it is indented.
+            if empty and not (indent(lines.get(i + 1) ?? "") > deep) { break }
+            if not empty and not deeper { break }
+            inside.push(lines[i])
+            i += 1
+        }
+        let least = inside.skip(1).filter(fn(l) { l.trim() != "" }).map(indent).min() ?? 0
+        let rest = inside.skip(1).map(fn(l) { l.slice(least.min(l.len()), l.len()) })
+        var part = Out { parts: [], headings: [], link: out.link }
+        blocks(mut part, [first].concat(rest))
+        // An item with one paragraph needs no paragraph.
+        if part.parts.len() > 0 and part.parts[0].starts_with("<p>") and part.parts.count(fn(p) { p.starts_with("<p>") }) == 1 {
+            part.parts[0] = part.parts[0].slice(3, part.parts[0].len() - 4)
+        }
+        out.parts.push("<li>{"\n".join(part.parts)}</li>")
+    }
+    out.parts.push("</{tag}>")
+    i
+}
+
+/// `| a | b |`; a `\|` is a plain sign.
+fn cells(line: Str) -> List[Str] {
+    let hidden = line.trim().replace("\\|", "\u{1}")
+    let body = hidden.slice(1, hidden.len() - (if hidden.ends_with("|") { 1 } else { 0 }))
+    body.split("|").map(fn(c) { c.trim().replace("\u{1}", "|") })
+}
+
+// ---- inside a line ----
+
+fn find_from(c: List[Str], what: Str, from: Int) -> Int? {
+    var i = from
+    while i < c.len() {
+        if c[i] == what { return some(i) }
+        i += 1
+    }
+    none
+}
+/// The `]` that belongs to the `[` at `from`.
+fn closing(c: List[Str], from: Int) -> Int? {
+    var deep = 0
+    for i in from..c.len() {
+        if c[i] == "[" { deep += 1 }
+        if c[i] == "]" { deep -= 1 }
+        if deep == 0 { return some(i) }
+    }
+    none
+}
+fn between(c: List[Str], from: Int, to: Int) -> Str { "".join(c.slice(from, to)) }
+
+pub fn inline(text: Str, link: fn(Str) -> Str) -> Str {
+    let c = text.chars()
+    var out: List[Str] = []
+    var open: List[Str] = []
+    var i = 0
+    while i < c.len() {
+        let picture = c[i] == "!" and c.get(i + 1) == some("[")
+        if c[i] == "\\" and i + 1 < c.len() and r"\`*_[]()#+-.!|<>{}".contains(c[i + 1]) {
+            out.push(escape(c[i + 1]))
+            i += 2
+        } else if c[i] == "`" {
+            var n = 1
+            while c.get(i + n) == some("`") { n += 1 }
+            let marks = "`".repeat(n)
+            match between(c, i + n, c.len()).find(marks) {
+                some(at) => {
+                    let code = between(c, i + n, i + n + at)
+                    out.push("<code>{escape(if n > 1 { code.trim() } else { code })}</code>")
+                    i += 2 * n + at
+                }
+                none => {
+                    out.push(marks)
+                    i += n
+                }
+            }
+        } else if c[i] == "[" or picture {
+            let start = if picture { i + 1 } else { i }
+            let end = closing(c, start) ?? -1
+            let last = if end > 0 and c.get(end + 1) == some("(") { find_from(c, ")", end) ?? -1 } else { -1 }
+            if last < 0 {
+                out.push(c[i])
+                i += 1
+            } else {
+                let label = between(c, start + 1, end)
+                let target = link(between(c, end + 2, last))
+                if picture {
+                    out.push("<img src='{escape(target)}' alt='{escape(label)}'>")
+                } else if target == "" {
+                    out.push(inline(label, link))
+                } else {
+                    let away = if target.starts_with("http") { " rel='noopener noreferrer'" } else { "" }
+                    out.push("<a href='{escape(target)}'{away}>{inline(label, link)}</a>")
+                }
+                i = last + 1
+            }
+        } else if c[i] == "*" {
+            let two = c.get(i + 1) == some("*")
+            let tag = if two { "strong" } else { "em" }
+            let after = c.get(if two { i + 2 } else { i + 1 }) ?? " "
+            if open.last() == some(tag) {
+                _ = open.pop()
+                out.push("</{tag}>")
+            } else if after == " " {
+                out.push(if two { "**" } else { "*" })
+            } else {
+                open.push(tag)
+                out.push("<{tag}>")
+            }
+            i += if two { 2 } else { 1 }
+        } else {
+            out.push(match c[i] { "<" => "&lt;", ">" => "&gt;", "&" => "&amp;", other => other })
+            i += 1
+        }
+    }
+    // A mark that was never closed must not make the rest of the page bold.
+    for tag in open.reversed() { out.push("</{tag}>") }
+    "".join(out)
+}
+
+fn same(link: Str) -> Str { link }
+fn html(text: Str) -> Str { render(text, same).html }
+
+test "text" {
+    assert_eq(html("a **b** *c* `x < 1`"), "<p>a <strong>b</strong> <em>c</em> <code>x &lt; 1</code></p>")
+    assert_eq(html("2 * 3 * 4 and \\*this\\*"), "<p>2 * 3 * 4 and *this*</p>")
+    assert_eq(html("one\ntwo\n\nthree"), "<p>one two</p>\n<p>three</p>")
+    assert_eq(html("`` a`b ``"), "<p><code>a`b</code></p>")
+    assert_eq(html("**open"), "<p><strong>open</strong></p>")
+}
+test "links" {
+    assert_eq(html("[a `b`](c.md#d)"), "<p><a href='c.md#d'>a <code>b</code></a></p>")
+    assert_eq(render("[a](b)", fn(_) { "" }).html, "<p>a</p>")
+    assert_eq(html("[x]('onclick='y)"), "<p><a href='&#39;onclick=&#39;y'>x</a></p>")
+    assert_eq(html("a[0] and [1]"), "<p>a[0] and [1]</p>")
+}
+test "nothing of a document is passed on as HTML" {
+    assert_eq(html("<script>alert(1)</script>\nmore\n\nend"), "<p>end</p>")
+    assert_eq(html("a <img src=x onerror=y> b"), "<p>a &lt;img src=x onerror=y&gt; b</p>")
+    assert_eq(html("```x\n<b>\n```").contains("<b>"), false)
+}
+test "headings have the names that links use" {
+    let p = render("# What is **not** protected?\n## A\n## A\n## In `x`, C++", same)
+    assert_eq(p.headings.map(fn(h) { h.id }), ["what-is-not-protected", "a", "a-1", "in-x-c"])
+    assert_eq(p.title, "What is not protected?")
+}
+test "lists" {
+    assert_eq(html("- a\n- b\n  more\n  - c"), "<ul>\n<li>a</li>\n<li>b more\n<ul>\n<li>c</li>\n</ul></li>\n</ul>")
+    assert_eq(html("1. a\n2. b\n\nend"), "<ol>\n<li>a</li>\n<li>b</li>\n</ol>\n<p>end</p>")
+}
+test "tables" {
+    let t = html("| a | b |\n|---|---:|\n| `x \\| y` | 2 |\n")
+    assert(t.contains("<th>a</th><th>b</th>") and t.contains("<td><code>x | y</code></td><td>2</td>"))
+    assert(not html("| | |\n|---|---|\n| a | b |").contains("<thead>"))
+}
+test "plain text" { assert_eq(plain("<p>a <code>x &lt; &amp;lt;</code></p>"), "a x < &lt;") }

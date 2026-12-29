@@ -1,0 +1,4 @@
+fn shout(name: Str?) -> Str {
+    name.upper()
+}
+print(shout(none))

@@ -60,6 +60,14 @@ jobs:
       - run: pip install playwright==1.63.0
       # Google Chrome is part of the images of GitHub.
       - run: python tests/browser/chrome.py target/release/reed
+      # The website: its own tests, all links, then the finished pages in Chrome.
+      - run: |
+          PATH="$PWD/target/release:$PATH"
+          (cd site && reed test && reed run)
+          pip install cryptography==50.0.1
+          npm pack axe-core@4 && tar xf axe-core-*.tgz package/axe.min.js
+          python tests/browser/site.py site/out package/axe.min.js
+        if: runner.os == 'Linux'
   wasm:
     runs-on: ubuntu-latest
     timeout-minutes: 30

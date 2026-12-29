@@ -1,0 +1,5 @@
+name = "softreed-website"
+version = "1.0.0"
+# Reads the documents of the project, writes the folder `out`, and starts `reed` to build
+# the search, the playground and the examples, and to show real messages.
+allow = ["read=..", "write=out", "write=search", "write=playground.html", "run=reed"]

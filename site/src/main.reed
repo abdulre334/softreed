@@ -1,0 +1,370 @@
+// Makes the website of SoftReed. In this folder: reed run
+//   reed run base=https://example.org   its address, for search engines and previews
+//   reed run local                      for looking at it with a plain http server at home
+//   reed run release=FOLDER             also offers the files of a release, with their SHA-256
+import examples
+import home
+import layout
+import markdown
+import std.crypto
+import std.env
+import std.fs
+import std.json
+import std.path
+import std.process
+import std.time
+
+const root = ".."
+
+struct Options {
+    base: Str
+    local: Bool
+    release: Str
+}
+fn read(args: List[Str]) -> Result[Options] {
+    var o = Options { base: "https://endearing-biscuit-a8727f.netlify.app", local: false, release: "" }
+    for a in args {
+        if a == "local" {
+            o.local = true
+        } else if a.starts_with("base=https://") {
+            o.base = a.slice(5, a.len())
+            if o.base.ends_with("/") { o.base = o.base.slice(0, o.base.len() - 1) }
+        } else if a.starts_with("release=") {
+            o.release = a.slice(8, a.len())
+        } else {
+            return fail("unknown option {a}; there are base=https://..., local and release=FOLDER")
+        }
+    }
+    ok(o)
+}
+
+fn save(file: Str, text: Str) -> Result[()] {
+    let place = "out/{file}"
+    fs.create_dir(path.folder(place))?
+    fs.write_text(place, text)
+}
+fn copy(from: Str, to: Str) -> Result[()] {
+    fs.create_dir(path.folder("out/{to}"))?
+    fs.write_bytes("out/{to}", fs.read_bytes(from)?)
+}
+
+/// What `reed` prints, with or without a mistake.
+fn reed(args: List[Str]) -> Result[Str] {
+    let out = process.run("reed", args)?
+    ok((out.text + out.errors).trim())
+}
+
+/// Documents that have a page: (source, place without ending).
+struct Source {
+    from: Str
+    to: Str
+}
+fn sources() -> Result[List[Source]] {
+    var out: List[Source] = []
+    for name in ["README", "CHANGELOG", "CONTRIBUTING", "SECURITY"] { out.push(Source { from: "{root}/{name}.md", to: name }) }
+    for folder in ["docs", "docs/adr", "docs/security-review", "brand", "site"] {
+        for name in fs.list_dir("{root}/{folder}")? {
+            if name.ends_with(".md") { out.push(Source { from: "{root}/{folder}/{name}", to: "{folder}/{name.slice(0, name.len() - 3)}" }) }
+        }
+    }
+    for name in ["chat", "notes", "weather", "portfolio"] {
+        let from = "{root}/examples/{name}/README.md"
+        if fs.exists(from) { out.push(Source { from: from, to: "examples/{name}/README" }) }
+    }
+    ok(out)
+}
+
+/// Links between documents: `.md` becomes `.html`; what has no page here keeps only its text.
+fn target(link: Str) -> Str {
+    if link.starts_with("http") or link.starts_with("#") { return link }
+    let at = link.find("#") ?? link.len()
+    let place = link.slice(0, at)
+    let rest = link.slice(at, link.len())
+    if place.ends_with(".md") { return "{place.slice(0, place.len() - 3)}.html{rest}" }
+    if place.ends_with(".txt") or place.ends_with(".html") or place.ends_with(".svg") or place.ends_with(".png") { return link }
+    ""
+}
+
+/// `42 ms, 5 MB` is 42.
+fn ms(cell: Str) -> Int { (cell.trim().split(" ").first() ?? "").to_int() ?? 0 }
+/// Reads the numbers out of the table of the document, so that the two never differ.
+fn speeds(text: Str) -> List[home.Speed] {
+    let wanted = ["files": "2,000 small files", "fib": "7 million calls of a function", "strings": "200,000 lines of text", "words": "Counting 500,000 words in a map"]
+    var out: List[home.Speed] = []
+    for line in text.lines() {
+        let c = line.split("|").map(fn(x) { x.trim() })
+        let what = wanted.get(c.get(1) ?? "") ?? ""
+        // Only the first table has seven columns.
+        if c.len() == 9 and what != "" { out.push(home.Speed { name: c[1], what: what, ms: [ms(c[2]), ms(c[3]), ms(c[6])].filter(fn(n) { n > 0 }) }) }
+    }
+    out
+}
+
+/// One line for each part of a document: address, document, heading, text.
+fn index(file: Str, p: markdown.Page) -> List[Str] {
+    let clean = fn(s: Str) { " ".join(markdown.plain(s).words()) }
+    var out: List[Str] = []
+    let parts = p.html.replace("<h2 id='", "\u{2}<h2 id='").replace("<h3 id='", "\u{2}<h3 id='").split("\u{2}")
+    for part in parts {
+        let end = part.find("</h") ?? 0
+        let id = if part.starts_with("<h") { part.split("'").get(1) ?? "" } else { "" }
+        let title = if id == "" { p.title } else { clean(part.slice(0, end)).replace("#", "").trim() }
+        let body = clean(part.slice(end, part.len()))
+        out.push("{file}.html{if id == "" or part.starts_with("<h1") { "" } else { "#{id}" }}\t{p.title}\t{title}\t{body}")
+    }
+    out
+}
+
+/// Every link and picture inside the site must lead to something.
+fn broken(pages: Map[Str, Str], is_file: fn(Str) -> Bool) -> List[Str] {
+    var ids: Map[Str, Set[Str]] = [:]
+    for file, html in pages { ids[file] = Set.from(html.split(" id='").skip(1).map(fn(p) { p.slice(0, p.find("'") ?? 0) })) }
+    var out: List[Str] = []
+    for file, html in pages {
+        for mark in [" href='", " src='"] {
+            for part in html.split(mark).skip(1) {
+                let link = part.slice(0, part.find("'") ?? 0)
+                if link.starts_with("http") or link.starts_with("mailto:") { continue }
+                let bare = link.split("?")[0]
+                let place = bare.split("#")[0]
+                let id = bare.split("#").get(1) ?? ""
+                let to = if place == "" { file } else if place.starts_with("/") { place.slice(1, place.len()) } else { path.join(path.folder(file), place).replace("\\", "/") }
+                let there = flat(to)
+                if not (pages.has(there) or is_file(there)) { out.push("{file}: {link}") } else if id != "" and pages.has(there) and not ids[there].has(id) { out.push("{file}: {link} (no such part)") }
+            }
+        }
+    }
+    out
+}
+/// `docs/adr/../spec.html` is `docs/spec.html`.
+fn flat(place: Str) -> Str {
+    var out: List[Str] = []
+    for part in place.split("/") {
+        match part {
+            ".." => { _ = out.pop() }
+            "." | "" => ()
+            name => out.push(name)
+        }
+    }
+    "/".join(out)
+}
+
+fn system(name: Str, text: Str, state: Str) -> Str {
+    let class = if state == "Tested" { "yes" } else { "no" }
+    "<li><div><strong>{name}</strong><span>{text}</span><em class='{class}'>{state}</em></div></li>"
+}
+
+fn download(o: Options, version: Str) -> Result[Str] {
+    var rows: List[Str] = []
+    if o.release != "" {
+        let kinds = [
+            "-setup.exe": "Windows 10 and 11, installer for your account",
+            "-windows-x86_64-portable.zip": "Windows, portable: changes nothing on the computer",
+            "-linux-x86_64.deb": "Debian, Ubuntu",
+            "-linux-x86_64.rpm": "Fedora, RHEL",
+            "-linux-x86_64.tar.gz": "Linux, any",
+            "-linux-aarch64.tar.gz": "Linux on ARM, tested under emulation only",
+            "-vscode.vsix": "The extension for VS Code alone",
+            "-source.zip": "The sources with their whole history",
+        ]
+        for name in fs.list_dir(o.release)? {
+            for end, text in kinds {
+                if name.ends_with(end) {
+                    let data = fs.read_bytes("{o.release}/{name}")?
+                    copy("{o.release}/{name}", "files/{name}")?
+                    rows.push("<li><a href='files/{name}' download><strong>{text}</strong><span>{name}</span><em>{(data.len().to_float() / 1000000.0).fixed(1)} MB</em></a><code class='hash'>{crypto.sha256_bytes(data).hex()}</code></li>")
+                }
+            }
+        }
+        copy("{o.release}/SHA256SUMS.txt", "files/SHA256SUMS.txt")?
+    }
+    let files = if rows.is_empty() {
+        "<p class='lead'>There is no public release yet, so there is nothing to download here. When there is one, this page has the files and their SHA-256. Until then you can <a href='playground.html'>try the language in your browser</a>; nothing is installed.</p>"
+    } else {
+        "<p class='lead'>Version {version}. The long number is the SHA-256 of a file. Compare it before you start the file: <a href='docs/install.html#is-it-the-right-file'>how</a>.</p><ul class='rows'>{"".join(rows)}</ul>"
+    }
+    ok("\n".join([
+        "<main id='main'><section class='band first'><div class='wide'><h1>Download</h1>{files}</div></section>",
+        "<section class='band tint'><div class='wide'><h2>Which systems?</h2><ul class='rows'>",
+        system("Linux", "64-bit Intel and AMD, systems since 2018", "Tested"),
+        system("Windows 10 and 11", "64-bit. An older candidate passed its check on one real computer; this one ran only under Wine. The files are not signed, so Windows warns and may refuse them", "Partly tested"),
+        system("Linux on ARM", "under emulation, never on a real one", "Partly tested"),
+        system("macOS", "the sources compile; nobody has run them", "No package"),
+        "</ul></div></section>",
+        "<section class='band'><div class='wide'><h2>After that</h2><p><a href='docs/install.html'>The installation guide</a> has every step for Windows and Linux, <a href='docs/install.html#troubleshooting'>help if something does not work</a>, and how to remove SoftReed again.</p></div></section></main>",
+    ]))
+}
+
+fn licences() -> Result[markdown.Page] {
+    let text = fn(name: Str) -> Result[Str] {
+        ok("<pre tabindex='0' aria-label='{name}'><code>{markdown.escape(fs.read_text("{root}/{name}")?.trim())}</code></pre>")
+    }
+    let mit = text("LICENSE-MIT")?
+    let apache = text("LICENSE-APACHE")?
+    let about = "SoftReed is free software. You may choose: MIT or Apache-2.0. Programs that you write in it are yours alone; you owe nobody anything. A program made with <code>reed build --exe</code> contains parts of others, whose licences are in <a href='THIRD-PARTY.txt'>THIRD-PARTY.txt</a>."
+    let fonts = "IBM Plex, under the SIL Open Font License 1.1: <a href='fonts/LICENSE.txt'>text</a>."
+    ok(markdown.Page {
+        title: "Licences",
+        html: "<h1 id='licences'>Licences</h1><p>{about}</p><p>The letters of this site and of the apps: {fonts}</p><h2 id='mit'>MIT</h2>{mit}<h2 id='apache'>Apache-2.0</h2>{apache}",
+        headings: [markdown.Heading { level: 2, text: "MIT", id: "mit" }, markdown.Heading { level: 2, text: "Apache-2.0", id: "apache" }]
+    })
+}
+
+fn main() -> Result[()] {
+    let begin = time.now_ms()
+    let o = read(env.args())?
+    if fs.exists("out") and not fs.exists("out/site.css") { return fail("the folder `out` has other files in it") }
+    let version = reed(["version"])?.words().get(1) ?? "?"
+    fs.create_dir("out")?
+
+    // ---- pictures, letters, style ----
+    for name in fs.list_dir("assets/fonts")? { copy("assets/fonts/{name}", "fonts/{name}")? }
+    for name in fs.list_dir("{root}/brand")? { if name.ends_with(".svg") or name.ends_with(".png") or name.ends_with(".ico") { copy("{root}/brand/{name}", "brand/{name}")? } }
+    for name in ["LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.txt"] { copy("{root}/{name}", name)? }
+    var widths: List[Str] = []
+    for i in 1..51 { widths.push(".w{i} \{ width: {i * 2}% \}") }
+    let css = "{fs.read_text("assets/site.css")?}\n{"\n".join(widths)}\n"
+    save("site.css", css)?
+    let site = layout.Site { version: version, base: o.base, mark: crypto.sha256(css).slice(0, 10) }
+
+    // ---- documents ----
+    var pages: Map[Str, Str] = [:]
+    var words: List[Str] = []
+    var decisions: List[Str] = []
+    for s in sources()? {
+        let p = markdown.render(fs.read_text(s.from)?, target)
+        let kept = if s.to == "README" { markdown.Page { title: "Overview", html: "<h1 id='softreed'>SoftReed</h1>\n{p.html}", headings: p.headings } } else { p }
+        pages["{s.to}.html"] = layout.document(site, s.to, kept)
+        words = words.concat(index(s.to, kept))
+        if s.to.starts_with("docs/adr/") { decisions.push("- [{p.title}]({s.to.slice(9, s.to.len())}.md)") }
+        // For assistants, which read Markdown better than pages.
+        if s.to == "docs/ai-context" { save("AI_CONTEXT.md", fs.read_text(s.from)?)? }
+    }
+    let why = "# Decisions\n\nEvery decision that is hard to take back has a page: what was decided, why, what was rejected, and what it costs.\n\n"
+    pages["docs/adr/index.html"] = layout.document(site, "docs/adr/index", markdown.render(why + "\n".join(decisions.sorted()), target))
+    let licence = licences()?
+    pages["licence.html"] = layout.document(site, "licence", licence)
+    copy("{root}/docs/windows-check.html", "docs/windows-check.html")?
+
+    // ---- examples ----
+    let gallery = examples.list()
+    pages["examples/index.html"] = layout.document(site, "examples/index", gallery)
+    words = words.concat(index("examples/index", gallery))
+    for e in examples.all() {
+        let p = examples.page(root, e)?
+        pages["{examples.file(e)}.html"] = layout.document(site, examples.file(e), p)
+        if e.open != "" {
+            let from = "{root}/examples/{e.place}"
+            fs.create_dir("out/apps")?
+            _ = reed(["build", from, "--out=out/{e.open}"])?
+            if not fs.exists("out/{e.open}") { return fail("{e.place} was not built") }
+        }
+    }
+
+    // ---- start, download, not found ----
+    let shown = home.Shown {
+        program: fs.read_text("content/minutes.reed")?,
+        output: reed(["run", "content/minutes.reed"])?,
+        missing: message("check", "content/missing.reed")?,
+        habit: message("check", "content/habit.txt")?,
+        closed: message("run", "content/closed.reed")?,
+        speed: speeds(fs.read_text("{root}/docs/benchmarks.md")?),
+        version: version,
+        pages: pages.len() + 3,
+        lines: own_lines()?,
+        sample: sample()?
+    }
+    // What the page promises must be true.
+    if not shown.missing.contains("?? fallback") or not shown.habit.contains("0..n + 1") or not shown.closed.contains("--allow-read") { return fail("the compiler says something else than the start page needs") }
+    if shown.speed.len() != 4 { return fail("the table in docs/benchmarks.md looks different") }
+    let first = "A small typed language with one program for everything: run, check, test, format, debug, build pages, serve them."
+    pages["index.html"] = layout.page(site, "index", "SoftReed, one language from terminal to web page", first, "home", home.body(shown))
+    pages["download.html"] = layout.page(site, "download", "Download", "SoftReed for Windows and Linux: files, checksums, and what was tested.", "plain", download(o, version)?)
+    let lost = "<main id='main'><section class='band first'><div class='wide'><h1>This page does not exist</h1><p class='lead'>The address may have changed. The search knows all documents, and the start page leads to the rest.</p><p class='do'><a class='main' href='/search.html'>Search</a><a href='/index.html'>Start page</a></p></div></section></main>"
+    pages["404.html"] = layout.page(site, "404", "Not found", "This page does not exist.", "plain", lost)
+
+    // ---- programs in the browser ----
+    let scheme = if o.local { "http:" } else { "https:" }
+    let quoted = "\n".join(words)
+    if quoted.contains("\"###") { return fail("a document has the sign that ends the text of the search") }
+    // `https:docs/x.html` is an address next to the page, whatever the name of the site is.
+    fs.write_text("search/index.reed", "// Made by src/main.reed from the documents.\npub const scheme = \"{scheme}\"\npub const text = r###\"{quoted}\"###\n")?
+    fs.write_bytes("search/assets/logo-dark.svg", fs.read_bytes("{root}/brand/logo-dark.svg")?)?
+    let made = process.run("reed", ["build", "search/app.reed", "--out=out/search.html"])?
+    if not made.is_ok() { return fail(made.errors) }
+    // This command always writes into the folder where it starts.
+    let play = process.run("reed", ["playground"])?
+    if not play.is_ok() { return fail(play.errors) }
+    fs.rename("playground.html", "out/playground.html")?
+
+    // ---- everything else ----
+    for file, html in pages { save(file, html)? }
+    let problems = broken(pages, fn(f) { fs.exists("out/{f}") })
+    if not problems.is_empty() { return fail("{problems.len()} broken links:\n{"\n".join(problems.take(30))}") }
+    let names = pages.keys().filter(fn(f) { f != "404.html" }).concat(["search.html", "playground.html"])
+    save("sitemap.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n{"\n".join(names.map(fn(f) { "<url><loc>{o.base}/{f}</loc></url>" }))}\n</urlset>\n")?
+    save("robots.txt", "User-agent: *\nAllow: /\nSitemap: {o.base}/sitemap.xml\n")?
+    save("llms.txt", "# SoftReed\n\n> A small, statically typed programming language. Command `reed`, files `.reed`. Version {version}.\n\n- [For AI assistants]({o.base}/AI_CONTEXT.md): rules, common mistakes and tested examples in one file\n- [Specification]({o.base}/docs/spec.html)\n- [Standard library]({o.base}/docs/library.html)\n- [Syntax at a glance]({o.base}/docs/syntax.html)\n- [Errors explained]({o.base}/docs/errors.html)\n")?
+    let headers = [
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Strict-Transport-Security": "max-age=31536000",
+    ]
+    var lines = ["/*"]
+    var rules: List[json.Json] = []
+    for name, value in headers {
+        lines.push("  {name}: {value}")
+        rules.push(json.of(["key": name, "value": value]))
+    }
+    lines = lines.concat(["/fonts/*", "  Cache-Control: public, max-age=31536000, immutable", ""])
+    save("_headers", "\n".join(lines))?
+    let forever = [json.of(["key": "Cache-Control", "value": "public, max-age=31536000, immutable"])]
+    let all = json.Json.Object(["source": json.of("/(.*)"), "headers": json.of(rules)])
+    let fonts = json.Json.Object(["source": json.of("/fonts/(.*)"), "headers": json.of(forever)])
+    save("vercel.json", json.of(["headers": json.of([all, fonts])]).encode())?
+    print("made {names.len() + 1} pages in {(time.now_ms() - begin) / 1000} s; all links lead somewhere")
+    ok()
+}
+
+/// What `reed` says about a program, without the lines at the end.
+fn message(command: Str, file: Str) -> Result[Str] {
+    // The name that visitors see is shorter than ours.
+    let name = path.name(file).replace(".txt", ".reed")
+    fs.write_text("out/{name}", fs.read_text(file)?)?
+    let said = reed([command, "out/{name}"])?.replace("./out/{name}", name).replace("out/{name}", name)
+    fs.remove_file("out/{name}")?
+    ok("$ reed {command} {name}\n{said.split("\n\n")[0]}")
+}
+
+fn own_lines() -> Result[Int] {
+    var sum = 0
+    for f in ["src", "search"] {
+        for name in fs.list_dir(f)? { if name.ends_with(".reed") and name != "index.reed" { sum += fs.read_text("{f}/{name}")?.lines().len() } }
+    }
+    ok(sum)
+}
+/// The function `flat` above, as it is.
+fn sample() -> Result[Str] {
+    let all = fs.read_text("src/main.reed")?
+    let from = all.find("/// `docs/adr/../spec.html`").or_fail("the sample is gone")?
+    let rest = all.slice(from, all.len())
+    ok(rest.slice(0, (rest.find("\n\}\n") ?? 0) + 2))
+}
+
+test "links between documents" {
+    assert_eq(target("spec.md#a"), "spec.html#a")
+    assert_eq(target("../lib"), "")
+    assert_eq(target("https://x.org/a.md"), "https://x.org/a.md")
+    assert_eq(flat("docs/adr/../spec.html"), "docs/spec.html")
+}
+test "a broken link is found" {
+    let pages = ["a.html": "<a href='b.html#x'> <a href='b.html#y'> <a href='c.html'>", "b.html": "<h2 id='x'>"]
+    assert_eq(broken(pages, fn(_) { false }).len(), 2)
+}
+test "options" {
+    assert(read(["local"])?.local)
+    assert(not read(["base=http://x"]).is_ok())
+}

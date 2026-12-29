@@ -1,5 +1,12 @@
 # Changelog
 
+## After rc.8: website and documents
+
+The programs are those of rc.8.
+
+- **The website is a SoftReed program now** ([decision 37](docs/adr/0037-website.md)), with search, examples to open, and a menu of all documents on every page. No script on any document.
+- New guides: [syntax on one page](docs/syntax.md), [programs for the terminal](docs/cli.md), [apps with an AI service](docs/ai-apps.md), [errors explained](docs/errors.md), [VS Code](docs/vscode.md), and [one file for AI assistants](docs/ai-context.md). Their code runs in the tests.
+
 ## 1.0.0-rc.8 (not released)
 
 Corrects what the assessment of rc.7 found. No new area; two expressions are refused that rc.7 accepted ([what to do](docs/migrating.md)).
