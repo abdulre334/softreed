@@ -11,8 +11,7 @@
 - No shared mutable objects. Graphs need a list and indexes.
 - Function values cannot change outer variables, and functions with `mut` parameters cannot be used as values.
 - `?` needs the same error type on both sides; use `.map_err`.
-- `a ?? b >= c` means `a ?? (b >= c)`. The compiler usually refuses the mistake; write parentheses or a `let`.
-- `-5.abs()` means `-(5.abs())`. Write `(-5).abs()`.
+- `a ?? b + 1` means `a ?? (b + 1)`, and `-x.abs()` means `-(x.abs())`. Before a comparison, and with a number instead of `x`, the compiler asks for parentheses.
 - Text length and slices count code points, so an emoji made of several counts as several.
 
 ## Library
@@ -20,7 +19,7 @@
 - Regular expressions: `\d`, `\w`, `\s` and `(?i)` know ASCII only; no look-around, no references to groups inside a pattern.
 - `json.of` cannot leave out a field of a struct. `json.to` uses the names of the fields as they are: for other names in the JSON (`user_name` for `name`) read it field by field. It stops at the first thing that does not fit.
 - Dates are in UTC. No time zones, no local time.
-- HTTP server: no HTTPS (use a proxy), one request for each connection, no WebSockets, no compression, at most 64 requests at work at the same time.
+- HTTP server: no HTTPS (use a proxy), one request for each connection, no WebSockets, no compression, at most 64 requests at work at the same time. One visitor cannot stop it, many together can ([limits](backend.md#limits)).
 - HTTP client: whole answers up to 64 MB, larger ones piece by piece with `open()`; what you send is always whole. No cookies between requests.
 - SQLite only, no PostgreSQL or MySQL; each thread has its own connection; `db.migrate` does not notice when an old step was changed; a `:memory:` database belongs to one thread.
 - `process.run` waits for the end and keeps all output in memory. `process.run_within` and `task.within` stop the program, but not other programs that it started. Output that is not UTF-8 arrives with `�` in the damaged places.
@@ -47,6 +46,7 @@
 - A value takes 16 bytes, also a `Bool` in a list.
 - A variable keeps its value until its function ends or it is assigned again. Changing a list while such an old copy exists costs one full copy.
 - `.len()` and `.slice()` on text read the whole text. JSON of many megabytes needs about ten times its size in memory.
+- `reed check`, `test` and `lint` look at a shared module once if it is imported by `main.reed` or `lib.reed`. A project without either of them can still take long: every file is then compiled with all that it imports.
 
 ## Not verified
 - **Windows may refuse to start `reed.exe` or the installer**, because they are not signed ("An Application Control policy has blocked this file"). This happened once on the one Windows computer that was tried. [What signing needs](adr/0034-trust.md).

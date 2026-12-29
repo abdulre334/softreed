@@ -14,6 +14,7 @@ use softreed::driver::{
 use softreed::natives::{Host, Perms, Program};
 use softreed::vm::{Trap, Vm};
 use softreed::{fmt, package, repl, EXT, LANG};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const HELP: &str = "\
@@ -222,6 +223,8 @@ fn targets(arg: Option<&Path>) -> Result<Targets, String> {
     if files.is_empty() {
         return Err(format!("no .{EXT} files found"));
     }
+    // These import most of the others, which then need no look of their own.
+    files.sort_by_key(|f| !matches!(f.file_stem().and_then(|n| n.to_str()), Some("main" | "lib")));
     // A file outside the project does not use the project's modules.
     let inside = |f: &PathBuf| {
         project.as_ref().is_some_and(|p| f.canonicalize().ok().zip(p.dir.canonicalize().ok()).is_some_and(|(f, d)| f.starts_with(d)))
@@ -236,11 +239,37 @@ fn show(src: &Sources, diags: &[Diag]) {
     }
 }
 
-fn build(src: &mut Sources, file: &Path, root: Option<&Path>) -> Option<(softreed::codegen::Code, usize)> {
-    build_as(src, file, root, Mode::default())
+/// Files that were checked as a part of another one; `true`: they have tests of their own.
+type Covered = HashMap<PathBuf, bool>;
+/// `None` if this file needs nothing more.
+fn known(covered: &Covered, file: &Path) -> Option<bool> {
+    covered.get(&file.canonicalize().ok()?).copied()
+}
+
+/// Compiles a file, and remembers what else was checked on the way.
+fn build_covering(src: &mut Sources, file: &Path, root: Option<&Path>, covered: &mut Covered) -> Option<(softreed::codegen::Code, usize)> {
+    build_with(src, file, root, Mode::default(), |src, unit| {
+        let (code, warnings, more) = softreed::driver::compile_covering(src, unit)?;
+        // Without a shared root another file would find other modules under the same names.
+        if root.is_some() {
+            covered.extend(more.into_iter().filter_map(|(f, tests)| Some((Path::new(&f).canonicalize().ok()?, tests))));
+        }
+        Ok((code, warnings))
+    })
 }
 
 fn build_as(src: &mut Sources, file: &Path, root: Option<&Path>, mode: Mode) -> Option<(softreed::codegen::Code, usize)> {
+    build_with(src, file, root, mode, compile)
+}
+
+type Built = Result<(softreed::codegen::Code, Vec<softreed::diag::Diag>), Vec<softreed::diag::Diag>>;
+fn build_with(
+    src: &mut Sources,
+    file: &Path,
+    root: Option<&Path>,
+    mode: Mode,
+    make: impl FnOnce(&mut Sources, &Unit) -> Built,
+) -> Option<(softreed::codegen::Code, usize)> {
     let text = match read_source(file) {
         Ok(t) => t,
         Err(e) => {
@@ -251,7 +280,7 @@ fn build_as(src: &mut Sources, file: &Path, root: Option<&Path>, mode: Mode) -> 
     let root = root.or(file.parent().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p }));
     let module = module_name(file, root.unwrap_or(Path::new("")));
     let name = file.display().to_string();
-    match compile(src, &Unit { name: &name, module: &module, text: &text, root: root.map_or(Root::None, Root::Dir), mode }) {
+    match make(src, &Unit { name: &name, module: &module, text: &text, root: root.map_or(Root::None, Root::Dir), mode }) {
         Ok((code, warnings)) => {
             show(src, &warnings);
             Some((code, warnings.len()))
@@ -592,9 +621,11 @@ fn run_sealed(p: &serde_json::Value, args: Vec<String>) -> i32 {
 }
 
 fn check_all(t: &Targets) -> i32 {
-    let mut bad = 0;
+    let (mut bad, mut covered) = (0, Covered::new());
     for f in &t.files {
-        bad += usize::from(build(&mut Sources::default(), f, t.root.as_deref()).is_none());
+        if known(&covered, f).is_none() {
+            bad += usize::from(build_covering(&mut Sources::default(), f, t.root.as_deref(), &mut covered).is_none());
+        }
     }
     if bad == 0 {
         println!("{} file(s) checked, no errors", t.files.len());
@@ -608,15 +639,17 @@ fn lint_all(arg: Option<&Path>) -> i32 {
         Ok(t) => t,
         Err(e) => return fail(&e),
     };
-    let (mut found, mut bad) = (0, 0);
+    let (mut found, mut bad, mut covered) = (0, 0, Covered::new());
     for f in &t.files {
         // Compiling shows errors and the warnings of the compiler.
-        match build(&mut Sources::default(), f, t.root.as_deref()) {
-            None => {
-                bad += 1;
-                continue;
+        if known(&covered, f).is_none() {
+            match build_covering(&mut Sources::default(), f, t.root.as_deref(), &mut covered) {
+                None => {
+                    bad += 1;
+                    continue;
+                }
+                Some((_, warnings)) => found += warnings,
             }
-            Some((_, warnings)) => found += warnings,
         }
         let Ok(text) = read_source(f) else { continue };
         let mut src = Sources::default();
@@ -646,10 +679,13 @@ fn test(args: &[String]) -> i32 {
         Ok(t) => t,
         Err(e) => return fail(&e),
     };
-    let (mut passed, mut failed) = (0, 0);
+    let (mut passed, mut failed, mut covered) = (0, 0, Covered::new());
     for f in &t.files {
+        if known(&covered, f) == Some(false) {
+            continue;
+        }
         let mut src = Sources::default();
-        let Some((code, _)) = build(&mut src, f, t.root.as_deref()) else {
+        let Some((code, _)) = build_covering(&mut src, f, t.root.as_deref(), &mut covered) else {
             failed += 1;
             continue;
         };

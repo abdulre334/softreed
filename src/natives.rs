@@ -1041,7 +1041,11 @@ pub static TABLE: &[Native] = &[
         },
         2,
     ),
-    ("std.json.write", |_, _, a| crate::json::write(&a[0]).map(Value::str).ok_or_else(|| "this JSON text would be larger than 1 GB".into()), 1),
+    (
+        "std.json.write",
+        |_, _, a| crate::json::write(&a[0]).map(Value::str).ok_or_else(|| "this JSON text would be larger than 1 GB".into()),
+        1,
+    ),
     // ---- Bytes ----
     ("Bytes.len", |_, _, a| Ok(int(get_bytes(&a[0])?.len())), 1),
     (
@@ -1132,7 +1136,13 @@ pub static TABLE: &[Native] = &[
                 int(chars)
             };
             let re = h.regex(get!(a, 0, Str)).map_err(Stop::Panic)?;
-            Ok(Value::list(re.find_iter(text).take(count).take_while(|_| !full()).map(|m| Value::list(vec![place(m.start()), place(m.end())])).collect()))
+            Ok(Value::list(
+                re.find_iter(text)
+                    .take(count)
+                    .take_while(|_| !full())
+                    .map(|m| Value::list(vec![place(m.start()), place(m.end())]))
+                    .collect(),
+            ))
         },
         3,
     ),

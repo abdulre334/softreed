@@ -70,7 +70,7 @@ test "a wrong field is explained" {
 
 Requests run in parallel, one worker for each core. If all are waiting, for example for another service, more are added, up to 64. Each thread has its own copy of all values, so a request can never see a half-changed value of another. It also means that a variable is no place to keep things: **what requests share belongs in the database.**
 
-A panic answers `500` without details, is written to the error output with its place, undoes an open transaction, and the server goes on. A request that computes for some ten seconds is stopped.
+A panic answers `500` without details, is written to the error output with its place, undoes an open transaction, and the server goes on. A request that computes for some ten seconds is stopped; so is one that needs too much memory or keeps the database busy for too long ([limits](#limits)).
 
 ## A database
 
@@ -278,4 +278,36 @@ WantedBy=multi-user.target
 
 Then set `secure: true` for cookies. Behind a proxy `r.address` is the proxy's address, so limit tries by name, or read the header your proxy sets, and only if every request comes through it.
 
-Limits: one request for each connection (the proxy keeps the others open), 512 connections, 16 KB of headers, 1 MB of body unless you set more, 20 seconds to send a request, no WebSockets, no compression, at most 64 requests at work at the same time.
+## Limits
+
+`server.serve` and `server.serve_with` protect the server against one visitor who asks for too much. You need to do nothing. If your service is different, change what you need:
+
+```reed test
+import std.server
+
+fn answer(r: server.Request) -> server.Response { server.text("you asked for {r.path}") }
+
+fn main() -> Result[()] {
+    var limits = server.limits()
+    limits.request_memory = 1000000000
+    limits.database_ms = 60000
+    server.serve_limited(server.Options { address: "127.0.0.1", port: 8000, max_body: 100000000 }, limits, answer)
+}
+
+test "the usual limits" { assert_eq(server.limits().database_ms, 10000) }
+```
+
+| Setting | Usual | When it is reached |
+|---|---|---|
+| `request_memory` | 256 MB | the request ends, `503` |
+| `all_memory` | 1 GB | requests that use more than 1/64 of it end, `503` |
+| `database_ms` | 10,000 | the database stops working for this request, `503`; an open transaction is undone |
+| `connections` | 512 | whoever has the most gives one up; if nobody has more than you: `503` |
+| `per_client` | 64 half requests of one address | `429` |
+| `busy_per_client` | 48 requests of one address at work | the others wait for their turn |
+
+The reason and the setting are in the error output, never in the answer. A program cannot catch these stops.
+
+**Behind a proxy all visitors have one address.** `per_client` does not matter then, because the proxy sends requests whole. Raise `busy_per_client` to 64 if only the proxy can reach your service, and limit single visitors in the proxy.
+
+Other limits: one request for each connection (the proxy keeps the others open), 512 connections, 16 KB of headers, 1 MB of body unless you set more, 20 seconds to send a request, no WebSockets, no compression, at most 64 requests at work at the same time.

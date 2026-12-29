@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.0.0-rc.8 (not released)
+
+Corrects what the assessment of rc.7 found. No new area; two expressions are refused that rc.7 accepted ([what to do](docs/migrating.md)).
+
+**Security of servers** ([decision 35](docs/adr/0035-limits-for-requests.md), [settings](docs/backend.md#limits))
+- **A database query without an end is stopped**, really, not only given up. Before, no limit reached it, not even `task.within`.
+- **One request cannot use up the memory.** Before, the system ended the whole program.
+- **One address cannot take all connections or all workers.** Before, 600 half requests kept others out for about 20 seconds.
+- Visitors who never take their answer are ended; answers that wait count as memory.
+- New: `server.limits()` and `server.serve_limited`. `serve` and `serve_with` use the limits by themselves.
+- The security documents said that the first two were limited. That was wrong, and is true now.
+
+**Language**
+- `-5.abs()` and `a ?? b >= c` are refused with both ways to write them ([decision 36](docs/adr/0036-unclear-numbers.md)).
+- **Help for habits from other languages:** of 118 that we tried, 77 got an error without help; now one, a name that nobody could guess. 104 of them are tests.
+- `a + b` is limited to 1 GB of text, like every other step.
+
+**Faster**
+- `reed check`, `test` and `lint` look at shared modules once: 0.3 instead of 34 seconds for 201 modules, with the same findings. Warnings of shared modules are shown once.
+
+**Corrected in documents**
+- "10 to 40 times slower than Go or Rust" was too rough: our own numbers say 2 to 29.
+
 ## 1.0.0-rc.7 (not released)
 
 Getting SoftReed onto a computer, keeping it healthy, and taking it back. The language did not change; programs for rc.6 run unchanged.

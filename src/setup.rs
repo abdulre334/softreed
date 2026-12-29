@@ -57,7 +57,7 @@ fn same(a: &Path, b: &Path) -> bool {
     a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b)
 }
 
-/// 1.0.0-rc.7 as numbers that can be compared; a finished version is higher than its candidates.
+/// 1.0.0-rc.8 as numbers that can be compared; a finished version is higher than its candidates.
 type Order = (u32, u32, u32, bool, String, u32);
 
 fn order(v: &str) -> Option<Order> {

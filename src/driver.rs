@@ -115,9 +115,47 @@ pub fn compile_with(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>, 
     }
 }
 
+/// Like `compile`, and names the other files that need no check of their own any more, each with
+/// "does it have tests?". They were checked completely as parts of this program: every module
+/// is, with all functions and tests, whether they are used or not.
+#[allow(clippy::type_complexity)]
+pub fn compile_covering(src: &mut Sources, unit: &Unit) -> Result<(Code, Vec<Diag>, Vec<(String, bool)>), Vec<Diag>> {
+    let mut covered = vec![];
+    let (c, _) = front_with(src, unit, |mods, src| covered = covers(mods, src))?;
+    match c.program {
+        Some(p) => Ok((generate(p), c.diags, covered)),
+        None => Err(c.diags),
+    }
+}
+
+fn covers(mods: &[LoadedModule], src: &Sources) -> Vec<(String, bool)> {
+    let foreign = |m: &LoadedModule| m.trusted || m.name.contains(':');
+    let with_impls: Vec<usize> = (0..mods.len()).filter(|i| !mods[*i].trusted && !mods[*i].ast.impls.is_empty()).collect();
+    // What a file finds when it is compiled alone. An `impl` counts everywhere in a program, so a
+    // file that uses one from a module it does not reach only works as a part of this one.
+    let reaches_all = |from: usize| {
+        let (mut seen, mut todo) = (vec![false; mods.len()], vec![from]);
+        while let Some(i) = todo.pop() {
+            if !std::mem::replace(&mut seen[i], true) {
+                todo.extend(mods[i].imports.iter().map(|x| x.1 as usize));
+            }
+        }
+        with_impls.iter().all(|i| seen[*i])
+    };
+    let starts = |m: &LoadedModule| !m.ast.script.is_empty() || m.ast.fns.iter().any(|f| f.name.name == "main");
+    (2..mods.len())
+        .filter(|i| !foreign(&mods[*i]) && !starts(&mods[*i]) && reaches_all(*i))
+        .filter_map(|i| Some((src.files.get(i)?.name.clone(), !mods[i].ast.tests.is_empty())))
+        .collect()
+}
+
 type Texts = Vec<(String, String)>;
 
 fn front(src: &mut Sources, unit: &Unit) -> Result<(Checked, Texts), Vec<Diag>> {
+    front_with(src, unit, |_, _| {})
+}
+
+fn front_with(src: &mut Sources, unit: &Unit, look: impl FnOnce(&[LoadedModule], &Sources)) -> Result<(Checked, Texts), Vec<Diag>> {
     let mut diags = vec![];
     let mut mods: Vec<LoadedModule> = vec![];
     for (name, mod_name, text, trusted) in [("core", "core", CORE, true), (unit.name, unit.module, unit.text, false)] {
@@ -153,6 +191,7 @@ fn front(src: &mut Sources, unit: &Unit) -> Result<(Checked, Texts), Vec<Diag>> 
     if !diags.is_empty() {
         return Err(diags);
     }
+    look(&mods, src);
     // Files are added in the same order as modules.
     let own = mods.iter().zip(&src.files).skip(2).filter(|(m, _)| !m.trusted).map(|(m, f)| (m.name.clone(), f.text.clone()));
     let shared = packages.shared.iter().map(|(path, at)| (format!("={path}"), at.clone()));
@@ -318,6 +357,8 @@ fn load(
     let std = format!("std.{short}");
     if STD.iter().any(|s| s.0 == std) {
         d = d.hint(format!("did you mean `import {std}`?"));
+    } else if let Some(m) = crate::habits::module(&short) {
+        d = d.hint(format!("this is in `{m}`"));
     }
     fail(d)
 }

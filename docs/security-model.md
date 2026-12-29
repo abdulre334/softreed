@@ -36,15 +36,29 @@ A page made by `reed build` contains the program and may do four things: show a 
 
 ## What the language rules out
 
-Use after free, double free, buffer overflow, null, uninitialised variables, data races (threads never share a value that can change; channels hand over copies), silent number overflow, silent conversions, ignored `Result`s, and code that runs when something is imported. The compiler and VM are safe Rust: `unsafe` is forbidden in `Cargo.toml`. The crates it uses for TLS, cryptography and SQLite do contain unsafe Rust, C and assembly; they are widely used ([why these](adr/0015-dependencies.md)). The browser build has no dependencies. The small WebAssembly crate `web/` needs an exception to export function names; it contains no `unsafe` block.
+Use after free, double free, buffer overflow, null, uninitialised variables, data races (threads never share a value that can change; channels hand over copies), silent number overflow, silent conversions, ignored `Result`s, and code that runs when something is imported. The compiler and VM are safe Rust: `unsafe` is forbidden in `Cargo.toml`. One crate of 40 lines beside them, `meter/`, counts memory and needs four `unsafe` blocks ([why](adr/0035-limits-for-requests.md)). The crates it uses for TLS, cryptography and SQLite do contain unsafe Rust, C and assembly; they are widely used ([why these](adr/0015-dependencies.md)). The browser build has no dependencies. The small WebAssembly crate `web/` needs an exception to export function names; it contains no `unsafe` block.
 
 `reed` itself sends nothing over the network and collects nothing. Only a program that you allowed to can connect to anything.
 
 ## A server written in SoftReed
 
-The server is small on purpose. It reads strictly (one `Host`, one length, no folded lines, no chunked bodies), limits headers to 16 KB, bodies to 1 MB unless you ask for more, a request to 20 seconds, connections to 512 and work to some ten seconds. Line breaks in headers are refused, so text from outside cannot add one. `server.file` never leaves its folder. A panic answers 500 without details.
+The server is small on purpose. It reads strictly (one `Host`, one length, no folded lines, no chunked bodies), limits headers to 16 KB, bodies to 1 MB unless you ask for more, a request to 20 seconds (more for a large body that keeps coming), and connections to 512. Line breaks in headers are refused, so text from outside cannot add one. `server.file` never leaves its folder. A panic answers 500 without details.
 
-What it does **not** do: HTTPS, limiting how often somebody asks, protection against floods, and deciding who may do what. Put a proxy in front, and see the [backend guide](backend.md#accounts) for accounts.
+One request cannot stop it ([how](adr/0035-limits-for-requests.md), [settings](backend.md#limits)):
+
+| One visitor tries | What happens |
+|---|---|
+| a query without an end | The database stops after 10 seconds of work for this request; 503 |
+| computing without an end | Stopped after about a billion steps, some ten seconds; 500 |
+| using up the memory | 256 MB for each request, 1 GB for all together; 503 |
+| hundreds of half requests | 64 for each address; then 429 |
+| hundreds of slow requests | At most 48 of the 64 workers; others take turns |
+| taking all 512 connections | Gives one up for each visitor who has fewer |
+| never reading a large answer | Ended after 30 seconds of waiting |
+
+These are tested with several addresses at once (`tests/load/load.py`).
+
+What it does **not** do: HTTPS, limiting how often somebody asks, protection against floods from many addresses, and deciding who may do what. Put a proxy in front, and see the [backend guide](backend.md#accounts) for accounts.
 
 Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as a minimum (19 MB, 2 passes, 1 lane) and 16 random bytes of salt. Random tokens are 32 bytes from the operating system.
 
@@ -59,7 +73,8 @@ Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as
 | Somebody on your computer without your account | join the debugger | only `127.0.0.1`, one connection, a random word | `tests/dap.rs` |
 | Visitor of your server | send broken or endless requests | strict reading, limits | `tests/system.rs` |
 | Visitor | read files next to the public folder | `server.file` never leaves it | the same |
-| Visitor | hold up the server with slow requests | time limits, 512 connections, 64 workers. **A flood still wins**: use a proxy | `answers_that_come_bit_by_bit` |
+| Visitor | hold up the server with slow or half requests | limits for each address, taking turns. **A flood from many addresses still wins**: use a proxy | `unfinished_requests_are_limited`, `nobody_can_take_all_places`, `clients_take_turns`, `tests/load/load.py` |
+| Visitor | use up memory, or start a query that never ends | limits for each request that a program cannot ignore | `one_request_cannot_stop_a_server`, `endless_queries_do_not_keep_others_waiting`, `many_large_requests_share_what_there_is` |
 | Visitor | inject SQL or HTML | `?` for values; the page never parses HTML; `reed lint` warns | `tests/system.rs`, Chrome |
 | Page of somebody else | use the login of your visitor | cookies with `SameSite`, JSON must say that it is JSON | `tests/system.rs` |
 | Whoever changes a download | give you another program | SHA-256, if you compare it. **No signature yet** ([more](security-assessment.md)) | `installing_and_the_doctor` |
@@ -76,12 +91,14 @@ Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as
 
 ## What is **not** protected
 
-- **This is not a sandbox for hostile code.** A program can use all memory and processor time. One text or list operation is limited to 1 GB, but a loop is not. For hostile code use a container or virtual machine as well.
+- **This is not a sandbox for hostile code.** A program that is not a server can use all memory and processor time. One text is limited to 1 GB, but many of them are not. For hostile code use a container or virtual machine as well.
 - Between checking a path and using it, another program could swap a folder for a link. Do not give folder permission to a place where untrusted users can write.
 - On Windows, `.bat` and `.cmd` files interpret their arguments themselves. Do not pass text from outside to them.
 - Error messages from the VM can contain data from your program. Do not show them to strangers.
 - `examples/notes` refuses a name after ten wrong passwords in ten minutes, so somebody who knows a name can keep its owner out. Behind a proxy it cannot tell visitors apart; limit requests for each address in the proxy.
-- A task can use a processor forever unless you set a limit with `task.within`; a request to a server is stopped after some ten seconds of computing, but not while it waits for a channel.
+- A task can use a processor forever unless you set a limit with `task.within`; a request to a server is stopped after some ten seconds of computing, but not while it waits for a channel, sleeps, or waits for another service.
+- The limits of a server count what the program holds. For a moment the whole process can need about twice as much, because a text that grows is copied. Give the machine that much.
+- One step of the library is not interrupted: a sort or a regular expression over many megabytes ends first, then the limit is looked at. Password hashing takes 19 MB and some hundredths of a second for each try; limit how often a visitor may try.
 - `json.of` writes every field of a struct. A struct with a password hash in it must not go to a visitor.
 - Nobody outside the project has reviewed the code.
 

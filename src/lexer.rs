@@ -112,7 +112,10 @@ impl Lexer<'_> {
             let start = self.pos;
             let Some(c) = self.peek() else {
                 if let Some((b, s)) = open.last() {
-                    return Err(Diag::error(*s, format!("this `{b}` is never closed")));
+                    let d = Diag::error(*s, format!("this `{b}` is never closed"));
+                    let line = self.src[s.start as usize..].lines().next().unwrap_or("");
+                    let comment = !inside && line.contains("//");
+                    return Err(if comment { d.hint("`//` starts a comment; `/` alone divides whole numbers") } else { d });
                 }
                 if inside {
                     return Err(Diag::error(self.span(start), "this `{` in the string is never closed")
@@ -205,6 +208,8 @@ impl Lexer<'_> {
                     '&' => d.hint("use `and` for logic, or `a.bit_and(b)` for bits"),
                     '!' => d.hint("use `not`"),
                     '\'' => d.hint("text uses double quotes: \"like this\""),
+                    '`' => d.hint("text uses double quotes: \"like {this}\""),
+                    '@' => d.hint("there are no decorators; call the function yourself"),
                     '#' => d.hint("comments start with `//`"),
                     _ => d,
                 });

@@ -7,6 +7,7 @@ pub mod diag;
 pub mod driver;
 pub mod exhaustive;
 pub mod fmt;
+pub mod habits;
 pub mod hir;
 pub mod json;
 pub mod lexer;

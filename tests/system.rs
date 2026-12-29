@@ -681,7 +681,11 @@ server.serve_limited(server.Options { address: "127.0.0.1", port: 0, max_body: 1
 #[test]
 fn unfinished_requests_are_limited() {
     let dir = folder("half");
-    let s = Server::start(&dir, "import std.server\nserver.serve(0, [server.get(\"/\", fn(_) { server.text(\"fine\") })])?\n", &["--allow-serve"]);
+    let s = Server::start(
+        &dir,
+        "import std.server\nserver.serve(0, [server.get(\"/\", fn(_) { server.text(\"fine\") })])?\n",
+        &["--allow-serve"],
+    );
     let half = |n: usize| -> Vec<TcpStream> {
         (0..n)
             .map(|_| {

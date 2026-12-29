@@ -2,6 +2,19 @@
 
 First: `reed version`, then `reed check` and `reed test` in your project. The examples of every older version are checked again before each release ([test report](test-report.md)).
 
+## From 1.0.0-rc.7 to rc.8
+
+**Two expressions are refused now**, because people read them differently ([decision 36](adr/0036-unclear-numbers.md)). `reed check` shows every place. Add the parentheses that keep the old meaning, or those that you meant:
+
+| Refused | The old meaning | Often meant |
+|---|---|---|
+| `-5.abs()` | `-(5.abs())` | `(-5).abs()` |
+| `a ?? b >= c` | `a ?? (b >= c)` | `(a ?? b) >= c` |
+
+**A server has limits for each request** ([list](backend.md#limits)). Look at them if one request of yours holds more than 256 MB, keeps the database busy for more than 10 seconds, or takes more than 64 connections from one address. `server.serve_limited` changes them.
+
+Nothing else changes.
+
 ## From 1.0.0-rc.6 to rc.7
 
 Nothing to change in your programs. Run the new installer over the old version, then `reed vscode` and `reed doctor`. If something is wrong: `reed upgrade --back`.

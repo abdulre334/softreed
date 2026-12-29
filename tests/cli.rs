@@ -895,3 +895,41 @@ fn packages_that_cannot_work() {
     assert!(code == 1 && err.contains("in a circle"), "{err}");
     assert!(!d.read("app2/reed.toml").contains("[dependencies]"));
 }
+
+#[test]
+fn shared_modules_are_checked_once_but_completely() {
+    let d = Dir::new("covering");
+    d.write("reed.toml", "name = \"p\"\nversion = \"0.1.0\"\n");
+    d.write("src/main.reed", "import used\nimport maker\nimport shows\nprint(used.a())\nprint(shows.b(maker.make()))\n");
+    d.write("src/used.reed", "pub fn a() -> Int { 1 }\nfn unused(x: Int) -> Int { x }\ntest \"inside\" { assert_eq(unused(2), 2) }\n");
+    d.write("src/kinds.reed", "pub struct K { pub n: Int }\n");
+    d.write("src/maker.reed", "import kinds\npub trait Show { fn show(self) -> Str }\nimpl Show for kinds.K { fn show(self) -> Str { \"k\" } }\npub fn make() -> kinds.K { kinds.K { n: 1 } }\n");
+    d.write("src/shows.reed", "import kinds\npub fn b(k: kinds.K) -> Str { \"{k.n}\" }\n");
+    // Nobody imports this one, and it is wrong.
+    d.write("src/alone.reed", "pub fn c() -> Int { \"text\" }\n");
+    // The same name as a module, in another folder.
+    d.write("tests/used.reed", "test \"outside\" { assert_eq(1, 2) }\n");
+    let (code, _, err) = reed(&d.0, &["check"], "");
+    assert!(code == 1 && err.contains("alone.reed") && err.matches("error:").count() == 1, "{err}");
+    let (_, out, err) = reed(&d.0, &["test"], "");
+    let all = out + &err;
+    assert!(all.contains("inside") && all.contains("outside") && all.contains("alone.reed"), "{all}");
+    d.write("src/alone.reed", "pub fn c() -> Int { 1 }\n");
+    d.write("tests/used.reed", "test \"outside\" { assert_eq(2, 2) }\n");
+    let (code, out, _) = reed(&d.0, &["check"], "");
+    assert!(code == 0 && out.contains("7 file(s) checked"), "{out}");
+    let (code, out, _) = reed(&d.0, &["test"], "");
+    assert!(code == 0 && out.contains("2 passed"), "{out}");
+    // Only works together with `maker`; `reed check` must still say that it cannot stand alone.
+    d.write("src/shows.reed", "import kinds\npub fn b(k: kinds.K) -> Str { k.show() }\n");
+    let alone = reed(&d.0, &["check", "src/shows.reed"], "");
+    let all = reed(&d.0, &["check"], "");
+    assert_eq!((alone.0, all.0), (1, 1), "{} {}", alone.2, all.2);
+    // A warning of a shared module is shown once.
+    d.write(
+        "src/shows.reed",
+        "import kinds\nimport maker\npub fn b(k: kinds.K) -> Str {\n    _ = maker.make()\n    let nothing = 1\n    \"{k.n}\"\n}\n",
+    );
+    let (_, _, err) = reed(&d.0, &["check"], "");
+    assert_eq!(err.matches("`nothing` is never used").count(), 1, "{err}");
+}

@@ -702,3 +702,154 @@ fn typed_json_needs_a_type_that_json_can_hold() {
     // A module that makes its values itself keeps that right.
     rejects("import std.json\nimport std.web\nlet v: Result[web.Step[Int, Int]] = json.to(json.Json.Null)", "cannot be read from JSON");
 }
+
+/// Things that people write who know another language. Every one must say how it is written here.
+#[test]
+fn more_habits_from_other_languages_get_help() {
+    let start = r#"struct Point { x: Int, y: Int }
+enum Color { Red, Green }
+fn pt() -> Point { Point { x: 1, y: 2 } }
+fn two(a: Int, b: Int) -> Int { a + b }
+let x: Int? = some(1)
+let n = 3
+let list = [3, 1, 2]
+let map = ["a": 1]
+let s = "text"
+"#;
+    for (line, help) in HABITS {
+        let text = format!("{start}{line}\n");
+        let Err(e) = go(&text) else { panic!("should not compile: {line}") };
+        assert!(e.contains(&format!("= help: {help}")), "{line}\nexpected: {help}\nfound: {e}");
+    }
+}
+#[rustfmt::skip]
+const HABITS: &[(&str, &str)] = &[
+    (r#"for i in 0..=5 { print(i) }"#, r#"the end of a range is not part of it: write "#),
+    (r#"if n in list { print(n) }"#, r#"use `list.contains(value)`, `text.contains(p"#),
+    (r#"for i, v in list.enumerate() { print(v) }"#, r#"write `for i, item in list { ... }`"#),
+    (r#"print(list.sum())"#, r#"use `.fold(0, fn(sum, x) { sum + x })`"#),
+    (r#"print(s.trim_end())"#, r#"use `.trim()`; it takes the space away on bo"#),
+    (r#"print(s.trim_start())"#, r#"use `.trim()`; it takes the space away on bo"#),
+    (r#"print(x.unwrap_or(2))"#, r#"use `value ?? fallback`"#),
+    (r#"print(x.unwrap_or_else(fn() { 2 }))"#, r#"use `value ?? fallback`"#),
+    (r#"print(x.and_then(fn(v) { some(v) }))"#, r#"use `match value { some(x) => ..., none => n"#),
+    (r#"for k, v in map.items() { print(k) }"#, r#"write a loop: `for key, value in map { ... }"#),
+    (r#"print(map.map(fn(k, v) { v }))"#, r#"write a loop: `for key, value in map { ... }"#),
+    (r#"let y = 1
+let x2 = 2
+let p = Point { y, x2 }"#, r#"write `y: y`"#),
+    (r#"let p = Point { ..pt(), x: 1 }"#, r#"copy it and change what differs: `var p = ol"#),
+    (r#"let c = Red"#, r#"write `Color.Red`"#),
+    (r#"fn f(a: Int = 1) -> Int { a }"#, r#"write a second function, or take a struct an"#),
+    (r#"print(two(a: 1, b: 2))"#, r#"give the values in the order of the paramete"#),
+    (r#"print(two(a = 1, b = 2))"#, r#"give the values in the order of the paramete"#),
+    (r#"print(list.map(|v| v + 1))"#, r#"a function value is written `fn(x) { ... }`"#),
+    (r#"print(f"{n}")"#, r#"text needs no `f`: "{value}" always puts the"#),
+    (r#"try { print(1) } catch { }"#, r#"there is no `try`: a function that can fail "#),
+    (r#"loop { break }"#, r#"write `while true { ... }`"#),
+    (r#"async fn f() { }"#, r#"functions are not marked: use `task.all` or "#),
+    (r#"type Id = Int"#, r#"a type cannot have a second name; use a `str"#),
+    (r#"print(list.iter().len())"#, r#"a list has `.map`, `.filter` and `for` itsel"#),
+    (r#"print(list.len)"#, r#"write `.len()`"#),
+    (r#"print(len(list))"#, r#"write `value.len()`"#),
+    (r#"print(n ** 2)"#, r#"use `.pow(n)`"#),
+    (r#"print(n // 2)"#, r#"`//` starts a comment; `/` alone divides who"#),
+    (r#"let mut a = 1"#, r#"write `var name = ...` for a variable that c"#),
+    (r#"int a = 5"#, r#"write `let name = value`; the type is found "#),
+    (r#"const A = 1"#, r#"only types and enum variants start with a ca"#),
+    (r#"for (let i = 0; i < 5; i++) { }"#, r#"statements end at the end of the line; no `;"#),
+    (r#"print(s.format(1))"#, r#"put the value into the text: "{name}: {value"#),
+    (r#"print("%d" % n)"#, r#"turn a value into text with "{value}""#),
+    (r#"print(list[0:2])"#, r#"use `.slice(from, to)`"#),
+    (r#"print(list[0..2])"#, r#"use `.slice(from, to)`"#),
+    (r#"let t = (1, 2)"#, r#"use a struct with named fields"#),
+    (r#"print(typeof(n))"#, r#"types are known before the program runs; an "#),
+    (r#"if n { print(1) }"#, r#"a number is not a condition; compare it, lik"#),
+    (r#"print(int("5"))"#, r#"write `text.to_int()`, which gives `Int?`"#),
+    (r#"print(float(5))"#, r#"write `value.to_float()`"#),
+    (r#"print(range(5))"#, r#"write `for i in 0..5 { ... }`"#),
+    (r#"for i in range(5) { }"#, r#"write `for i in 0..5 { ... }`"#),
+    (r#"raise "x""#, r#"return `fail("what went wrong")` from a func"#),
+    (r#"throw "x""#, r#"return `fail("what went wrong")` from a func"#),
+    (r#"print(`text {n}`)"#, r#"text uses double quotes: "like {this}""#),
+    (r#"let a: [Int] = []"#, r#"a list is written `List[Int]`"#),
+    (r#"let a: Vec<Int> = []"#, r#"the type inside is written in square bracket"#),
+    (r#"let a: List<Int> = []"#, r#"the type inside is written in square bracket"#),
+    (r#"fn g() -> void { }"#, r#"leave `-> ...` out if a function gives nothi"#),
+    (r#"print(list.filter(x => x > 1))"#, r#"a function value is written `fn(x) { ... }`"#),
+    (r#"let o = {"a": 1}"#, r#"a map is written `["a": 1]`, a struct value "#),
+    (r#"let o = { a: 1 }"#, r#"a map is written `["a": 1]`, a struct value "#),
+    (r#"from std import json"#, r#"write `import std.json`, then `json.parse(.."#),
+    (r#"using std.json"#, r#"write `import std.json`, then `json.parse(.."#),
+    (r#"use std::json"#, r#"write `import std.json`, then `json.parse(.."#),
+    (r#"print(s.length())"#, r#"use `.len()`"#),
+    (r#"print(s + 1)"#, r#"build text with "{name}: {value}""#),
+    (r#"n += "a""#, r#"declare it with `var n = ...`"#),
+    (r#"print(self.x)"#, r#"`self` exists only in functions of a struct,"#),
+    (r#"pass"#, r#"an empty block is written `{ }`"#),
+    (r#"do { } while true"#, r#"write `while true { ... }` with `if done { b"#),
+    (r#"switch n { }"#, r#"use `match`"#),
+    (r#"print(x?.y)"#, r#"handle the value with `match`, `??` or `.or_"#),
+    (r#"print(x!)"#, r#"use `not`"#),
+    (r#"print(list.len() as Float)"#, r#"use `.to_float()`, `.to_int()`, or "{value}""#),
+    (r#"defer print(1)"#, r#"there is no `defer`: files and connections c"#),
+    (r#"yield 1"#, r#"build a list with `.push(value)` and return "#),
+    (r#"del n"#, r#"values are freed by themselves; use `.remove"#),
+    (r#"global n"#, r#"a function sees constants only; pass values "#),
+    (r#"lambda v: v"#, r#"a function value is written `fn(x) { ... }`"#),
+    (r#"print(n & 1)"#, r#"use `and` for logic, or `a.bit_and(b)` for b"#),
+    (r#"print(n | 1)"#, r#"for bits use `a.bit_or(b)`; for logic use `o"#),
+    (r#"print(n << 1)"#, r#"use `.shift_left(bits)`"#),
+    (r#"print(map["b"] ?? 1)"#, r#"`map[key]` stops the program if the key is m"#),
+    (r#"print(map.get("b", 1))"#, r#"it is declared as `get(key: K)`"#),
+    (r#"print(list.sort())"#, r#"declare it with `var list = ...`"#),
+    (r#"print(s.isdigit())"#, r#"use `text.to_int().is_some()`"#),
+    (r#"print(s.charAt(0))"#, r#"use `.slice(i, i + 1)`, or `.chars()` for al"#),
+    (r#"print(parseInt("5"))"#, r#"write `text.to_int()`, which gives `Int?`"#),
+    (r#"print(sorted(list))"#, r#"write `list.sorted()`"#),
+    (r#"print(sum(list))"#, r#"write `list.fold(0, fn(sum, x) { sum + x })`"#),
+    (r#"print(max(1, 2))"#, r#"write `a.min(b)`, or `list.min()`; the same "#),
+    (r#"print(abs(n))"#, r#"write `value.abs()`"#),
+    (r#"print(-5.abs())"#, r#"write `(-5).abs()` or `-(5.abs())`"#),
+    (r#"print(x ?? n >= 2)"#, r#"add parentheses: `(value ?? fallback) >= 2` "#),
+    (r#"print(n == map.get("a") ?? 0)"#, r#"add parentheses around the part that may be "#),
+    (r#"print("a" in map)"#, r#"use `list.contains(value)`, `text.contains(p"#),
+    (r#"print(Point(1, 2))"#, r#"create one with `Point { field: value }` or "#),
+    (r#"print(new Point(1, 2))"#, r#"write `Point { x: 1, y: 2 }`"#),
+    (r#"let p = pt()
+p.x = 5"#, r#"declare it with `var p = ...`"#),
+    (r#"var q = list
+q.push(1, 2)"#, r#"it is declared as `push(item: T)`"#),
+    (r#"print(s.to_int() + 1)"#, r#"this may be `none`; use `value ?? fallback`,"#),
+    (r#"print(input("a") + 1)"#, r#"this may be `none`; use `value ?? fallback`,"#),
+    (r#"print(s.padStart(3))"#, r#"use `.pad_left(width, " ")`"#),
+    (r#"print(s.title())"#, r#"write `text.slice(0, 1).upper() + text.slice"#),
+    (r#"print(s.capitalize())"#, r#"write `text.slice(0, 1).upper() + text.slice"#),
+    (r#"print(list.shift())"#, r#"use `.remove(0)`"#),
+    (r#"print(list.some(fn(v) { v > 1 }))"#, r#"to ask whether one of them fits, use `.any(f"#),
+    (r#"print(list.every(fn(v) { v > 1 }))"#, r#"use `.all(fn(x) { ... })`"#),
+    (r#"print(map.keys)"#, r#"write `.keys()`"#),
+    (r#"print(map.length)"#, r#"use `.len()`"#),
+    (r#"print(map.delete("a"))"#, r#"use `.remove(key)`"#),
+    (r#"print(map.getOrDefault("a", 1))"#, r#"use `.get(key) ?? fallback`"#),
+];
+
+#[test]
+fn a_minus_before_a_method_must_be_clear() {
+    rejects("print(-5.abs())", "write `(-5).abs()` or `-(5.abs())`");
+    rejects("print(-2.5.floor())", "it is not clear whether `-`");
+    prints(
+        "let n = 5\nprint((-5).abs())\nprint(-(5.abs()))\nprint(-n.abs())\nprint(3 - 5.abs())\nprint(-2.5)\nprint(3 -2)",
+        "5\n-5\n-5\n-2\n-2.5\n1",
+    );
+}
+
+#[test]
+fn a_fallback_before_a_comparison_must_be_clear() {
+    let start = "let a: Int? = none\nlet b: Bool? = none\n";
+    for line in ["a ?? 1 >= 2", "a ?? 1 == 2", "b ?? true and false", "b ?? true or false", "a ?? 1 ?? 2 < 3"] {
+        rejects(&format!("{start}print({line})"), "it is not clear what belongs to `??`");
+    }
+    let good = "print((a ?? 1) >= 2)\nprint(b ?? (1 >= 2))\nprint(a ?? 1 + 2)\nprint(b ?? not true)\nprint(a ?? a ?? 7)\nprint([a ?? 1, 2])\nif b ?? true { print(\"yes\") }";
+    prints(&format!("{start}{good}"), "false\nfalse\n3\nfalse\n7\n[1, 2]\nyes");
+}

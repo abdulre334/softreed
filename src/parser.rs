@@ -1,6 +1,7 @@
 //! Tokens -> syntax tree. Hand-written recursive descent; stops at the first syntax error.
 use crate::ast::*;
 use crate::diag::{Diag, Span};
+use crate::habits;
 use crate::lexer::{Part, Tok, Token};
 use std::rc::Rc;
 
@@ -111,33 +112,9 @@ impl Parser {
     }
     fn unexpected(&self, want: &str) -> Diag {
         let d = Diag::error(self.span(), format!("expected {want}, found {}", describe(self.peek())));
-        // `def f()` fails at `f`, but the word to explain is the one before.
-        let before = self.toks.get(self.at.wrapping_sub(1)).map(|t| &t.tok);
-        let word = [Some(self.peek()), before].into_iter().flatten().find_map(|t| match t {
-            Tok::Ident(w) if ["elif", "elsif", "elseif", "def", "func", "function", "class", "switch"].contains(&w.as_str()) => Some(w),
-            _ => None,
-        });
-        // Habits from other languages that end here.
-        let two = |a: &str, b: &str| matches!(before, Some(Tok::P(p)) if *p == a) && self.is(b);
-        if two("+", "+") || two("-", "-") {
-            return d.hint("write `x += 1` or `x -= 1`");
-        }
-        if self.is("=>") {
-            return d.hint("a function value is written `fn(x) { ... }`");
-        }
-        if matches!(before, Some(Tok::P("?"))) && !matches!(self.peek(), Tok::P(_) | Tok::Newline | Tok::Eof) {
-            return d.hint("to choose between two values write `if condition { a } else { b }`");
-        }
-        if matches!(before, Some(Tok::Ident(w)) if w == "print") {
-            return d.hint("write `print(...)`");
-        }
-        match word {
-            Some(w) => match w.as_str() {
-                "elif" | "elsif" | "elseif" => d.hint("write `else if`"),
-                "def" | "func" | "function" => d.hint("functions start with `fn`"),
-                "class" => d.hint("use `struct`"),
-                _ => d.hint("use `match`"),
-            },
+        let back = |n: usize| self.at.checked_sub(n).and_then(|i| self.toks.get(i)).map(|t| &t.tok);
+        match habits::syntax(back(2), back(1), self.peek()) {
+            Some(h) => d.hint(h),
             None => d,
         }
     }
@@ -168,7 +145,10 @@ impl Parser {
             Tok::Ident(name) => Ok(Ident { name, span: self.next().span }),
             Tok::Type(n) => Err(Diag::error(self.span(), format!("{what} must start with a lowercase letter, found `{n}`"))
                 .hint("only types and enum variants start with a capital letter")),
-            Tok::Kw(k) => Err(Diag::error(self.span(), format!("`{k}` is a reserved word and cannot be used as {what}"))),
+            Tok::Kw(k) => {
+                let d = Diag::error(self.span(), format!("`{k}` is a reserved word and cannot be used as {what}"));
+                Err(if *k == *"some" { d.hint("to ask whether one of them fits, use `.any(fn(x) { ... })`") } else { d })
+            }
             _ => Err(self.unexpected(what)),
         }
     }
@@ -410,7 +390,12 @@ impl Parser {
                     .hint(format!("for example `{}: Int`; function signatures are always explicit", name.name)));
             }
             p.next();
-            Ok(Param { name, mutable, ty: Some(p.ty()?) })
+            let ty = Some(p.ty()?);
+            if p.is("=") {
+                return Err(Diag::error(p.span(), "parameters have no default values")
+                    .hint("write a second function, or take a struct and give a function that makes the usual one"));
+            }
+            Ok(Param { name, mutable, ty })
         })?;
         let ret = if self.eat("->") { Some(self.ty()?) } else { None };
         let mut wheres = vec![];
@@ -487,6 +472,11 @@ impl Parser {
                     }
                     _ => None,
                 };
+                if matches!(p.peek(), Tok::Ident(w) if w == "void") {
+                    return Err(
+                        Diag::error(p.span(), "there is no type `void`").hint("leave `-> ...` out if a function gives nothing back")
+                    );
+                }
                 let name = p.type_ident("a type name")?;
                 let args = if p.eat("[") { p.list("]", |p| p.ty())? } else { vec![] };
                 TypeExpr::Named(module, name, args)
@@ -549,7 +539,7 @@ impl Parser {
                 }
                 let name = self.ident("a variable name")?;
                 let ty = if self.eat(":") { Some(self.ty()?) } else { None };
-                self.expect("=").map_err(|d| d.hint("every variable needs a starting value"))?;
+                self.expect("=").map_err(|d| if d.hint.is_some() { d } else { d.hint("every variable needs a starting value") })?;
                 Stmt::Let { name, mutable, ty, value: self.expr()? }
             }
             Tok::Ident(n) if n == "_" && matches!(self.peek_n(1), Tok::P("=")) => {
@@ -675,14 +665,30 @@ impl Parser {
 
     pub fn expr(&mut self) -> R<Expr> {
         self.deeper(|p| {
-            let mut l = p.or()?;
-            if p.is("??") {
-                p.next();
-                let r = p.expr()?; // right-associative
-                let span = l.span.to(r.span);
-                l = Expr { kind: ExprKind::Coalesce(Box::new(l), Box::new(r)), span };
+            let l = p.or()?;
+            if p.eat("??") {
+                p.fallback(l)
+            } else {
+                Ok(l)
             }
-            Ok(l)
+        })
+    }
+
+    /// What follows `??`. `a ?? b >= c` could mean two things, and people expect the other one.
+    fn fallback(&mut self, l: Expr) -> R<Expr> {
+        self.deeper(|p| {
+            let mut r = if p.is_kw("not") { p.not()? } else { p.binary(2)? };
+            // From the right: `a ?? (b ?? c)`.
+            if p.eat("??") {
+                r = p.fallback(r)?;
+            }
+            if bin_op(p.peek()).is_some() || p.is_kw("and") || p.is_kw("or") {
+                let sign = describe(p.peek());
+                return Err(Diag::error(p.span(), format!("it is not clear what belongs to `??` before {sign}"))
+                    .hint("add parentheses: `(value ?? fallback) >= 2` or `value ?? (a >= 2)`"));
+            }
+            let span = l.span.to(r.span);
+            Ok(Expr { kind: ExprKind::Coalesce(Box::new(l), Box::new(r)), span })
         })
     }
 
@@ -753,6 +759,13 @@ impl Parser {
     fn unary(&mut self) -> R<Expr> {
         let start = self.span();
         if self.eat("-") {
+            if matches!(self.peek(), Tok::Int(_) | Tok::Float(_)) && matches!(self.peek_n(1), Tok::P(".")) {
+                let end = self.toks.get(self.at + 2).map_or(self.span(), |t| t.span);
+                let number = if let Tok::Int(n) = self.peek() { n.to_string() } else { "1.5".into() };
+                let name = if let Some(Tok::Ident(n)) = self.toks.get(self.at + 2).map(|t| &t.tok) { n.as_str() } else { "abs" };
+                return Err(Diag::error(start.to(end), "it is not clear whether `-` belongs to the number or to the result")
+                    .hint(format!("write `(-{number}).{name}()` or `-({number}.{name}())`")));
+            }
             if let Tok::Int(n) = *self.peek() {
                 if !matches!(self.peek_n(1), Tok::P("." | "?" | "[")) {
                     let span = start.to(self.next().span);
@@ -772,10 +785,22 @@ impl Parser {
         loop {
             let start = e.span;
             let kind = if self.eat("(") {
-                let args = self.list(")", |p| Ok(Arg { mutable: p.eat_kw("mut"), expr: p.expr()? }))?;
+                let args = self.list(")", |p| {
+                    let arg = Arg { mutable: p.eat_kw("mut"), expr: p.expr()? };
+                    if matches!(arg.expr.kind, ExprKind::Name(_)) && (p.is(":") || p.is("=")) {
+                        return Err(Diag::error(p.span(), "arguments have no names")
+                            .hint("give the values in the order of the parameters; for many of them use a struct"));
+                    }
+                    Ok(arg)
+                })?;
                 ExprKind::Call(Box::new(e), args)
             } else if self.eat("[") {
                 let i = self.expr()?;
+                if self.is(":") || self.is("..") {
+                    return Err(
+                        Diag::error(self.span(), "a part of a list or text is not written like this").hint("use `.slice(from, to)`")
+                    );
+                }
                 self.expect("]")?;
                 ExprKind::Index(Box::new(e), Box::new(i))
             } else if self.eat("?") {
@@ -809,7 +834,14 @@ impl Parser {
         let mut fields = vec![];
         self.skip_lines();
         while !self.eat("}") {
+            if self.is("..") {
+                return Err(Diag::error(self.span(), "a struct cannot be filled from another one like this")
+                    .hint("copy it and change what differs: `var p = old`, then `p.x = 1`"));
+            }
             let f = self.ident("a field name")?;
+            if self.is(",") || self.is("}") {
+                return Err(Diag::error(f.span, format!("the field `{}` needs a value", f.name)).hint(format!("write `{0}: {0}`", f.name)));
+            }
             self.expect(":")?;
             fields.push((f, self.expr()?));
             if !self.eat(",") {

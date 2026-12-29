@@ -14,7 +14,7 @@ Written on 26 December 2026, last changed on the 29th. Speed is measured ([bench
 
 **Where SoftReed can be better:** one small program with checker, tests, formatter, server, database and web pages; nothing opens files or the network without permission; page and server in one language with the same types; no silent zero, null, overflow or ignored error.
 
-**Where it is worse today:** 10 to 40 times slower than Go and Rust at pure computing; no native programs; few libraries; no `async`; one real Windows computer tested, no Mac; no outside security review.
+**Where it is worse today:** 2 to 29 times slower than Go and Rust, the most at pure computing; no native programs; few libraries; no `async`; one real Windows computer tested, no Mac; no outside security review.
 
 ## What can be built
 

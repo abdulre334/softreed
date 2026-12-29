@@ -53,9 +53,7 @@ pub fn room() -> usize {
         return usize::MAX;
     }
     let used = used();
-    let all = PURSE.with_borrow(|p| {
-        p.as_ref().map_or(isize::MAX, |p| (p.all - p.total.load(Ordering::Relaxed)).max(p.all / 64 - used))
-    });
+    let all = PURSE.with_borrow(|p| p.as_ref().map_or(isize::MAX, |p| (p.all - p.total.load(Ordering::Relaxed)).max(p.all / 64 - used)));
     usize::try_from(limit.saturating_sub(used).min(all)).unwrap_or(0)
 }
 

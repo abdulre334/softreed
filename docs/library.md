@@ -493,8 +493,10 @@ fn delete(path: Str, handler: fn(Request) -> Response) -> Route
 fn dispatch(routes: List[Route], request: Request) -> Response   // Finds the first route that fits and calls it: 404 without one, 405 if only the method differs. `HEAD` uses the route for `GET`. Call this from tests; no network is involved.
 fn request(method: Str, target: Str, body: Str) -> Request   // A request for tests: `server.request("GET", "/notes?page=2", "")`.
 fn request_bytes(method: Str, target: Str, body: bytes.Bytes) -> Request   // Like `request`, with a body that is not text.
-fn serve(port: Int, routes: List[Route]) -> Result[()]   // Serves the routes on this computer until somebody presses Ctrl+C or the system ends the program. Then it takes no more requests, finishes those that run (at most 10 seconds) and returns, so that lines after it can clean up. A second Ctrl+C ends everything at once.
+fn limits() -> Limits   // The limits that `serve` and `serve_with` use.
+fn serve(port: Int, routes: List[Route]) -> Result[()]
 fn serve_with(options: Options, answer: fn(Request) -> Response) -> Result[()]   // `answer` runs on several threads, each with its own copy of all values: keep what requests share in a database. A panic answers 500 and is written to the error output.
+fn serve_limited(options: Options, limits: Limits, answer: fn(Request) -> Response) -> Result[()]   // Like `serve_with`, with your own limits.
 ```
 
 ### Request
@@ -545,6 +547,19 @@ fn header(self, name: Str) -> Str?   // The first header with this name, for tes
 address: Str   // `127.0.0.1` can only be reached from this computer; `0.0.0.0` from the network.
 port: Int
 max_body: Int   // Longer bodies are refused.
+```
+
+### Limits
+
+Serves the routes on this computer until somebody presses Ctrl+C or the system ends the program. Then it takes no more requests, finishes those that run (at most 10 seconds) and returns, so that lines after it can clean up. A second Ctrl+C ends everything at once. What one request, and one visitor, may use. Start from `server.limits()` and change what you need.
+
+```text
+request_memory: Int   // Bytes that one request may hold. Asking for more ends it with 503.
+all_memory: Int   // Bytes for all requests together. When they are used up, large requests end first.
+database_ms: Int   // How long the database may work for one request, in milliseconds.
+connections: Int   // Open connections. When all are taken, whoever has the most gives one up.
+per_client: Int   // Requests of one address that are not complete yet; more get 429.
+busy_per_client: Int   // Requests of one address that are worked on at the same time; more wait. All workers are 64.
 ```
 
 ## std.sqlite

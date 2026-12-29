@@ -15,6 +15,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 | Language server, VS Code extension | works | |
 | Packages from folders and Git, versions, lock file | works | No central list ([why](adr/0028-package-versions.md)) |
 | Linter, programs in one file | works | |
+| Limits for each request and visitor of a server | works | Not against many computers together |
 | Browser apps | works | Chrome on Linux tested |
 | Answers piece by piece, in client, server and page | works | |
 | Linux x86-64 | works | glibc 2.28 or newer; `.deb`, `.rpm`, archive |

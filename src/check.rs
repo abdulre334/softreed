@@ -128,30 +128,7 @@ fn bad(span: Span) -> Typed {
 
 /// What a method is called here, for people who know its name from another language.
 fn other_language(name: &str, t: &TypeDef) -> Option<String> {
-    let has = |m: &str| t.methods.contains_key(m);
-    let known = [
-        (&["length", "size", "count", "Length"][..], "len", "use `.len()`"),
-        (&["append", "add", "push_back"], "push", "use `.push(value)`"),
-        (&["toUpperCase", "to_upper", "to_uppercase", "ToUpper"], "upper", "use `.upper()`"),
-        (&["toLowerCase", "to_lower", "to_lowercase", "ToLower"], "lower", "use `.lower()`"),
-        (&["strip"], "trim", "use `.trim()`"),
-        (&["substring", "substr", "slice_from"], "slice", "use `.slice(from, to)`"),
-        (&["indexOf", "index"], "find", "use `.find(part)`"),
-        (&["includes", "has", "contains_key", "containsKey"], "contains", "use `.contains(value)`"),
-        (&["contains", "contains_key", "containsKey", "includes"], "has", "use `.has(key)`"),
-        (&["forEach", "for_each", "each"], "map", "write a loop: `for item in list { ... }`"),
-        (&["reduce", "inject"], "fold", "use `.fold(start, fn(so_far, item) { ... })`"),
-        (&["reverse"], "reversed", "use `.reversed()`"),
-    ];
-    if let Some(k) = known.iter().find(|k| k.0.contains(&name) && has(k.1)) {
-        return Some(k.2.into());
-    }
-    match name {
-        "to_string" | "toString" | "to_str" => Some("write \"{value}\" to turn a value into text".into()),
-        "unwrap" => Some("use `match`, `?`, `??`, or `.expect(\"why this cannot fail\")`".into()),
-        "join" if t.name == "List" => Some("join from the text between: `\", \".join(list)`".into()),
-        _ => None,
-    }
+    crate::habits::member(name, &t.name, |m| t.methods.contains_key(m)).map(String::from)
 }
 
 pub fn suggest<'x>(name: &str, options: impl Iterator<Item = &'x str>) -> Option<String> {
@@ -1754,6 +1731,12 @@ impl Checker<'_> {
                     let mut d = Diag::error(a.span, format!("`??` needs an optional value on its left, found {s}"));
                     if at.id() == Some(ids::RESULT) {
                         d = d.hint("a failed Result carries an error; use `match`, or `.to_option() ?? ...` to drop it on purpose");
+                    } else if at.id() == Some(ids::BOOL) {
+                        d = d.hint("add parentheses around the part that may be `none`: `x == (value ?? fallback)`");
+                    } else if matches!(ah.kind, HK::Index { .. }) {
+                        d = d.hint("`map[key]` stops the program if the key is missing; `map.get(key) ?? fallback` does not");
+                    } else {
+                        d = d.hint("this always has a value; leave `??` out");
                     }
                     return self.fail(d);
                 }
@@ -1830,14 +1813,12 @@ impl Checker<'_> {
                 "False" => Some("write `false`"),
                 _ => None,
             };
-            return self.fail(Diag { hint: h.map(String::from), ..d });
+            let variant = |t: &&TypeDef| (t.module == self.m || t.module == 0) && t.variants.iter().flatten().any(|v| v.0 == n);
+            let own = self.types.iter().find(variant).map(|t| format!("write `{}.{n}`", t.name));
+            return self.fail(Diag { hint: h.map(String::from).or(own), ..d });
         }
         let hint = match n {
-            "null" | "nil" | "undefined" => Some("there is no null; an optional value is `some(x)` or `none`".to_string()),
-            "this" => Some("the current value is called `self`".into()),
-            "println" | "echo" | "puts" | "printf" | "console" => Some("use `print(...)`".into()),
-            "len" => Some("write `value.len()`".into()),
-            "str" => Some("write \"{value}\" to turn a value into text".into()),
+            _ if crate::habits::name(n).is_some() => crate::habits::name(n).map(String::from),
             _ if self.script_var(n) => {
                 Some("functions and tests cannot see variables of the script; pass it as a parameter, or make it a `const`".into())
             }
@@ -1992,7 +1973,9 @@ impl Checker<'_> {
                     return (H { kind: HK::Field(Box::new(bh), i as u32), span }, ty);
                 }
                 if d.methods.contains_key(&f.name) {
-                    return self.fail(Diag::error(f.span, format!("`{}` is a method; call it with `()`", f.name)));
+                    return self.fail(
+                        Diag::error(f.span, format!("`{}` is a method; call it with `()`", f.name)).hint(format!("write `.{}()`", f.name)),
+                    );
                 }
                 let mut e = Diag::error(f.span, format!("{} has no field `{}`", self.show(&bt), f.name));
                 let d = &self.types[id as usize];

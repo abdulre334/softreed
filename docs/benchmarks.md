@@ -38,7 +38,7 @@ Processor: Intel Xeon at 2.10 GHz, shared virtual machine, so expect some noise:
 python bench/run.py target/release/reed 15
 ```
 
-**What this says.** Compiled languages are 10 to 40 times faster at pure computing. Against Python, SoftReed is a little faster at calling functions, handling files and using several cores, and faster to start; it needs 1.3 to 1.5 times as long for lists, floats and text, 2.4 times for maps, 3 times for JSON. TypeScript is compiled while it runs. The `words` of TypeScript needs BigInt for one step, because its numbers are too small.
+**What this says.** Go and Rust are 9 to 29 times faster at pure computing and maps, and 2 to 4 times at text and JSON. Against Python, SoftReed is a little faster at calling functions, handling files and using several cores, and faster to start; it needs 1.3 to 1.5 times as long for lists, floats and text, 2.4 times for maps, 3 times for JSON. TypeScript is compiled while it runs. The `words` of TypeScript needs BigInt for one step, because its numbers are too small.
 
 ## Against the candidate before
 
