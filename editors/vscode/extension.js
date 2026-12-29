@@ -151,9 +151,41 @@ function activate(context) {
   );
   tests(context);
   start();
+  if (vscode.workspace.isTrusted) compare(context);
 }
 
-const program = () => vscode.workspace.getConfiguration("softreed").get("path") || "reed";
+/// The program from the settings; without one, `reed` from the Path or from where the installers put it.
+/// VS Code keeps the Path that it had when it started, so right after installing only the second way works.
+function program() {
+  const chosen = vscode.workspace.getConfiguration("softreed").get("path") || "reed";
+  if (chosen !== "reed") return chosen;
+  const path = require("path"), env = process.env, windows = process.platform === "win32";
+  const name = windows ? "reed.exe" : "reed";
+  const usual = windows
+    ? [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Programs", "SoftReed")]
+    : [env.HOME && path.join(env.HOME, ".local", "bin"), "/usr/local/bin", "/usr/bin"];
+  const places = [...(env.PATH || "").split(path.delimiter), ...usual].filter((d) => d && path.isAbsolute(d));
+  return places.map((d) => path.join(d, name)).find((f) => require("fs").existsSync(f)) ?? chosen;
+}
+
+/// The extension and the program come together. If only one of them is new, say so once.
+function compare(context) {
+  const path = program(), wanted = context.extension.packageJSON.softreed;
+  const p = spawn(path, ["version"], { windowsHide: true });
+  let out = "";
+  p.on("error", () => {});
+  p.stdout.on("data", (d) => { out += d; });
+  p.on("close", async () => {
+    const found = /^SoftReed (\S+)/.exec(out)?.[1];
+    if (!found || found === wanted || context.globalState.get("told") === `${found} ${wanted}`) return;
+    context.globalState.update("told", `${found} ${wanted}`);
+    const fix = "Install the fitting extension";
+    const text = `SoftReed: this extension belongs to ${wanted}, but the installed reed is ${found}. Something may not work.`;
+    if (await vscode.window.showWarningMessage(text, fix) !== fix) return;
+    const run = new vscode.Task({ type: "process", id: "softreed" }, vscode.TaskScope.Workspace, "Install the extension", "SoftReed", new vscode.ProcessExecution(path, ["vscode"]));
+    vscode.tasks.executeTask(run);
+  });
+}
 
 function fileConfiguration() {
   const d = vscode.window.activeTextEditor?.document;

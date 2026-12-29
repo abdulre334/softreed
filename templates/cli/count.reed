@@ -1,0 +1,28 @@
+// Counting, without files, so that it is easy to test.
+pub struct Count {
+    pub lines: Int
+    pub words: Int
+    pub characters: Int
+}
+
+pub struct Word {
+    pub word: Str
+    pub times: Int
+}
+
+pub fn of(text: Str) -> Count { Count { lines: text.lines().len(), words: text.words().len(), characters: text.len() } }
+
+/// The most frequent words, in small letters.
+pub fn frequent(text: Str, most: Int) -> List[Word] {
+    var out: List[Word] = []
+    for word, all in text.lower().words().group_by(fn(w) { w }) { out.push(Word { word: word, times: all.len() }) }
+    out.sort_by(fn(a, b) { a.times > b.times })
+    out.take(most)
+}
+
+test "counting" {
+    assert_eq(of("one two\nthree\n"), Count { lines: 2, words: 3, characters: 14 })
+    assert_eq(of(""), Count { lines: 0, words: 0, characters: 0 })
+}
+
+test "frequent words" { assert_eq(frequent("b a B", 1), [Word { word: "b", times: 2 }]) }

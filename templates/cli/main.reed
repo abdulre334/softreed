@@ -1,0 +1,48 @@
+// A tool for the terminal: reed run count README.md
+import count
+import std.env
+import std.fs
+
+const usage = r"usage:
+  NAME count FILE...    lines, words and characters of files
+  NAME top N FILE       the N most frequent words
+  NAME help"
+
+fn read(file: Str) -> Result[count.Count] { ok(count.of(fs.read_text(file)?)) }
+
+fn count_files(files: List[Str]) -> Result[Str] {
+    if files.is_empty() { return fail(usage) }
+    var out: List[Str] = []
+    for file in files {
+        let c = read(file)?
+        out.push("{"{c.lines}".pad_left(7, " ")} {"{c.words}".pad_left(7, " ")} {"{c.characters}".pad_left(8, " ")}  {file}")
+    }
+    ok("\n".join(out))
+}
+
+fn top(args: List[Str]) -> Result[Str] {
+    if args.len() != 2 { return fail(usage) }
+    let n = args[0].to_int().or_fail("\"{args[0]}\" is not a number")?
+    let words = count.frequent(fs.read_text(args[1])?, n)
+    ok("\n".join(words.map(fn(w) { "{"{w.times}".pad_left(7, " ")}  {w.word}" })))
+}
+
+/// What to print. An error goes to the error output, and the tool ends with 1.
+fn work(args: List[Str]) -> Result[Str] {
+    match args.first() ?? "help" {
+        "count" => count_files(args.slice(1, args.len()))
+        "top" => top(args.slice(1, args.len()))
+        "help" => ok(usage)
+        other => fail("unknown command \"{other}\"\n{usage}")
+    }
+}
+
+fn main() -> Result[()] {
+    print(work(env.args())?)
+    ok()
+}
+
+test "help, and mistakes that are explained" {
+    assert(work([])?.contains("count FILE"))
+    for bad in [["fly"], ["count"], ["top", "x", "f"]] { assert(not work(bad).is_ok()) }
+}

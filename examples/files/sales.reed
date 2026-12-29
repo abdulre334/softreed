@@ -1,5 +1,5 @@
 // Reads every .csv file in a folder, checks each line, and writes one report.
-//   reed run --allow-read=shops --allow-write=. sales.reed shops report.md
+// It needs the folder with the files and the name of the report: shops report.md
 import std.csv
 import std.env
 import std.fs
@@ -86,7 +86,7 @@ fn report(shops: List[Shop]) -> Str {
 
 fn main() -> Result[()] {
     let args = env.args()
-    if args.len() != 2 { return fail("usage: reed run sales.reed FOLDER REPORT.md") }
+    if args.len() != 2 { return fail("needs a folder and a report, like: shops report.md") }
     let files = fs.walk(args[0])?.filter(fn(f) { path.extension(f).lower() == "csv" })
     if files.is_empty() { return fail("no .csv files in {args[0]}") }
     // Several files are read at the same time.

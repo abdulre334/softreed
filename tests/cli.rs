@@ -280,19 +280,204 @@ fn library_tests_pass() {
 
 #[test]
 fn every_template_works() {
-    let dir = Dir::new("templates");
-    for kind in ["--web", "--api"] {
+    let d = Dir::new("templates");
+    for kind in ["--cli", "--lib", "--web", "--api", "--full", "--ai", "--files"] {
         let name = kind.trim_start_matches('-');
-        assert_eq!(reed(&dir.0, &["new", kind, name], "").0, 0);
-        let p = dir.0.join(name);
-        let (code, out, err) = reed(&p, &["test"], "");
-        assert!(code == 0 && out.contains("1 passed, 0 failed"), "{out}{err}");
-        assert_eq!(reed(&p, &["fmt", "--check"], "").0, 0);
+        assert_eq!(reed(&d.0, &["new", name, kind], "").0, 0);
+        let app = d.0.join(name);
+        for args in [&["check"][..], &["test"], &["lint"], &["fmt", "--check"]] {
+            let (code, out, err) = reed(&app, args, "");
+            assert_eq!(code, 0, "{kind} {args:?} {out}{err}");
+            assert!(args != ["test"] || !out.contains("0 passed"), "{kind} has no tests");
+        }
+        assert!(!d.read(&format!("{name}/reed.toml")).contains("NAME"), "{kind}");
+        if app.join("web").exists() {
+            let build = ["build", "web/app.reed", "--allow-net=self", "--out=public/index.html"];
+            assert_eq!(reed(&app, &build, "").0, 0, "{kind}");
+            assert!(d.read(&format!("{name}/.gitignore")).contains(".env"));
+        }
     }
-    let (code, _, err) = reed(&dir.0.join("web"), &["build"], "");
-    assert_eq!(code, 0, "{err}");
-    let page = std::fs::read_to_string(dir.0.join("web/dist/index.html")).unwrap();
+    assert_eq!(reed(&d.0.join("web"), &["build"], "").0, 0);
+    let page = d.read("web/dist/index.html");
     assert!(page.contains("connect-src 'none'") && !page.contains("@@CONNECT@@"));
+    // The option may also come first.
+    assert_eq!(reed(&d.0, &["new", "--web", "web-2"], "").0, 0);
+    let (code, out, err) = reed(&d.0.join("files"), &["run", "shops", "report.md"], "");
+    assert!(code == 0 && out.contains("read 2 files") && d.read("files/report.md").contains("## By month"), "{out}{err}");
+    let (code, out, _) = reed(&d.0.join("cli"), &["run", "top", "3", "README.md"], "");
+    assert!(code == 0 && out.lines().count() == 3, "{out}");
+    let (code, _, err) = reed(&d.0.join("cli"), &["run", "fly"], "");
+    assert!(code == 1 && err.contains("unknown command \"fly\""), "{err}");
+}
+
+/// A computer of its own: `reed` with other folders for the installation.
+fn at_home(home: &Path, program: &Path, args: &[&str]) -> (i32, String) {
+    let bin = place(home);
+    let mut path = vec![bin];
+    path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let mut c = Command::new(program);
+    for v in ["XDG_BIN_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "REED_CACHE"] {
+        c.env_remove(v);
+    }
+    let local = home.join("local");
+    c.args(args).envs([("HOME", home), ("USERPROFILE", home), ("LOCALAPPDATA", &local)]).env("PATH", std::env::join_paths(path).unwrap());
+    let o = c.current_dir(home).stdin(Stdio::null()).output().unwrap();
+    (o.status.code().unwrap_or(-1), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
+}
+
+fn place(home: &Path) -> PathBuf {
+    if cfg!(windows) {
+        home.join("local/Programs/SoftReed")
+    } else {
+        home.join(".local/bin")
+    }
+}
+
+/// A package with one program, as the releases have it.
+fn package(dir: &Path, version: &str, program: &[u8]) {
+    std::fs::create_dir_all(dir).unwrap();
+    let name = format!("reed{}", std::env::consts::EXE_SUFFIX);
+    std::fs::write(dir.join(&name), program).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(dir.join(&name), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let hash = <sha2::Sha256 as sha2::Digest>::digest(program).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let channel = if version.contains('-') { "preview" } else { "stable" };
+    let list = format!("softreed-releases 1\n{channel} {version} {}-{} {hash} {name}\n", std::env::consts::OS, std::env::consts::ARCH);
+    std::fs::write(dir.join("releases.txt"), list).unwrap();
+}
+
+#[test]
+fn installing_and_the_doctor() {
+    let d = Dir::new("install");
+    let version = env!("CARGO_PKG_VERSION");
+    let new = d.0.join("package");
+    package(&new, version, &std::fs::read(env!("CARGO_BIN_EXE_reed")).unwrap());
+    let from = new.to_str().unwrap();
+    let program = new.join(format!("reed{}", std::env::consts::EXE_SUFFIX));
+    let to = format!("--into={}", place(&d.0).display());
+    let (code, out) = at_home(&d.0, &program, &["upgrade", from, &to]);
+    assert!(code == 0 && out.contains(&format!("installed SoftReed {version}")), "{out}");
+    let installed = place(&d.0).join(program.file_name().unwrap());
+    // A project with a key in it: the report must not show it, nor the name of the person.
+    d.write("reed.toml", "name = \"x\"\nversion = \"0.1.0\"\nallow = [\"net=secret.example.com\"]\n");
+    d.write("src/main.reed", "print(1)");
+    d.write(".env", "KEY=do-not-show");
+    let (code, out) = at_home(&d.0, &installed, &["doctor"]);
+    assert_eq!(code, 0, "{out}");
+    for want in [
+        "installed for this account",
+        "is the one that was installed",
+        "a terminal starts ~",
+        "library: work",
+        "may use: net",
+        ".gitignore does not name it",
+    ] {
+        assert!(out.contains(want), "{want}\n{out}");
+    }
+    for never in ["do-not-show", "secret.example.com", d.0.to_str().unwrap()] {
+        assert!(!out.contains(never), "{never}\n{out}");
+    }
+    // Again: nothing is newer. A changed file is refused before anything happens.
+    assert!(at_home(&d.0, &installed, &["upgrade", from]).1.contains("is not newer"));
+    package(&new, "99.0.0", b"something else");
+    let list = d.read("package/releases.txt");
+    d.write("package/releases.txt", &list.replace(&list.split_whitespace().nth(5).unwrap()[..8], "00000000"));
+    let (code, out) = at_home(&d.0, &installed, &["upgrade", from, "--yes"]);
+    assert!(code == 1 && out.contains("SHA-256"), "{out}");
+    // The right SHA-256, but it does not start.
+    package(&new, "99.0.0", b"something else");
+    assert!(at_home(&d.0, &installed, &["upgrade", from, "--check"]).1.contains("99.0.0 is there"));
+    let (code, out) = at_home(&d.0, &installed, &["upgrade", from]);
+    assert!(code == 1 && out.contains("add --yes"), "nobody was asked: {out}");
+    let (code, out) = at_home(&d.0, &installed, &["upgrade", from, "--yes"]);
+    assert!(code == 1 && out.contains("Nothing has changed"), "{out}");
+    assert!(at_home(&d.0, &installed, &["version"]).1.contains(version));
+    // Somebody changes the program afterwards.
+    let mut data = std::fs::read(&installed).unwrap();
+    data.push(0);
+    std::fs::remove_file(&installed).unwrap();
+    std::fs::write(&installed, data).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&installed, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let (code, out) = at_home(&d.0, &installed, &["doctor"]);
+    assert!(code == 1 && out.contains("has changed since"), "{out}");
+}
+
+/// Programs that only say another version, so only where scripts are programs.
+#[cfg(unix)]
+#[test]
+fn upgrading_and_going_back() {
+    let d = Dir::new("upgrade");
+    let say = |v: &str, more: &str| {
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = version ]; then echo \"SoftReed {v}\"; exit; fi\n{more}\nexec {} \"$@\"\n",
+            env!("CARGO_BIN_EXE_reed")
+        )
+    };
+    let exe = Path::new(env!("CARGO_BIN_EXE_reed"));
+    let into = format!("--into={}", place(&d.0).display());
+    let install = |v: &str, more: &str| {
+        let dir = d.0.join(format!("p{v}"));
+        package(&dir, v, say(v, more).as_bytes());
+        at_home(&d.0, exe, &["upgrade", dir.to_str().unwrap(), &into])
+    };
+    let now = || at_home(&d.0, &place(&d.0).join("reed"), &["version"]).1;
+    d.write("my-app/src/main.reed", "print(1)");
+    assert_eq!(install("1.0.0", "").0, 0);
+    let (code, out) = install("1.1.0", "");
+    assert!(code == 0 && out.contains("before: 1.0.0"), "{out}");
+    assert_eq!(now(), "SoftReed 1.1.0\n");
+    let (code, out) = at_home(&d.0, exe, &["upgrade", "--back", &into]);
+    assert!(code == 0 && out.contains("now 1.0.0"), "{out}");
+    assert_eq!(now(), "SoftReed 1.0.0\n");
+    assert_eq!(at_home(&d.0, exe, &["upgrade", "--back", &into]).0, 0);
+    assert_eq!(now(), "SoftReed 1.1.0\n");
+    assert_eq!(at_home(&d.0, exe, &["upgrade", "--to=1.0.0", &into]).0, 0);
+    let (code, out) = at_home(&d.0, exe, &["upgrade", "--to=7.0.0", &into]);
+    assert!(code == 1 && out.contains("there are: 1.0.0, 1.1.0"), "{out}");
+    // It starts, but cannot do its work: found before anything is replaced.
+    let (code, out) = install("1.2.0", "if [ \"$1\" = test ]; then echo broken; exit 1; fi");
+    assert!(code == 1 && out.contains("Nothing has changed") && out.contains("broken"), "{out}");
+    // It works where it was tried, but not where it is put: the old one comes back.
+    let (code, out) = install("1.3.0", "").clone();
+    assert_eq!(code, 0, "{out}");
+    let bad = format!("#!/bin/sh\ncase \"$0\" in *.local/bin*) exit 1;; esac\n{}", say("1.4.0", "").split_once('\n').unwrap().1);
+    package(&d.0.join("bad"), "1.4.0", bad.as_bytes());
+    let (code, out) = at_home(&d.0, exe, &["upgrade", d.0.join("bad").to_str().unwrap(), &into]);
+    assert!(code == 1 && out.contains("Nothing has changed"), "{out}");
+    assert_eq!(now(), "SoftReed 1.3.0\n");
+    let left: Vec<_> = std::fs::read_dir(place(&d.0)).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, ["reed"]);
+    assert_eq!(d.read("my-app/src/main.reed"), "print(1)");
+    // From a server on this computer.
+    let web = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/pick", web.local_addr().unwrap());
+    package(&d.0.join("pick"), "2.0.0", say("2.0.0", "").as_bytes());
+    let root = d.0.clone();
+    std::thread::spawn(move || {
+        for s in web.incoming() {
+            let mut s = s.unwrap();
+            let mut head = [0; 2000];
+            let n = std::io::Read::read(&mut s, &mut head).unwrap();
+            let file = String::from_utf8_lossy(&head[..n]).split(' ').nth(1).unwrap()[1..].to_string();
+            let body = std::fs::read(root.join(file)).unwrap();
+            write!(s, "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len()).unwrap();
+            s.write_all(&body).unwrap();
+        }
+    });
+    assert!(at_home(&d.0, exe, &["upgrade", &address, "--check"]).1.contains("2.0.0 is there (installed: 1.3.0)"));
+    let (code, out) = at_home(&d.0, exe, &["upgrade", &address, &into]);
+    assert!(code == 0 && now() == "SoftReed 2.0.0\n", "{out}");
+    let (code, out) = at_home(&d.0, exe, &["upgrade", "http://example.com/x", "--check"]);
+    assert!(code == 1 && out.contains("https://"), "{out}");
+}
+
+#[test]
+fn the_extension_can_be_written() {
+    let d = Dir::new("vsix");
+    assert_eq!(reed(&d.0, &["vscode", "--out=x.vsix"], "").0, 0);
+    let data = std::fs::read(d.0.join("x.vsix")).unwrap();
+    assert!(data.starts_with(b"PK\x03\x04") && data.windows(22).any(|w| w == b"extension.vsixmanifest"));
 }
 
 #[test]

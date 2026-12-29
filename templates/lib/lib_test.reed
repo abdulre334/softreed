@@ -1,0 +1,13 @@
+// Tests from outside: they use the package like everybody else.
+import lib
+
+test "amounts are exact" {
+    let sum = lib.Money.read("0.10")?.plus(lib.Money.read("0.20")?)
+    assert_eq(sum.text(), "0.30")
+    assert_eq(lib.Money.read("-0.05")?.text(), "-0.05")
+    assert_eq(lib.Money.read(" 12 ")?.cents, 1200)
+}
+
+test "what is not an amount is refused" {
+    for bad in ["", "-", "1.5", "1.234", "1,50", "a", ".50", "1.", "--1", "99999999999999999999"] { assert(not lib.Money.read(bad).is_ok()) }
+}

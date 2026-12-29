@@ -3,6 +3,7 @@ mod dap;
 mod doc;
 mod lsp;
 mod page;
+mod setup;
 
 use softreed::check::Mode;
 use softreed::debug::Debugger;
@@ -23,8 +24,10 @@ Usage: reed <command> [options]
   lint [file or folder]  look for risks and leftovers in code that compiles
   test [file or folder]  run the `test` blocks (--only=NAME: just this one)
   fmt [file or folder]   format code (--check: only report)
-  new <name>             create a project folder (--web: a browser app,
-                         --api: a web service with a database)
+  new <name>             create a project folder. Kinds: --cli a tool for the
+                         terminal, --lib a package, --web a browser app, --api a
+                         web service, --full page, server and accounts, --ai a
+                         chat with an AI, --files a report from many files
   add <address>          use a package from Git or a folder (--as=NAME,
                          --at=1.2, a tag or a commit); `remove <name>` undoes it
   fetch                  get the packages that reed.toml names
@@ -37,6 +40,10 @@ Usage: reed <command> [options]
   build --exe [file]     make one program file that runs without reed; it keeps
                          the permissions that you give here or in reed.toml
   playground             make a page to write and run code in the browser
+  doctor                 look for problems of this installation and project
+  upgrade [from]         a new version of SoftReed from a folder or address;
+                         --back returns to the version before
+  vscode                 install the extension for VS Code (--out=FILE: write it)
   lsp, dap               language server and debugger for editors
   version, help
 
@@ -84,8 +91,8 @@ fn real_main(args: Vec<String>) -> i32 {
         "fmt" => format(rest),
         "new" => match rest {
             [name] => new_project(name, ""),
-            [kind, name] | [name, kind] if ["--web", "--api"].contains(&kind.as_str()) => new_project(name, kind),
-            _ => usage("`new` needs exactly one project name, and maybe --web or --api"),
+            [kind, name] | [name, kind] if KINDS.iter().any(|k| k.0 == kind) => new_project(name, kind),
+            _ => usage("`new` needs exactly one project name, and maybe one of --cli, --lib, --web, --api, --full, --ai, --files"),
         },
         "add" => add_package(rest),
         "remove" => remove_package(rest),
@@ -100,6 +107,9 @@ fn real_main(args: Vec<String>) -> i32 {
         },
         "doc" => write_docs(rest),
         "lsp" => lsp::run(&mut std::io::stdin().lock(), &mut std::io::stdout().lock()),
+        "doctor" => setup::doctor(rest),
+        "upgrade" => setup::upgrade(rest),
+        "vscode" => setup::vscode(rest),
         "dap" => dap::run(std::io::stdin(), std::io::stdout().lock()),
         "repl" => repl::run(),
         "build" => build_page(rest),
@@ -130,6 +140,9 @@ fn real_main(args: Vec<String>) -> i32 {
                 "repl",
                 "build",
                 "playground",
+                "doctor",
+                "upgrade",
+                "vscode",
                 "lsp",
                 "dap",
                 "version",
@@ -921,6 +934,54 @@ const API: Files = &[
     ("data/.gitignore", "*\n!.gitignore\n"),
 ];
 
+const TOOL: Files = &[
+    ("reed.toml", "name = \"NAME\"\nversion = \"0.1.0\"\n# This tool reads files that its user names. Remove what your own tool does not need.\nallow = [\"read\"]\n"),
+    ("src/main.reed", include_str!("../templates/cli/main.reed")),
+    ("src/count.reed", include_str!("../templates/cli/count.reed")),
+    ("README.md", include_str!("../templates/cli/README.md")),
+];
+const LIBRARY: Files = &[
+    ("reed.toml", "name = \"NAME\"\nversion = \"0.1.0\"\n"),
+    ("src/lib.reed", include_str!("../templates/lib/lib.reed")),
+    ("tests/lib_test.reed", include_str!("../templates/lib/lib_test.reed")),
+    ("README.md", include_str!("../templates/lib/README.md")),
+];
+// These three are the examples themselves, so they cannot grow old.
+const FULL: Files = &[
+    ("reed.toml", "name = \"NAME\"\nversion = \"0.1.0\"\nallow = [\"serve\", \"env\", \"read=data\", \"write=data\", \"read=public\"]\n"),
+    ("src/main.reed", include_str!("../examples/notes/src/main.reed")),
+    ("src/api.reed", include_str!("../examples/notes/src/api.reed")),
+    ("web/app.reed", include_str!("../examples/notes/web/app.reed")),
+    ("data/.gitignore", "*\n!.gitignore\n"),
+    ("public/.gitignore", "*\n!.gitignore\n"),
+    ("README.md", include_str!("../templates/full/README.md")),
+];
+const AI: Files = &[
+    ("reed.toml", "name = \"NAME\"\nversion = \"0.1.0\"\n# To use another service, change `net` here and AI_URL in the file .env.\nallow = [\"serve\", \"read=public\", \"read=.env\", \"net=api.groq.com\"]\n"),
+    ("src/main.reed", include_str!("../examples/chat/src/main.reed")),
+    ("src/talk.reed", include_str!("../examples/chat/src/talk.reed")),
+    ("web/app.reed", include_str!("../examples/chat/web/app.reed")),
+    ("web/app.css", include_str!("../examples/chat/web/app.css")),
+    ("public/.gitignore", "*\n!.gitignore\n"),
+    ("README.md", include_str!("../examples/chat/README.md")),
+];
+const FILES: Files = &[
+    ("reed.toml", "name = \"NAME\"\nversion = \"0.1.0\"\nallow = [\"read=shops\", \"write=.\"]\n"),
+    ("src/main.reed", include_str!("../examples/files/sales.reed")),
+    ("shops/harbour.csv", include_str!("../examples/files/shops/harbour.csv")),
+    ("shops/market.csv", include_str!("../examples/files/shops/market.csv")),
+];
+/// Option, files, and what to type next.
+const KINDS: &[(&str, Files, &str)] = &[
+    ("--cli", TOOL, "reed run count README.md\n  reed test\n  reed build --exe"),
+    ("--lib", LIBRARY, "reed test\n  reed doc"),
+    ("--web", WEB, "reed build\n  reed test"),
+    ("--api", API, "reed run\n  reed test"),
+    ("--full", FULL, "reed build web/app.reed --allow-net=self --out=public/index.html\n  reed run\n  reed test"),
+    ("--ai", AI, "reed build web/app.reed --allow-net=self --out=public/index.html\n  reed run          (needs a key in .env, see README.md)\n  reed test"),
+    ("--files", FILES, "reed run shops report.md\n  reed test"),
+];
+
 fn new_project(name: &str, kind: &str) -> i32 {
     let ok = name.len() <= 64
         && name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -938,11 +999,7 @@ fn new_project(name: &str, kind: &str) -> i32 {
             _ => format!("cannot create `{name}`: {e}"),
         });
     }
-    let files = match kind {
-        "--web" => WEB,
-        "--api" => API,
-        _ => PLAIN,
-    };
+    let (_, files, next) = KINDS.iter().find(|k| k.0 == kind).unwrap_or(&("", PLAIN, "reed run\n  reed test"));
     let made = files.iter().chain([(".gitignore", "*.log\ndist/\n.reed/\n.env\n")].iter()).try_for_each(|(p, t)| {
         let to = dir.join(p);
         std::fs::create_dir_all(to.parent().unwrap_or(dir))?;
@@ -951,6 +1008,6 @@ fn new_project(name: &str, kind: &str) -> i32 {
     if let Err(e) = made {
         return fail(&format!("cannot create the project: {e}"));
     }
-    println!("created {name}\n\n  cd {name}\n  reed {}\n  reed test", if kind == "--web" { "build" } else { "run" });
+    println!("created {name}\n\n  cd {name}\n  {next}");
     0
 }

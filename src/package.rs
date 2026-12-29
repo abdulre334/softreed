@@ -283,6 +283,19 @@ fn cache() -> Option<PathBuf> {
     base.is_absolute().then(|| base.join("packages"))
 }
 
+/// How many packages in the cache are as they were, and how many are not.
+pub fn cache_state() -> Option<(usize, usize)> {
+    let (mut good, mut bad) = (0, 0);
+    for e in std::fs::read_dir(cache()?).ok()?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some((_, want)) = name.split_once('-').filter(|(rev, _)| is_rev(rev)) else { continue };
+        let mut files = vec![];
+        let same = files_in(&e.path(), "", &mut files).is_ok() && hash(&files) == want;
+        *if same { &mut good } else { &mut bad } += 1;
+    }
+    Some((good, bad))
+}
+
 type Files = Vec<(String, Vec<u8>)>;
 
 /// The files of a commit from the cache, if they are still as they were. `known` is the hash

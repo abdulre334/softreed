@@ -1,0 +1,25 @@
+// A package for other SoftReed programs. What is marked with `pub` is for them.
+
+/// An amount of money in cents, because sums of decimals like 0.1 are not exact.
+pub struct Money {
+    pub cents: Int
+    /// Reads "12.50", "12" or "-0.05".
+    pub fn read(text: Str) -> Result[Money] {
+        let t = text.trim()
+        let minus = t.starts_with("-")
+        let parts = (if minus { t.slice(1, t.len()) } else { t }).split(".")
+        let digits = parts.all(fn(p) { p != "" and p.chars().all(fn(c) { "0123456789".contains(c) }) })
+        if not digits or parts.len() > 2 or parts.len() == 2 and parts[1].len() != 2 { return fail("\"{text}\" is not an amount like 12.50") }
+        let whole = parts[0].to_int().or_fail("\"{text}\" is too large")?
+        if whole > 90000000000000000 { return fail("\"{text}\" is too large") }
+        let small = if parts.len() == 2 { parts[1].to_int() ?? 0 } else { 0 }
+        let cents = whole * 100 + small
+        ok(Money { cents: if minus { 0 - cents } else { cents } })
+    }
+    pub fn plus(self, other: Money) -> Money { Money { cents: self.cents + other.cents } }
+    /// "12.50"
+    pub fn text(self) -> Str {
+        let c = self.cents.abs()
+        "{if self.cents < 0 { "-" } else { "" }}{c / 100}.{"{c % 100}".pad_left(2, "0")}"
+    }
+}
