@@ -1,0 +1,408 @@
+// The complete check of SoftReed on a real Windows. START-HERE.cmd starts it with the portable
+// version, so that the installed one can be replaced and removed meanwhile.
+import std.crypto
+import std.env
+import std.fs
+import std.http
+import std.process
+import std.task
+import std.time
+
+const version = "VERSION"
+const older = "OLDER"
+const report = "SoftReed-Windows-Report.txt"
+
+enum State {
+    Passed
+    Failed
+    Blocked
+    Skipped
+}
+
+struct Step {
+    name: Str
+    state: State
+    /// For whoever reads the report.
+    note: Str
+}
+
+fn word(s: State) -> Str {
+    match s {
+        State.Passed => "PASSED  "
+        State.Failed => "FAILED  "
+        State.Blocked => "BLOCKED "
+        State.Skipped => "SKIPPED "
+    }
+}
+
+struct Ran {
+    code: Int
+    text: Str
+    /// Windows did not let it start.
+    blocked: Bool
+}
+
+/// Numbers that Windows gives when a rule or a scanner stops a program, not a mistake in it.
+fn is_block(text: Str) -> Bool {
+    ["os error 4551", "os error 225", "os error 226", "os error 1260", "os error 4556", "Application Control", "blocked by group policy", "contains a virus", "Smart App Control"].any(fn(t) { text.contains(t) })
+}
+
+fn go(program: Str, args: List[Str], input: Str) -> Ran {
+    match process.run_with_input(program, args, input) {
+        ok(o) => Ran { code: o.code, text: (o.text + o.errors).trim(), blocked: is_block(o.errors + o.text) }
+        err(e) => Ran { code: -1, text: e.message, blocked: is_block(e.message) }
+    }
+}
+fn run(program: Str, args: List[Str]) -> Ran { go(program, args, "") }
+
+fn auto() -> Bool { env.get("VERIFY_AUTO").is_some() }
+fn folder() -> Str { "{env.get("LOCALAPPDATA") ?? "."}\\Programs\\SoftReed" }
+fn reed() -> Str { "{folder()}\\reed.exe" }
+fn own() -> Str { "work\\softreed-{version}-windows-x86_64\\reed.exe" }
+fn setup(v: Str) -> Str { "files\\softreed-{v}-windows-x86_64-setup.exe" }
+
+/// Passed if `good`; otherwise blocked or failed, with what was said.
+fn judge(name: Str, r: Ran, good: Bool) -> Step {
+    let text = r.text.slice((r.text.len() - 1500).max(0), r.text.len())
+    if good { return Step { name: name, state: State.Passed, note: "" } }
+    Step { name: name, state: if r.blocked { State.Blocked } else { State.Failed }, note: "ended with {r.code}\n{text}" }
+}
+fn simple(name: Str, good: Bool, note: Str) -> Step { Step { name: name, state: if good { State.Passed } else { State.Failed }, note: if good { "" } else { note } } }
+fn skipped(name: Str, why: Str) -> Step { Step { name: name, state: State.Skipped, note: why } }
+
+/// A question that only a person can answer.
+fn asked(name: Str, question: Str) -> Step {
+    if auto() { return skipped(name, "nobody was asked") }
+    print("\n>>> {question}")
+    while true {
+        let answer = (input("    y = yes, n = no, s = skip: ") ?? "s").trim().lower()
+        if answer.starts_with("y") { return simple(name, true, "") }
+        if answer.starts_with("s") { return skipped(name, "skipped by the person") }
+        if answer.starts_with("n") {
+            let what = input("    What did you see instead? ") ?? ""
+            return Step { name: name, state: if is_block(what) { State.Blocked } else { State.Failed }, note: "the person says: {what}" }
+        }
+    }
+}
+
+// ---- Path ----
+
+/// The Path of this account, one entry a line, as it is stored.
+fn path_entries() -> List[Str] {
+    let r = run("reg", ["query", "HKCU\\Environment", "/v", "Path"])
+    for line in r.text.lines() {
+        let t = line.trim()
+        if t.lower().starts_with("path ") {
+            let rest = t.slice(4, t.len()).trim()
+            let value = rest.slice(rest.find(" ") ?? rest.len(), rest.len()).trim()
+            return value.split(";").filter(fn(e) { e.trim() != "" })
+        }
+    }
+    []
+}
+fn mine(entry: Str) -> Bool { entry.lower().trim().replace("\"", "").ends_with("\\programs\\softreed") or entry.lower().trim().ends_with("\\programs\\softreed\\") }
+fn others(entries: List[Str]) -> List[Str] { entries.filter(fn(e) { not mine(e) }) }
+
+fn path_kept(name: Str, before: List[Str], here: Bool) -> Step {
+    let now = path_entries()
+    let lost = others(before).filter(fn(e) { not now.contains(e) }).len()
+    let added = others(now).filter(fn(e) { not before.contains(e) }).len()
+    let good = others(before) == others(now) and now.any(mine) == here
+    simple(name, good, "entries before {before.len()}, now {now.len()}; {lost} lost, {added} added, order {if others(before) == others(now) { "kept" } else { "changed" }}, SoftReed is {if now.any(mine) { "in it" } else { "not in it" }}\n  To repair it: double-click the oldest work\\path-backup-….reg")
+}
+
+// ---- the parts ----
+
+fn installed() -> Str { if fs.exists(reed()) { run(reed(), ["version"]).text.words().get(1) ?? "?" } else { "" } }
+
+fn sums() -> Step {
+    let name = "The files are the ones that were made (SHA-256)"
+    let list = match fs.read_text("files\\SHA256SUMS.txt") { ok(t) => t, err(e) => return simple(name, false, e.message) }
+    var wrong = ""
+    for line in list.lines() {
+        let p = line.words()
+        if p.len() == 2 {
+            let real = match fs.read_bytes("files\\{p[1]}") { ok(b) => crypto.sha256_bytes(b).hex(), err(e) => e.message }
+            if real != p[0] { wrong += "{p[1]}: {real}\n" }
+        }
+    }
+    simple(name, wrong == "", wrong)
+}
+
+fn install(name: Str, v: Str, quiet: Bool) -> Step {
+    let r = if quiet or auto() { run(setup(v), ["/S"]) } else { run("cmd", ["/c", "start", "", "/wait", setup(v)]) }
+    let now = installed()
+    judge(name, Ran { code: r.code, text: "{r.text}\ninstalled now: {now}", blocked: r.blocked }, now == v)
+}
+
+fn projects() -> List[Step] {
+    let r = run("cmd", ["/c", "check\\projects.cmd"])
+    let wants = [
+        "plain": "Hello, world!", "cli": "0 failed", "lib": "0 failed", "web": "0 failed", "api": "0 failed", "full": "0 failed", "files": "wrote report.md", "exe": "Hello, world!"
+    ]
+    let names = [
+        "plain": "reed new, run, test, fmt, lint", "cli": "A project for the terminal (--cli)", "lib": "A package (--lib)", "web": "An app in the browser: tests and page (--web)",
+        "api": "A service with a database (--api)", "full": "Page, server, database, accounts (--full)", "files": "Many files (--files)", "exe": "reed build --exe, and the program starts"
+    ]
+    var out: List[Step] = []
+    for part in r.text.split("== ").skip(1) {
+        let kind = part.lines().first() ?? ""
+        let good = part.contains("code 0") and part.contains(wants.get(kind) ?? "?")
+        out.push(judge(names.get(kind) ?? kind, Ran { code: if part.contains("code 0") { 0 } else { 1 }, text: part, blocked: is_block(part) }, good))
+    }
+    if out.len() == wants.len() { out } else { out.concat([judge("All kinds of projects", r, false)]) }
+}
+
+/// Copies a project of the person, without settings, keys and databases, and tries the copy.
+fn old_project(from: Str, number: Int) -> Result[Step] {
+    let name = "Your project {number}: check and test, on a copy"
+    let clean = from.trim().replace("\"", "")
+    if not fs.exists("{clean}\\reed.toml") { return ok(skipped(name, "there is no reed.toml in that folder")) }
+    let to = "work\\yours{number}"
+    for file in fs.walk(clean)? {
+        let rest = file.slice(clean.len() + 1, file.len())
+        let low = "\\{rest.lower().replace("/", "\\")}"
+        let end = low.split(".").last() ?? ""
+        let wanted = ["reed", "toml", "css", "svg", "png", "jpg", "webp", "woff2", "csv", "json", "html", "md", "txt"].contains(end)
+        if wanted and not low.contains("\\.") and not low.contains("\\dist\\") and not low.contains("node_modules") {
+            let place = "{to}\\{rest}".replace("/", "\\")
+            let parts = place.split("\\")
+            fs.create_dir("\\".join(parts.take(parts.len() - 1)))?
+            fs.copy(file, place)?
+        }
+    }
+    let c = run(reed(), ["check", "{to}\\src"])
+    let t = run(reed(), ["test", "{to}\\src"])
+    // Tests that need permissions fail here without any fault of the project.
+    let closed = t.text.contains("is not allowed to")
+    ok(judge(name, Ran { code: c.code, text: "{c.text}\n{t.text}", blocked: c.blocked }, c.code == 0 and (t.code == 0 or closed or t.text.contains("no tests found"))))
+}
+
+fn rules() -> List[Step] {
+    let file = "work\\rules.reed"
+    let says = fn(text: Str) { match fs.write_text(file, text) { ok(_) => run(reed(), ["check", file]).text, err(e) => e.message } }
+    let minus = says("print(-5.abs())\n")
+    let fallback = says("let a: Int? = none\nprint(a ?? 1 >= 2)\n")
+    let habit = says("for i in 0..=5 \{ print(i) \}\n")
+    var many = ""
+    for i in 0..60 {
+        let made = fs.create_dir("work\\many\\src").is_ok() and fs.write_text("work\\many\\src\\m{i}.reed", "pub fn f(n: Int) -> Int \{ n + {i} \}\n").is_ok()
+        if made { many += "import m{i}\n" }
+    }
+    _ = fs.write_text("work\\many\\reed.toml", "name = \"many\"\nversion = \"0.1.0\"\n")
+    _ = fs.write_text("work\\many\\src\\main.reed", many + "print(m1.f(1))\n")
+    let begin = time.now_ms()
+    let all = run(reed(), ["check", "work\\many\\src"])
+    let took = time.now_ms() - begin
+    [
+        simple("rc.8: `-5.abs()` is refused with help", minus.contains("(-5).abs()"), minus),
+        simple("rc.8: `a ?? 1 >= 2` is refused with help", fallback.contains("add parentheses"), fallback),
+        simple("rc.8: help for a habit from another language", habit.contains("0..n + 1"), habit),
+        judge("rc.8: 61 modules are checked in {took} ms", all, all.code == 0 and took < 10000),
+    ]
+}
+
+fn limits() -> List[Step] {
+    let base = "http://127.0.0.1:18473"
+    let both = task.all([
+        fn() {
+            _ = process.run_within(90000, reed(), ["run", "--allow-serve", "--allow-read=work", "--allow-write=work", "check\\limits.reed"])
+            let nothing: List[Step] = []
+            nothing
+        },
+        fn() {
+            var tries = 0
+            while tries < 80 and not http.get("{base}/").is_ok() {
+                time.sleep(250)
+                tries += 1
+            }
+            let ask = fn(p: Str) { match http.get(base + p) { ok(r) => "{r.status} {r.body.trim()}", err(e) => e.message } }
+            let query = ask("/endless")
+            let after = ask("/")
+            let memory = ask("/memory")
+            let last = ask("/")
+            _ = ask("/stop")
+            [
+                simple("rc.8: a database query without an end is stopped", query.starts_with("503") and after == "200 fine", "{query}; then: {after}"),
+                simple("rc.8: one request cannot use up the memory", memory.starts_with("503") and last == "200 fine", "{memory}; then: {last}"),
+            ]
+        },
+    ])
+    both[1]
+}
+
+fn debugger() -> Step {
+    let r = go(reed(), ["run", "--break=3", "check\\debug.reed"], "b\nc\n")
+    judge("The debugger in the terminal stops and shows a value", r, r.text.contains("b = 42") and r.text.contains("b is 42"))
+}
+
+fn code() -> List[Step] {
+    let there = run("cmd", ["/c", "code", "--version"])
+    if there.code != 0 { return [skipped("VS Code", "`code` was not found; if VS Code is installed, this is worth a line in the notes")] }
+    let v = run(reed(), ["vscode"])
+    let list = run("cmd", ["/c", "code", "--list-extensions", "--show-versions"])
+    let first = [
+        judge("VS Code: the extension installs", v, v.code == 0 and list.text.lower().contains("softreed")),
+    ]
+    if auto() { return first }
+    _ = run("cmd", ["/c", "code", "work\\projects\\plain"])
+    print("\nVS Code opens the small project `plain`. In it:")
+    print("  1. Open src, then main.reed. Trust the folder if VS Code asks.")
+    print("  2. Change `print` to `prnt` and wait a second. Change it back.")
+    print("  3. Click left of the number of a line with `print`: a red dot appears. Press F5.")
+    first.concat([
+        asked("VS Code: colors, and a red line below `prnt`", "Did the code have colors, and did `prnt` get a red line that went away again?"),
+        asked("VS Code: F5 stops at the red dot", "Did the program stop at the red dot, with the line marked?"),
+        asked("VS Code: values on the left", "Did the panel on the left show variables with values? (Then press F5 once more to end it.)"),
+    ])
+}
+
+fn portable() -> List[Step] {
+    let v = run(own(), ["version"])
+    let d = run(own(), ["doctor"])
+    let place = "work\\softreed-{version}-windows-x86_64\\self-check.txt"
+    if fs.exists(place) { _ = fs.remove_file(place) }
+    let s = run("cmd", ["/c", "check\\selfcheck.cmd"])
+    let text = match fs.read_text(place) { ok(t) => t, err(_) => s.text }
+    [
+        judge("Portable: starts without installing", v, v.text.contains(version)),
+        judge("Portable: reed doctor", d, d.code == 0 and d.text.contains("a portable copy")),
+        Step { name: "self-check.cmd", state: if text.contains("10 of 10") { State.Passed } else if is_block(text) { State.Blocked } else { State.Failed }, note: text.trim() },
+    ]
+}
+
+fn page() -> Step {
+    let html = "work\\projects\\page\\dist\\index.html"
+    if auto() { return simple("The page of the web project is there", fs.exists(html), "no {html}") }
+    _ = run("cmd", ["/c", "start", "", html])
+    asked("The app opens in your browser and its buttons work", "Your browser opens the app of the project `page`. Do its buttons do something?")
+}
+
+fn stop() -> Step {
+    if auto() { return skipped("Ctrl+C ends a server in peace", "nobody was asked") }
+    _ = run("cmd", ["/c", "start", "cmd", "/c", "check\\server.cmd"])
+    asked("Ctrl+C ends a server in peace", "A second window opens with a server. Press Ctrl+C there. Does it say `stopping` and `goodbye`?")
+}
+
+fn back(was: Str) -> List[Step] {
+    let b = run(reed(), ["upgrade", "--back"])
+    let now = installed()
+    let first = judge("Back to the version before ({was})", Ran { code: b.code, text: "{b.text}\ninstalled now: {now}", blocked: b.blocked }, now == was)
+    [first, install("And forward to {version} again", version, true)]
+}
+
+fn remove(before: List[Str]) -> List[Step] {
+    let r = run("{folder()}\\uninstall.exe", ["/S", "_?={folder()}"])
+    let gone = not fs.exists(reed()) and not fs.exists("{folder()}\\docs") and not fs.exists("{folder()}\\versions")
+    let list = run("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SoftReed"])
+    [
+        judge("Uninstalling removes the program and its documents", r, gone),
+        simple("It is gone from the list of programs", list.code != 0, list.text),
+        path_kept("Uninstalling leaves the rest of the Path alone", before, false),
+        simple("Your projects are still there", fs.exists("work\\projects\\plain\\src\\main.reed"), "work\\projects\\plain is gone"),
+    ]
+}
+
+// ---- the report ----
+
+fn private(text: Str) -> Str {
+    var out = text
+    for name in ["USERPROFILE", "HOME"] {
+        let home = env.get(name) ?? ""
+        if home.len() > 3 { out = out.replace(home, "~").replace(home.replace("\\", "/"), "~") }
+    }
+    let account = env.get("USERNAME") ?? ""
+    if account.len() > 1 { out = out.replace("\\{account}\\", "\\(account)\\") }
+    out
+}
+
+fn write(facts: List[Str], steps: List[Step], done: Bool) {
+    let count = fn(s: State) { steps.count(fn(x) { x.state == s }) }
+    var out = ["SoftReed {version}: check on Windows{if done { "" } else { " (NOT FINISHED)" }}", "", "{count(State.Passed)} passed, {count(State.Failed)} failed, {count(State.Blocked)} blocked by Windows, {count(State.Skipped)} skipped", ""]
+    out = out.concat(facts).concat([""]).concat(steps.map(fn(s) { "{word(s.state)} {s.name}" }))
+    let notes = steps.filter(fn(s) { s.note != "" })
+    if not notes.is_empty() {
+        out = out.concat(["", "What was said", "============="])
+        for s in notes { out = out.concat(["", "--- {s.name}", s.note]) }
+    }
+    match fs.write_text(report, private("\r\n".join(out).replace("\r\n", "\n").replace("\n", "\r\n")) + "\r\n") { ok(_) => (), err(e) => print("the report cannot be written: {e.message}") }
+}
+
+fn show(steps: List[Step]) { for s in steps { print("{word(s.state)} {s.name}") } }
+
+fn main() -> Result[()] {
+    print("\nSoftReed {version}: check on Windows. It takes about 15 minutes; you are needed for a few of them.")
+    print("Everything is written into {report} as it happens, so nothing is lost if you stop.\n")
+    var steps: List[Step] = []
+    let before = path_entries()
+    let backup_file = "work\\path-backup-{time.now_ms()}.reg"
+    let backup = run("reg", ["export", "HKCU\\Environment", backup_file, "/y"])
+    var was = installed()
+    let control = run("reg", ["query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy", "/v", "VerifiedAndReputablePolicyState"])
+    let facts = [
+        "Windows:            {run("cmd", ["/c", "ver"]).text}, {env.get("PROCESSOR_ARCHITECTURE") ?? "?"}",
+        "Smart App Control:  {if control.text.contains("0x1") { "on" } else if control.text.contains("0x2") { "trying out" } else if control.text.contains("0x0") { "off" } else { "not known" }} (only read, not changed)",
+        "SoftReed before:    {if was == "" { "none in the usual folder" } else { was }}",
+        "Time:               {time.now().text()}",
+    ]
+    let add = fn(have: List[Step], more: List[Step]) {
+        show(more)
+        let all = have.concat(more)
+        write(facts, all, false)
+        all
+    }
+    steps = add(steps, [sums(), simple("The Path was saved in {backup_file}", backup.code == 0 or before.is_empty(), backup.text)])
+    if steps[0].state != State.Passed {
+        print("\nThe files are not the ones that were made. Nothing was installed. Download the zip again.")
+        write(facts, steps, true)
+        return ok()
+    }
+    if was == "" or was == version {
+        print("\nInstalling {older} first, so that the upgrade can be tried...")
+        steps = add(steps, [install("Installs {older} on a computer without a different version", older, true)])
+        was = installed()
+    }
+    if not auto() {
+        print("\n>>> The installer of {version} opens now. Click Install, then Finish. It must NOT ask for an administrator.")
+        print("    A blue window `Windows protected your PC` is a warning, not a mistake: More info, then Run anyway.")
+        _ = input("    Press Enter to go on. ")
+    }
+    steps = add(steps, [install("The installer puts {version} over {was}", version, false)])
+    if installed() == version {
+        if not auto() { steps = add(steps, [asked("The installer looked right and asked for no administrator", "Did the installer work without a question for an administrator?")]) }
+        steps = add(steps, [path_kept("The installer keeps every entry of the Path and adds its own", before, true)])
+        let d = run(reed(), ["doctor"])
+        steps = add(steps, [judge("reed doctor finds nothing wrong", d, d.code == 0 and d.text.contains("is the one that was installed"))])
+        print("\nProjects of every kind; this takes a minute...")
+        steps = add(steps, projects())
+        steps = add(steps, [page()])
+        steps = add(steps, rules())
+        steps = add(steps, limits())
+        steps = add(steps, [debugger()])
+        var n = 1
+        while not auto() and n < 6 {
+            print("\n>>> An older project of yours? Drag its folder (with reed.toml) into this window and press Enter.")
+            let from = input("    It is copied first, without .env files; the original is not touched. Only Enter: go on. ") ?? ""
+            if from.trim() == "" { break }
+            steps = add(steps, [match old_project(from, n) { ok(s) => s, err(e) => simple("Your project {n}", false, e.message) }])
+            n += 1
+        }
+        steps = add(steps, code())
+        steps = add(steps, [stop()])
+        print("\nThe portable version and its own check; this takes a minute...")
+        steps = add(steps, portable())
+        if not auto() { steps = add(steps, [asked("A new terminal finds reed", "Open a NEW PowerShell and type `reed version`. Does it say {version}?")]) }
+        steps = add(steps, back(was))
+        steps = add(steps, remove(before))
+        steps = add(steps, [install("Installs again after it was removed", version, true), path_kept("And the Path is right once more", before, true)])
+        if not auto() {
+            let keep = (input("\n>>> Keep SoftReed {version} installed? (y / n) ") ?? "y").trim().lower()
+            if keep.starts_with("n") { _ = remove(before) }
+        }
+    }
+    write(facts, steps, true)
+    let bad = steps.count(fn(s) { s.state == State.Failed })
+    print("\nFinished. {if bad == 0 { "Nothing failed." } else { "{bad} step(s) failed; the report says why." }}")
+    print("Send the file {report} from this folder. It has no keys, and your name is taken out.")
+    ok()
+}

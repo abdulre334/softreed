@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SoftReed VERSION: check on Windows</title>
+<style>
+:root{color-scheme:light dark}
+body{font:17px/1.6 "Segoe UI",system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:2.5rem 1.25rem 5rem;color:light-dark(#14231c,#e8efe9);background:light-dark(#fbfcfa,#101a15)}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 .5rem}h2{font-size:1.3rem;margin:2.4rem 0 .6rem}
+code,pre{font:15px/1.6 Consolas,monospace;background:light-dark(#eef2ed,#1b2921);border-radius:4px;padding:.1em .3em}pre{padding:.8rem 1rem;overflow:auto}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:.55rem .6rem .55rem 0;border-bottom:1px solid light-dark(#d5ddd6,#2e3e35)}
+.wide{overflow-x:auto}li{margin:.4rem 0}a{color:light-dark(#0f6b4a,#5fd3a0)}
+</style></head><body>
+<h1>SoftReed VERSION: check on Windows</h1>
+<p>One file to start, one report at the end. About 15 minutes, and you are needed for a few of them. No administrator, and nothing of Windows is switched off.</p>
+
+<h2>What to do</h2>
+<ol>
+<li>Right-click the zip, then <b>Extract all</b>. Do not start it from inside the zip.</li>
+<li>Close VS Code and every program made with SoftReed.</li>
+<li>In the new folder, double-click <code>START-HERE.cmd</code>. If Windows asks whether to run a file from the internet, choose <b>Run</b>.</li>
+<li>Follow the window. It asks questions that only a person can answer, such as &ldquo;did the line turn red?&rdquo;. Answer <code>y</code>, <code>n</code> or <code>s</code> to skip.</li>
+<li>At the end, <code>SoftReed-Windows-Report.txt</code> opens and is also on the clipboard. Paste it into the chat.</li>
+</ol>
+<p>If you stop early, the report has everything up to that point. Starting again begins from the beginning; that does no harm.</p>
+
+<h2>A warning of Windows, or a mistake of SoftReed?</h2>
+<div class="wide"><table>
+<tr><th>What you see</th><th>What it is</th><th>What to do</th></tr>
+<tr><td>Blue window: &ldquo;Windows protected your PC&rdquo;</td><td>Warning. The file has no signature, so Windows does not know it.</td><td><b>More info</b>, then <b>Run anyway</b>. Only for these files, whose sums the check compares.</td></tr>
+<tr><td>&ldquo;An Application Control policy has blocked this file&rdquo;, or Smart App Control</td><td>Blocked by Windows. There is no button to allow it.</td><td>Nothing. The report says <code>BLOCKED</code>; send it. <b>Do not switch your protection off.</b> The remedy is a signed release.</td></tr>
+<tr><td>Defender puts the file away</td><td>Blocked by Windows, a false alarm.</td><td>Send the report and the name that Defender shows. Do not switch it off.</td></tr>
+<tr><td><code>FAILED</code> in the window</td><td>Probably a mistake of SoftReed.</td><td>Go on; the report says why.</td></tr>
+<tr><td><code>SKIPPED</code></td><td>Not tried. It does not count as passed.</td><td>Nothing.</td></tr>
+</table></div>
+
+<h2>What is checked, and what should happen</h2>
+<div class="wide"><table>
+<tr><th>Step</th><th>Expected</th></tr>
+<tr><td>Sums of the files</td><td>The same as in <code>files\SHA256SUMS.txt</code></td></tr>
+<tr><td>Installer over an older version</td><td>No question for an administrator; <code>reed version</code> says VERSION. Without an older version, OLDER is installed first.</td></tr>
+<tr><td>Path</td><td>Each of your entries is still there, in the same order, with SoftReed once</td></tr>
+<tr><td><code>reed doctor</code></td><td><code>0 failed</code></td></tr>
+<tr><td>New projects</td><td>Seven kinds; <code>run</code>, <code>test</code>, <code>build</code>, and a program as <code>.exe</code></td></tr>
+<tr><td>Your own projects</td><td>You drag a folder into the window. It is copied without <code>.env</code> and databases; the original is not touched.</td></tr>
+<tr><td>Repairs of VERSION</td><td>Refuses <code>-5.abs()</code>; endless query and endless memory get <code>503</code> while the server goes on</td></tr>
+<tr><td>Debugger</td><td>Stops at a line and shows a value, in the terminal and in VS Code</td></tr>
+<tr><td>VS Code</td><td>Colors, a red line for a mistake, F5 stops at the red dot</td></tr>
+<tr><td>App in the browser</td><td>Opens and its buttons work</td></tr>
+<tr><td>Portable version and <code>self-check.cmd</code></td><td><code>10 of 10</code>. It needs the internet, and Chrome for one step.</td></tr>
+<tr><td>Back, forward, remove, install again</td><td>The right version each time; Path and projects unharmed</td></tr>
+</table></div>
+
+<h2>What it changes on your computer</h2>
+<ul>
+<li>SoftReed in <code>%LOCALAPPDATA%\Programs\SoftReed</code>, its entry in your Path, its icon, its VS Code extension.</li>
+<li>The folder <code>work</code> next to this file. You can delete it afterwards.</li>
+<li>If you had another version, it is replaced. Removing SoftReed during the check also removes its kept older versions.</li>
+</ul>
+
+<h2>If something goes wrong</h2>
+<ul>
+<li><b>Your Path is damaged:</b> double-click the oldest <code>work\path-backup-….reg</code>, then sign out and in. Every run saves the Path before it changes anything.</li>
+<li><b>SoftReed does not work any more:</b> start <code>files\softreed-VERSION-windows-x86_64-setup.exe</code> yourself. For the older version, the one with OLDER.</li>
+<li><b>Go back to the version before:</b> <code>reed upgrade --back</code></li>
+<li><b>Remove it:</b> Settings, Apps, Installed apps, SoftReed, Uninstall. Your projects stay.</li>
+<li><b>The window hangs for more than five minutes:</b> close it. Send the report that is there; its first line says <code>NOT FINISHED</code>.</li>
+</ul>
+
+<h2>What is in the report</h2>
+<p>The version of Windows, whether Smart App Control is on (only read), the steps, and what programs said when a step failed. Your home folder and account name are replaced. Entries of your Path are counted, not written down. Nothing is sent by itself. Have a look at it before you send it.</p>
+</body></html>

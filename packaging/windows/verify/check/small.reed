@@ -1,0 +1,4 @@
+import std.server
+
+server.serve(0, [server.get("/", fn(_) { server.text("fine") })])?
+print("goodbye: the lines after the server still ran")

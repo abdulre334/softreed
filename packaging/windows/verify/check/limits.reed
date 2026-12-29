@@ -1,0 +1,27 @@
+// A server with a request that never ends, one that wants all memory, and an ordinary one.
+import std.env
+import std.server
+import std.sqlite
+
+const endless = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) AS n FROM c"
+
+fn main() -> Result[()] {
+    var limits = server.limits()
+    limits.database_ms = 800
+    limits.request_memory = 60000000
+    server.serve_limited(server.Options { address: "127.0.0.1", port: 18473, max_body: 1000 }, limits, fn(r) {
+        match r.path {
+            "/endless" => server.text("{sqlite.open(":memory:").expect("open").query(endless, []).is_ok()}")
+            "/memory" => {
+                var s = "x"
+                while true { s = s + s }
+                server.text(s)
+            }
+            "/stop" => {
+                env.exit(0)
+                server.text("")
+            }
+            _ => server.text("fine")
+        }
+    })
+}
