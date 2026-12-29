@@ -288,6 +288,7 @@ fn main() -> Result[()] {
     if quoted.contains("\"###") { return fail("a document has the sign that ends the text of the search") }
     // `https:docs/x.html` is an address next to the page, whatever the name of the site is.
     fs.write_text("search/index.reed", "// Made by src/main.reed from the documents.\npub const scheme = \"{scheme}\"\npub const text = r###\"{quoted}\"###\n")?
+    fs.create_dir("search/assets")?
     fs.write_bytes("search/assets/logo-dark.svg", fs.read_bytes("{root}/brand/logo-dark.svg")?)?
     let made = process.run("reed", ["build", "search/app.reed", "--out=out/search.html"])?
     if not made.is_ok() { return fail(made.errors) }
