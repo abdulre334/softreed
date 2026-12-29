@@ -15,11 +15,11 @@ This folder helps somebody from outside to review SoftReed. **No such review has
 
 ## The version to review
 
-Tag `v1.0.0-rc.7`, commit `ebf8890e3f0fd4a9fbbe9094dafd947dd4407267`. About 15,000 lines of Rust, 420 of JavaScript, and the library in SoftReed itself.
+Tag `v1.0.0-rc.8`; `git rev-parse v1.0.0-rc.8` tells its commit. About 16,500 lines of Rust, 420 of JavaScript, and the library in SoftReed itself.
 
 ```text
-git clone softreed-1.0.0-rc.7-history.bundle softreed
-cd softreed && git checkout v1.0.0-rc.7
+git clone softreed-1.0.0-rc.8-history.bundle softreed
+cd softreed && git checkout v1.0.0-rc.8
 cargo test --release
 FUZZ=100000 SEED=7 cargo test --release --test fuzz
 ```
@@ -45,6 +45,7 @@ What we would like to see broken: a program without `--allow-write` that writes;
 | Network, database, programs, listening closed by default | `every_new_power_needs_permission` |
 | `reed.toml` cannot widen a single file | `manifest_permissions_and_errors` |
 | The server against broken, long, slow and strange requests | `a_server_answers_and_survives` |
+| Queries without an end, memory, half requests, taking turns, large answers | `one_request_cannot_stop_a_server`, `endless_queries_do_not_keep_others_waiting`, `many_large_requests_share_what_there_is`, `unfinished_requests_are_limited`, unit tests in `src/server.rs`, `tests/load/load.py` |
 | Answers in pieces, a visitor who leaves, 40 slow visitors | `answers_that_come_bit_by_bit` |
 | Programs that never end | `programs_that_hang_can_be_stopped` |
 | Packages: changed files, moved tags, links, scripts, strange addresses, circles | `packages_from_git`, `packages_that_cannot_work`, `package_versions_conflicts_and_the_cache` |
@@ -62,7 +63,7 @@ What we would like to see broken: a program without `--allow-write` that writes;
 
 In this order:
 
-1. **The HTTP server** (`src/server.rs`, about 580 lines, our own). Request smuggling behind a proxy, limits, chunked answers, the change from 2 to 64 workers, ending.
+1. **The HTTP server** (`src/server.rs`, about 840 lines, our own). Request smuggling behind a proxy, chunked answers, the change from 2 to 64 workers, ending. **The limits of rc.8 are new:** who gives up a place, whose turn it is, and the counting of memory in `src/memory.rs` and `meter/`.
 2. **Paths** (`src/natives.rs`, `Perms`). The gap between checking and using; short names (`PROGRA~1`), junctions, UNC paths and letter case on a real Windows.
 3. **`reed upgrade` and the installers** (`src/setup.rs`, `packaging/`). Programs from outside end up being run. Nothing is signed.
 4. **Packages** (`src/package.rs`). `git` is started with addresses from other people.
@@ -72,7 +73,7 @@ In this order:
 8. **The debugger** (`src/dap.rs`): a port on `127.0.0.1`, a word in the environment.
 9. **`web/reed.wasm`**, a finished file in the sources. Does your build give the same behaviour?
 
-Out of scope, please: the VM is not a sandbox for hostile code against using up memory or time.
+Out of scope, please: the VM is not a sandbox for hostile code against using up memory or time. But one *visitor* who stops a server is in scope.
 
 ## What we ask for
 

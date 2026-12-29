@@ -42,6 +42,23 @@ python bench/run.py target/release/reed 15
 
 ## Against the candidate before
 
+In turns, 15 times each, the best in milliseconds. rc.8 counts the memory of every thread, which costs up to 6%:
+
+| | rc.7 | rc.8 |
+|---|---:|---:|
+| fib | 166 | 177 |
+| hello | 2 | 3 |
+| nbody | 247 | 252 |
+| parallel | 213 | 212 |
+| records | 857 | 878 |
+| sieve | 352 | 368 |
+| strings | 192 | 195 |
+| words | 303 | 307 |
+| **`reed check`, 201 modules, 73,601 lines** | **34,000** | **320** |
+| web server, requests a second, 8 visitors | not measured | about 18,500 |
+
+## rc.5 and rc.6
+
 In turns, 15 times each, median in milliseconds:
 
 | | rc.5 | rc.6 |

@@ -21,7 +21,7 @@ A request that reaches a limit cannot go on: this is a stop, not an error that a
 
 **Programs without a server have no limit for memory.** They belong to whoever starts them. A single text stays limited to 1 GB, now also for `a + b`.
 
-**What it costs.** Measured against rc.7, best of 9 runs each: between 0 and 3.3% ([benchmarks](../benchmarks.md)).
+**What it costs.** Measured against rc.7, best of 15 runs each: between 0 and 6%, most for programs that do nothing but call functions ([benchmarks](../benchmarks.md)).
 
 **Rejected.** A process for each request: safe, but far too slow for this server and different on Windows. A limit from the operating system for the whole program: then one request still ends all others. Refusing every address above a fixed number of connections: behind a proxy all visitors have the same address.
 

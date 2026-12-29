@@ -33,11 +33,14 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       # Compiler, command, packages, installing and going back, debugger, servers, documents, random programs.
       - run: cargo test --locked --release
+      - run: cargo test --locked --release -p softreed-meter
       - run: cargo run --locked --release -- test tests/reed
       - run: cargo run --locked --release -- test examples
       - run: cargo run --locked --release -- lint examples
       - run: cargo run --locked --release -- fmt --check lib
       - run: cargo run --locked --release -- doctor
+      - run: python3 tests/load/load.py target/release/reed 3
+        if: runner.os == 'Linux'
       - run: node tests/editor/extension.js target/release/reed
         if: runner.os != 'Windows'
       - run: node tests/editor/extension.js target/release/reed.exe

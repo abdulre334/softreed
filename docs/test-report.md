@@ -1,5 +1,36 @@
 # Test report
 
+## 1.0.0-rc.8, 29 December 2026
+
+| Linux, really run | Result |
+|---|---|
+| `cargo test --release`, and the crate `meter` | 123 and 1 passed, 0 failed |
+| `reed test tests/reed`, `reed test examples` | 49 and 19 passed |
+| `cargo clippy -D warnings`, `cargo fmt --check`, `reed lint examples` | nothing reported |
+| Damaged programs, a new seed | 20,000, no crash |
+| Chrome 159 | 84 checks passed |
+| `tests/editor/extension.js` | 8 of 8 |
+| Programs from the examples of 0.2.0 to rc.7; the owner's chat app and contrast extension | 103 files accepted; 12 tests pass |
+| `cargo audit`, 120 crates | no known vulnerability |
+| 160,000 requests from 8 addresses, some of them greedy | about 18,500 a second; memory, open files and threads stay the same from the first round to the fifth |
+
+**Attacks from several addresses**, 5 seconds each, while five ordinary visitors ask (`tests/load/load.py`, 2 processors):
+
+| Attack | rc.7: visitors who got no answer | rc.8 | rc.8: slowest answer |
+|---|---|---|---|
+| none | 0 of 1,205 | 0 of 1,200 | 2 ms |
+| 300 half requests, 1 address | 0 of 1,176 | 0 of 1,910 | 6 ms |
+| 1,200 half requests, 4 addresses | **552 of 998** | 0 of 1,846 | 1.0 s |
+| 100 endless queries | **5 of 5** | 0 of 645 | 72 ms |
+| 20 endless texts | **the server died** | 0 of 626 | 0.6 s |
+| 200 slow requests | 0 of 10, each waited 6 s | 0 of 1,910 | 3 ms |
+| readers who never read | 0 of 1,214, 2.6 GB of memory | 0 of 1,917, 0.7 GB | 7 ms |
+| broken requests | 0 of 915 | 0 of 1,423 | 1.0 s |
+
+The answers of a full second are the network code of Linux trying a connection again, not work of the server. During the endless texts the whole server used up to 2.4 GB for a moment, although the requests may hold 1 GB.
+
+<!-- packages rc.8 -->
+
 ## 1.0.0-rc.7, 29 December 2026
 
 | Linux, really run | Result |

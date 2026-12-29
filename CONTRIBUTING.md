@@ -12,6 +12,7 @@ Before you send a change:
 cargo fmt
 cargo clippy --all-targets
 cargo test --release
+python3 tests/load/load.py target/release/reed   # Linux; after changes to the server
 cargo run --release -- fmt --check lib
 cargo run --release -- doc --std > docs/library.md
 node tests/editor/extension.js target/release/reed

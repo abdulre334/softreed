@@ -1,6 +1,6 @@
 # Release and supply chain: security assessment
 
-Made on 29 December 2026 for 1.0.0-rc.7, **by the project itself. It is not an independent review.** The model of attackers is in the [security model](security-model.md#who-might-attack-and-what-stops-them).
+Made on 29 December 2026 for 1.0.0-rc.7 and brought up to rc.8, **by the project itself. It is not an independent review.** The model of attackers is in the [security model](security-model.md#who-might-attack-and-what-stops-them).
 
 ## What is inside
 
@@ -9,7 +9,7 @@ Made on 29 December 2026 for 1.0.0-rc.7, **by the project itself. It is not an i
 | Crates | 65 over all systems, exact versions and hashes in `Cargo.lock`. `cargo audit` against 1,701 advisories: no known problem |
 | Licences | MIT, Apache-2.0, ISC, BSD, Zlib, Unlicense. None asks to publish your own code. All texts: `THIRD-PARTY.txt` |
 | C and assembly | SQLite and `aws-lc` (TLS). They are the largest part that Rust does not protect |
-| Unsafe Rust of our own | none; `Cargo.toml` forbids it |
+| Unsafe Rust of our own | four blocks in `meter/`, which count memory ([why](adr/0035-limits-for-requests.md)); everywhere else `Cargo.toml` forbids it |
 | VS Code extension | no dependencies; one file of JavaScript |
 | Pages for the browser | one crate, `regex-lite` |
 | For building only | NSIS, zig, `markdown`; GitHub's own three actions, pinned to commits |
@@ -29,6 +29,20 @@ Made on 29 December 2026 for 1.0.0-rc.7, **by the project itself. It is not an i
 | Paths of the build computer | Removed from the programs, except names of public crates |
 | Secrets | `make.py` stops at files like `.env` or `.db` and at texts that look like keys. The whole Git history was searched for the same patterns: nothing |
 | Network | `reed` connects only for `add`, `fetch`, `update`, `upgrade ADDRESS`, and for programs that you allowed to |
+
+## What rc.8 corrected
+
+Three ways for one visitor to stop a server, found by our own assessment of rc.7. Two of them contradicted these documents.
+
+| | rc.7 | rc.8 | Test |
+|---|---|---|---|
+| **A1** A query without an end | ran for ever; 64 of them blocked the server | SQLite itself stops after 10 seconds of work for one request; the statement or transaction is undone | `one_request_cannot_stop_a_server`, `endless_queries_do_not_keep_others_waiting`, `a_task_can_end_the_work_of_a_database` |
+| **A2** One request uses up the memory | the system ended the server | 256 MB for each request, 1 GB for all | `one_request_cannot_stop_a_server` (13 ways), `many_large_requests_share_what_there_is` |
+| **A3** Half requests from one computer | nobody else got in for 20 seconds | 64 for each address; whoever has the most gives a place up; visitors take turns | `unfinished_requests_are_limited`, `nobody_can_take_all_places`, `clients_take_turns` |
+
+While testing we found a fourth: visitors who ask for large answers and never read them. Those answers count now, and such visitors are ended after 30 seconds. Attacks with several addresses: `tests/load/load.py`, results in the [test report](test-report.md).
+
+**Permissions and database access** were read again for these changes: a database still needs reading and writing for its folder, `ATTACH` stays refused, and each thread still has its own connection. After a stop the connection is closed, so nothing of a request stays open for the next one.
 
 ## Before the first push
 

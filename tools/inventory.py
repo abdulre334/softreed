@@ -29,7 +29,7 @@ out = f"""# Dependencies and unsafe code
 
 Made by `tools/inventory.py` from `Cargo.lock`. {len(rows)} crates are inside the programs for Windows, Linux and macOS together; each program has fewer.
 
-**Our own code has no unsafe Rust.** `Cargo.toml` forbids it for `src/`. The small crate `web/` only denies it, because exporting function names for the browser needs the attribute `no_mangle`; it has no `unsafe` block.
+**The compiler, the machine and the server have no unsafe Rust.** `Cargo.toml` forbids it for `src/`. The small crate `meter/` counts memory; its four `unsafe` blocks hand a call on to the allocator of the system ([why](../adr/0035-limits-for-requests.md)). The small crate `web/` only denies it, because exporting function names for the browser needs the attribute `no_mangle`; it has no `unsafe` block.
 
 {sum(r[5] > 0 for r in rows)} of the crates have unsafe code. The column counts places in the text, not mistakes. *C* is the size of C and assembly sources in the crate, not all of which is built.
 

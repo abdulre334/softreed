@@ -1,6 +1,6 @@
 # Is 1.0.0 ready?
 
-**No.** State of 29 December 2026, for 1.0.0-rc.7. A line is only *passed* if it was really run, for this version, on that system.
+**No.** State of 29 December 2026, for 1.0.0-rc.8. A line is only *passed* if it was really run, for this version, on that system.
 
 ## Blockers
 
@@ -12,7 +12,7 @@ These must be done before anything is called 1.0.0.
 | B2 | CI green on Windows and Linux at GitHub: compiler, library, examples, extension, Chrome | needs a private repository and the owner's yes | never run |
 | B3 | The *Release files* workflow: installer on a fresh Windows, packages on Ubuntu, Debian, Fedora, Rocky | the same | never run |
 | B4 | The name: a search in trademark registers, and a decision | owner | never done |
-| B5 | B1 to B3 once more for the **final** 1.0.0 files. rc.7 cannot be renamed; the version is inside | after B1 to B4 | open |
+| B5 | B1 to B3 once more for the **final** 1.0.0 files. rc.8 cannot be renamed; the version is inside | after B1 to B4 | open |
 | B6 | A way to report security problems that works. `SECURITY.md` points to a page that only a public repository has | owner | open |
 | B7 | Every failure from B1 to B3 is corrected and has a test, or is written down as a limitation that loses no data and opens no permission | project | open |
 
@@ -27,9 +27,9 @@ These must be done before anything is called 1.0.0.
 
 ## Everything, one by one
 
-| | Check | rc.7 |
+| | Check | rc.8 |
 |---|---|---|
-| **Windows** | Self-check on a real computer | rc.3 passed; **rc.7 not run** |
+| **Windows** | Self-check on a real computer | rc.3 passed; **rc.7 and rc.8 not run** |
 | | All tests | 105 of 108 under Wine, which proves nothing about Windows |
 | | Debugger, VS Code, Ctrl+C, PowerShell | **not run** |
 | **Linux** | All tests | passed |
@@ -50,8 +50,9 @@ These must be done before anything is called 1.0.0.
 | | Secrets in 797 versions of files | none ([how](security-assessment.md#before-the-first-push)) |
 | **Checksums** | `SHA256SUMS.txt` fits all 12 files | passed |
 | **Security** | `cargo audit` | nothing known |
+| | One visitor cannot stop a server: queries, memory, connections | passed on Linux, with several addresses |
 | | [Package for reviewers](security-review/README.md) | ready |
 | | Review from outside | **not done** |
-| **Older programs** | 87 files of all versions since 0.2, the chat app, the contrast extension | passed |
-| **Upgrade, going back** | rc.6 to rc.7 and back | Linux passed; Windows only under Wine |
+| **Older programs** | 103 files of all versions since 0.2, the chat app, the contrast extension | passed |
+| **Upgrade, going back** | rc.7 to rc.8 and back | Linux passed; Windows only under Wine |
 | **Limitations** | [Written down](known-limitations.md) | yes |
