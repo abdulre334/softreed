@@ -1,0 +1,16 @@
+import std.env
+
+fn count(text: Str) -> Map[Str, Int] {
+    var out: Map[Str, Int] = [:]
+    for word in text.lower().words() {
+        out[word] = (out.get(word) ?? 0) + 1
+    }
+    out
+}
+
+fn main() -> Result[()] {
+    let text = " ".join(env.args())
+    if text == "" { return fail("write some words behind the name") }
+    for word, times in count(text) { print("{times} x {word}") }
+    ok()
+}

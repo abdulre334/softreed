@@ -7,16 +7,28 @@ struct Entry {
     page: Str
     title: Str
     text: Str
+    kind: Str
     /// The same in small letters, so that typing stays fast.
     low_title: Str
     low: Str
 }
 struct State {
     question: Str
+    /// One of `kinds`.
+    kind: Str
     all: List[Entry]
 }
 enum Msg {
     Ask(Str)
+    Kind(Str)
+}
+
+const kinds = ["Everything", "Guides", "Library", "Examples", "Project"]
+fn kind(address: Str) -> Str {
+    if address.starts_with("docs/library") { return "Library" }
+    if address.starts_with("examples/") { return "Examples" }
+    let guides = ["install", "getting-started", "tutorials", "errors", "syntax", "spec", "concurrency", "cli", "web-apps", "backend", "ai-apps", "commands", "tools", "vscode", "packages", "ai-context", "features"]
+    if guides.any(fn(g) { address.starts_with("docs/{g}.html") }) { "Guides" } else { "Project" }
 }
 
 fn entries(text: Str) -> List[Entry] {
@@ -24,7 +36,7 @@ fn entries(text: Str) -> List[Entry] {
     for line in text.lines() {
         let p = line.split("\t")
         if p.len() == 4 {
-            out.push(Entry { address: p[0], page: p[1], title: p[2], text: p[3], low_title: p[2].lower(), low: "{p[1]} {p[2]} {p[3]}".lower() })
+            out.push(Entry { address: p[0], page: p[1], title: p[2], text: p[3], kind: kind(p[0]), low_title: p[2].lower(), low: "{p[1]} {p[2]} {p[3]}".lower() })
         }
     }
     out
@@ -35,17 +47,19 @@ struct Hit {
     entry: Entry
 }
 /// The best entries that have all the words.
-fn find(all: List[Entry], question: Str) -> List[Entry] {
+fn find(all: List[Entry], question: Str, wanted: Str) -> List[Entry] {
     let words = question.lower().words()
     if words.is_empty() { return [] }
     var hits: List[Hit] = []
     for e in all {
-        if words.all(fn(w) { e.low.contains(w) }) {
+        if (wanted == "Everything" or e.kind == wanted) and words.all(fn(w) { e.low.contains(w) }) {
             var points = if e.low_title == question.lower().trim() { 50 } else { 0 }
             for w in words {
                 if e.low_title.contains(w) { points += 10 }
                 if e.low_title.starts_with(w) { points += 5 }
                 if e.page.lower().contains(w) { points += 3 }
+                // Who looks for something wants to learn it, not to read its history.
+                if e.kind != "Project" { points += 4 }
             }
             hits.push(Hit { points: points, entry: e })
         }
@@ -54,40 +68,51 @@ fn find(all: List[Entry], question: Str) -> List[Entry] {
     hits.take(30).map(fn(h) { h.entry })
 }
 
-/// Some words around the place that fits.
-fn around(e: Entry, question: Str) -> Str {
+/// Some words around the place that fits: before, the word, after.
+fn around(e: Entry, question: Str) -> List[Str] {
     let word = question.lower().words().first() ?? ""
-    let at = (e.text.lower().find(word) ?? 0) - 50
-    let from = at.max(0)
-    let part = e.text.slice(from, (from + 170).min(e.text.len()))
-    "{if from > 0 { "... " } else { "" }}{part}{if from + 170 < e.text.len() { " ..." } else { "" }}"
+    let at = e.text.lower().find(word) ?? -1
+    if at < 0 { return [e.text.slice(0, e.text.len().min(170)), "", ""] }
+    let from = (at - 60).max(0)
+    let to = (at + 120).min(e.text.len())
+    let end = (at + word.len()).min(e.text.len())
+    ["{if from > 0 { "... " } else { "" }}{e.text.slice(from, at)}", e.text.slice(at, end), "{e.text.slice(end, to.max(end))}{if to < e.text.len() { " ..." } else { "" }}"]
 }
 
 fn go(label: Str, address: Str) -> web.Node[Msg] { web.link(label, index.scheme + address) }
 
+fn hit(e: Entry, question: Str) -> web.Node[Msg] {
+    let part = around(e, question)
+    web.box("hit", [
+        web.box("name", [go(e.title, e.address), web.cell(if e.page == e.title { e.kind } else { "{e.kind}, {e.page}" }).class("from")]),
+        web.box("part", [web.cell(part[0]), web.cell(part[1]).class("found"), web.cell(part[2])])
+    ])
+}
+
 fn view(s: State) -> web.Node[Msg] {
-    let found = find(s.all, s.question)
-    let state = if s.question.trim() == "" {
-        "Type a word, for example match, server.stream or Path."
+    let found = find(s.all, s.question, s.kind)
+    let empty = s.question.trim() == ""
+    let state = if empty {
+        "{s.all.len()} parts of {Set.from(s.all.map(fn(e) { e.page })).len()} documents. Type a word, or begin with one of these:"
     } else if found.is_empty() {
-        "Nothing has all of these words. Try fewer, or another word."
+        "Nothing here has all of these words. Try fewer, another word, or Everything."
     } else if found.len() == 30 {
         "The best 30 places"
     } else {
         "{found.len()} place{if found.len() == 1 { "" } else { "s" }}"
     }
+    let ideas = ["match", "Result", "permission", "server.limits", "breakpoint", "Path"].map(fn(w) { web.button_as(web.Look.Quiet, w, Msg.Ask(w)) })
     web.screen("Search | SoftReed", [
         web.header([
             web.image("assets/logo-dark.svg", "SoftReed"),
-            web.navigation([go("Start page", "index.html"), go("Learn", "docs/getting-started.html"), go("Library", "docs/library.html"), go("Examples", "examples/index.html")])
+            web.navigation([go("Start page", "index.html"), go("Documents", "docs/index.html"), go("Library", "docs/library.html"), go("Examples", "examples/index.html")]).described("Main places")
         ]),
         web.content([
             web.heading("Search"),
             web.field("Search all documents", s.question, Msg.Ask),
+            web.tabs(kinds, s.kind, Msg.Kind),
             web.note(state),
-            web.list(found.map(fn(e) {
-                web.box("hit", [go(e.title, e.address), web.cell(e.page).class("from"), web.text(around(e, s.question))])
-            }))
+            if empty { web.row(ideas) } else { web.list(found.map(fn(e) { hit(e, s.question) })) }
         ]),
         web.footer([web.note("A SoftReed app: it runs in your browser, and what you type stays there. Results open in a new tab.")])
     ])
@@ -95,15 +120,25 @@ fn view(s: State) -> web.Node[Msg] {
 
 fn update(old: State, msg: Msg) -> State {
     var s = old
-    match msg { Msg.Ask(text) => s.question = text }
+    match msg {
+        Msg.Ask(text) => s.question = text
+        Msg.Kind(name) => s.kind = name
+    }
     s
 }
 
-fn main() { web.run(State { question: "", all: entries(index.text) }, view, update) }
+fn main() { web.run(State { question: "", kind: "Everything", all: entries(index.text) }, view, update) }
 
 test "the title counts most, and all words must be there" {
     let all = entries("a.html\tBook\tMaps\tkeys and lists\nb.html\tBook\tOther\tmaps are here\nc.html\tBook\tLists\tnothing\n")
-    assert_eq(find(all, "MAPS").map(fn(e) { e.address }), ["a.html", "b.html"])
-    assert_eq(find(all, "maps lists").map(fn(e) { e.address }), ["a.html"])
-    assert_eq(find(all, "  ").len(), 0)
+    assert_eq(find(all, "MAPS", "Everything").map(fn(e) { e.address }), ["a.html", "b.html"])
+    assert_eq(find(all, "maps lists", "Everything").map(fn(e) { e.address }), ["a.html"])
+    assert_eq(find(all, "  ", "Everything").len(), 0)
+}
+
+test "kinds, and the words around" {
+    let all = entries("docs/library.html#x\tLibrary\tMaps\tkeys\nexamples/a.html\tA\tMaps\tkeys\nCHANGELOG.html\tC\tMaps\tkeys\n")
+    assert_eq(find(all, "maps", "Library").len(), 1)
+    assert_eq(all.map(fn(e) { e.kind }), ["Library", "Examples", "Project"])
+    assert_eq(around(all[0], "ey"), ["k", "ey", "s"])
 }

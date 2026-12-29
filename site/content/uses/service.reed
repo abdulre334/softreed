@@ -1,0 +1,27 @@
+import std.json
+import std.server
+import std.sqlite
+
+struct Note { text: Str }
+
+fn add(db: sqlite.Db, r: server.Request) -> Result[server.Response] {
+    let note: Note = json.to(r.json()?)?
+    let made = db.execute("INSERT INTO note (text) VALUES (?)", [sqlite.text(note.text)])?
+    ok(server.reply(json.of(["id": made.id])).with_status(201))
+}
+
+fn routes(db: sqlite.Db) -> List[server.Route] {
+    [server.post("/notes", fn(r) {
+        match add(db, r) { ok(a) => a, err(e) => server.problem(400, e.message) }
+    })]
+}
+
+test "a note is stored, and a broken one is refused" {
+    let db = sqlite.open(":memory:")?
+    _ = db.migrate(["CREATE TABLE note (id INTEGER PRIMARY KEY, text TEXT NOT NULL)"])?
+    var r = server.request("POST", "/notes", r#"{"text": "tea"}"#)
+    r.headers = ["content-type": "application/json"]
+    assert_eq(server.dispatch(routes(db), r).status, 201)
+    r.body = "\{\}"
+    assert_eq(server.dispatch(routes(db), r).status, 400)
+}

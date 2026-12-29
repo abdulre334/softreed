@@ -38,7 +38,8 @@ apps = ["search.html", "playground.html", "apps/calculator.html", "apps/expenses
 pages = sorted(p.relative_to(out).as_posix() for p in out.rglob("*.html"))
 documents = [p for p in pages if p not in apps]
 texts = {p: (out / p).read_text("utf-8") for p in documents}
-check("no document has a script, a style inside, or an event", not [p for p, t in texts.items() if re.search(r"<script|<style|<iframe|<form|\sstyle=|\son\w+=|javascript:", re.sub(r"<pre.*?</pre>|<code>.*?</code>", "", t, flags=re.S))])
+check("no document has a script, a style inside, or an event", not [p for p, t in texts.items() if p != "try.html" and re.search(r"<script|<style|<iframe|<form|\sstyle=|\son\w+=|javascript:", re.sub(r"<pre.*?</pre>|<code>.*?</code>", "", t, flags=re.S))])
+check("only the playground page has a frame, and only from this site", texts["try.html"].count("<iframe") == 1 and "frame-src 'self'" in texts["try.html"] and not re.search(r"<script|\son\w+=", texts["try.html"]))
 check("every document has the strict rule", all("default-src 'none'" in t.split('<body')[0] and "script-src" not in t.split('<body')[0] for t in texts.values()))
 check("nothing is loaded from elsewhere", not [p for p, t in texts.items() if re.search(r"(src|rel='(stylesheet|preload|icon)' href)='(https?:)?//", t)])
 check("one h1, a title and a description each", all(t.count("<h1") == 1 and "<title>" in t and "name='description' content='" in t and "content=''" not in t for t in texts.values()), [p for p, t in texts.items() if t.count("<h1") != 1 or "content=''" in t])
@@ -60,16 +61,23 @@ with sync_playwright() as p:
     check("the browser asks only this server", not foreign, foreign)
     check("nothing is wider than a phone of 360 pixels", not wide, wide)
     r = g.goto(base + "index.html")
-    check("headers", r.headers.get("x-content-type-options") == "nosniff" and r.headers.get("x-frame-options") == "DENY" and r.headers.get("referrer-policy") == "no-referrer", r.headers)
+    check("headers", r.headers.get("x-content-type-options") == "nosniff" and r.headers.get("x-frame-options") == "SAMEORIGIN" and r.headers.get("referrer-policy") == "no-referrer", r.headers)
     for scheme in ("light", "dark"):
         a = fresh(scheme=scheme, free=True); found = {}
-        for f in documents if scheme == "light" else ["index.html", "docs/backend.html", "docs/library.html", "docs/errors.html", "download.html", "examples/index.html", "examples/chat.html", "licence.html"]:
+        for f in documents if scheme == "light" else ["index.html", "docs/backend.html", "docs/library.html", "docs/errors.html", "download.html", "examples/index.html", "examples/chat.html", "licence.html", "docs/index.html", "docs/features.html"]:
             a.goto(base + f); a.evaluate(axe)
             for v in a.evaluate("axe.run({runOnly:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa','best-practice']})")["violations"]:
                 found.setdefault(v["id"], (f, v["nodes"][0]["html"][:160], len(v["nodes"])))
         check(f"accessibility, {scheme}", not found, found)
     off = fresh(java_script_enabled=False); off.goto(base + "docs/spec.html"); check("documents work without JavaScript", "SoftReed" in off.inner_text("main"))
-    m.goto(base + "docs/spec.html"); m.click("summary"); m.click(".small a:has-text('Packages')"); m.wait_for_url("**/docs/packages.html"); check("the menu of documents on a phone", True)
+    m.goto(base + "docs/spec.html"); m.click("summary"); m.click(".small a:has-text('Packages')"); m.wait_for_url("**/docs/packages.html"); check("the list of documents on a phone", True)
+    m.click(".burger"); check("the menu on a phone opens", m.is_visible("#all .quick")); m.keyboard.press("Escape"); check("and closes with Escape", not m.is_visible("#all"))
+    m.click(".burger"); m.click("#all .columns a:has-text('Benchmarks')"); m.wait_for_url("**/docs/benchmarks.html"); check("and leads to a document", True)
+    g.goto(base + "docs/tools.html"); g.focus(".menu button"); g.keyboard.press("Enter"); check("the panel opens with the keyboard", g.is_visible("#all .columns")); g.mouse.click(700, 840); check("and closes with a click beside it", not g.is_visible("#all"))
+    g.goto(base + "index.html"); g.focus("#use0"); g.keyboard.press("ArrowDown"); check("the four programs change with the arrow keys", g.is_visible(".u1") and not g.is_visible(".u0"))
+    links = g.locator(".bed a"); wrong = [links.nth(i).get_attribute("href") for i in range(links.count()) if f"id='{links.nth(i).get_attribute('href').split('#')[1]}'" not in texts["docs/library.html"]]
+    check(f"{links.count()} reeds lead to their modules", links.count() > 10 and not wrong, wrong)
+    still = fresh(reduced_motion="reduce"); still.goto(base + "index.html"); check("no movement for who does not want it", still.evaluate("getComputedStyle(document.querySelector('.reed')).transitionDuration") == "0s")
     g.goto(base + "index.html"); g.keyboard.press("Tab"); check("the first Tab offers to skip the menu", g.evaluate("document.activeElement.textContent") == "Skip to the content")
     # ---- programs ----
     q = fresh(); q.goto(base + "search.html"); q.wait_for_selector("input")
@@ -78,10 +86,11 @@ with sync_playwright() as p:
     a = fresh(free=True); a.goto(base + "search.html"); a.fill("input", "limits"); a.wait_for_selector(".hit"); a.evaluate(axe); v = a.evaluate("axe.run()")["violations"]; check("accessibility of the search", not v, [(x["id"], x["nodes"][0]["html"][:200]) for x in v])
     with q.context.expect_page() as opened: q.click(".hit a")
     check("a result opens its page on this server", opened.value.url.startswith(base) and ".html" in opened.value.url, opened.value.url)
-    q.fill("input", "zzzz"); q.wait_for_selector("text=Nothing has all of these words"); check("and says so if there is nothing", True)
+    q.fill("input", "zzzz"); q.wait_for_selector("text=Nothing here has all of these words"); check("and says so if there is nothing", True)
     q.fill("input", "<img src=x onerror=alert(1)>"); q.wait_for_timeout(300); check("what is typed stays text", q.locator("main img").count() == 0)
     check("search: no error, nothing sent", not q.wrong and all(u.startswith((base, "data:", "blob:")) for u in q.asked), (q.wrong, q.asked))
-    y = fresh(); y.goto(base + "playground.html"); y.click("button:has-text('Run')"); y.wait_for_timeout(1500); check("the playground runs a program", "Hello" in y.inner_text("body") and not y.wrong, y.wrong)
+    y = fresh(); y.goto(base + "try.html"); f = y.frame_locator("iframe"); f.locator("button:has-text('Run')").click(); y.wait_for_timeout(1500); check("the playground runs a program inside the site", "Hello, world" in f.locator("body").inner_text() and not y.wrong, y.wrong)
+    q.fill("input", "tasks"); q.click("text=Library >> nth=-1"); q.wait_for_timeout(200)
     for f in apps[2:]:
         e = fresh(); e.goto(base + f); e.wait_for_selector("h1"); check(f"{f} starts", not e.wrong, e.wrong)
     n = fresh(); r = n.goto(base + "404.html"); check("the page for a wrong address", "does not exist" in n.inner_text("h1"))

@@ -5,6 +5,7 @@ pub struct Entry {
     /// Without the ending: `docs/spec`.
     pub file: Str
     pub label: Str
+    pub about: Str
 }
 pub struct Group {
     pub name: Str
@@ -12,56 +13,57 @@ pub struct Group {
 }
 
 fn group(name: Str, entries: List[List[Str]]) -> Group {
-    Group { name: name, entries: entries.map(fn(e) { Entry { file: e[0], label: e[1] } }) }
+    Group { name: name, entries: entries.map(fn(e) { Entry { file: e[0], label: e[1], about: e[2] } }) }
 }
 
 /// The order here is the order of the menu and of the links at the end of each page.
 pub fn groups() -> List[Group] {
     [
         group("Start", [
-            ["docs/install", "Install"],
-            ["docs/getting-started", "Getting started"],
-            ["docs/tutorials", "Three small projects"],
-            ["docs/errors", "Errors explained"],
+            ["docs/install", "Install", "Windows and Linux, step by step, and how to remove it again"],
+            ["docs/getting-started", "Getting started", "The first program, a project, an app. A quarter of an hour"],
+            ["docs/tutorials", "Three small projects", "A word counter, a shopping list, the same list for a family"],
+            ["docs/errors", "Errors explained", "What the messages mean, and what is different from other languages"],
         ]),
         group("Language", [
-            ["docs/syntax", "Syntax at a glance"],
-            ["docs/spec", "Specification"],
-            ["docs/library", "Standard library"],
-            ["docs/concurrency", "Several things at once"],
+            ["docs/syntax", "Syntax at a glance", "The whole language on one page"],
+            ["docs/spec", "Specification", "The exact rules"],
+            ["docs/library", "Standard library", "Every module and every function"],
+            ["docs/concurrency", "Several things at once", "Tasks, channels, time limits"],
         ]),
         group("Build", [
-            ["docs/cli", "Programs for the terminal"],
-            ["docs/web-apps", "Apps in the browser"],
-            ["docs/backend", "Services and databases"],
-            ["docs/ai-apps", "Apps with an AI service"],
-            ["examples/index", "Examples"],
+            ["docs/cli", "Programs for the terminal", "Arguments, files, questions, one file for others"],
+            ["docs/web-apps", "Apps in the browser", "State, view, messages; your own design"],
+            ["docs/backend", "Services and databases", "Routes, SQLite, accounts, limits, going public"],
+            ["docs/ai-apps", "Apps with an AI service", "The key stays on the server"],
+            ["examples/index", "Examples", "Eleven programs with all their code"],
         ]),
         group("Tools", [
-            ["docs/commands", "All commands"],
-            ["docs/tools", "Tests, lint, debugger"],
-            ["docs/vscode", "VS Code"],
-            ["docs/packages", "Packages"],
-            ["docs/ai-context", "For AI assistants"],
+            ["docs/commands", "All commands", "Everything that <code>reed</code> can do"],
+            ["docs/tools", "Tests, lint, debugger", "Tests, lint, debugger, documentation"],
+            ["docs/vscode", "VS Code", "Errors while you type, F5, all tests"],
+            ["docs/packages", "Packages", "From folders and Git, with versions"],
+            ["docs/ai-context", "For AI assistants", "One file to give to an assistant"],
         ]),
         group("Trust", [
-            ["SECURITY", "Security policy"],
-            ["docs/security-model", "Security model"],
-            ["docs/security-assessment", "Security of releases"],
-            ["docs/known-limitations", "Known limitations"],
-            ["docs/test-report", "Test report"],
-            ["docs/benchmarks", "Benchmarks"],
+            ["docs/features", "What works today", "Available, experimental, planned, not supported"],
+            ["SECURITY", "Security policy", "What counts, and where to report it"],
+            ["docs/security-model", "Security model", "What a program may do, and who might attack"],
+            ["docs/security-assessment", "Security of releases", "What was looked at, and what is open"],
+            ["docs/known-limitations", "Known limitations", "What is missing, all of it"],
+            ["docs/test-report", "Test report", "What was really run, and where"],
+            ["docs/benchmarks", "Benchmarks", "Against Python, Lua, Go, Rust and TypeScript"],
         ]),
         group("Project", [
-            ["docs/roadmap", "Roadmap"],
-            ["docs/release-notes", "Release notes"],
-            ["CHANGELOG", "Changelog"],
-            ["docs/migrating", "Moving to a new version"],
-            ["docs/compatibility", "Compatibility"],
-            ["CONTRIBUTING", "Contributing"],
-            ["docs/adr/index", "Decisions"],
-            ["docs/architecture", "How it is built"],
-            ["licence", "Licences"],
+            ["docs/roadmap", "Roadmap", "What comes next, and what may never"],
+            ["docs/release-notes", "Release notes", "This candidate in short"],
+            ["CHANGELOG", "Changelog", "Every change"],
+            ["docs/migrating", "Moving to a new version", "What to change in your programs"],
+            ["docs/compatibility", "Compatibility", "What stays the same, and for how long"],
+            ["CONTRIBUTING", "Contributing", "How to help"],
+            ["docs/adr/index", "Decisions", "Why it is as it is"],
+            ["docs/architecture", "How it is built", "From text to a running program"],
+            ["licence", "Licences", "MIT or Apache-2.0"],
         ]),
     ]
 }
@@ -77,33 +79,66 @@ pub struct Site {
 /// `../` as often as needed to come from `file` to the start.
 pub fn up(file: Str) -> Str { "../".repeat(file.split("/").len() - 1) }
 
-fn menu(file: Str, u: Str) -> Str {
-    let first = groups().take(4)
-    let inside = fn(from: Int, to: Int) { first.slice(from, to).any(fn(g) { g.entries.any(fn(e) { e.file == file }) }) }
-    let entry = fn(target: Str, label: Str, on: Bool) {
-        "<a href='{u}{target}.html'{if on { " aria-current='true'" } else { "" }}>{label}</a>"
-    }
+/// The few places that everybody needs; the rest is in the panel.
+fn main_links(file: Str, u: Str) -> Str {
+    let entry = fn(target: Str, label: Str, on: Bool) { "<a href='{u}{target}.html'{if on { " aria-current='true'" } else { "" }}>{label}</a>" }
     "".join([
-        entry("docs/getting-started", "Learn", inside(0, 1) or ["docs/syntax", "docs/spec", "docs/concurrency", "docs/cli", "docs/web-apps", "docs/backend", "docs/ai-apps"].contains(file)),
         entry("docs/library", "Library", file == "docs/library"),
         entry("examples/index", "Examples", file.starts_with("examples/")),
-        entry("playground", "Playground", false),
+        entry("try", "Playground", file == "try"),
         entry("download", "Download", file == "download"),
-        "<a class='find' href='{u}search.html'>Search</a>",
+    ])
+}
+
+fn columns(file: Str, u: Str, level: Str) -> Str {
+    "".join(groups().map(fn(g) {
+        let links = "".join(g.entries.map(fn(e) { "<li><a href='{u}{e.file}.html'{if e.file == file { " aria-current='page'" } else { "" }}>{e.label}</a></li>" }))
+        "<div><{level}>{g.name}</{level}><ul>{links}</ul></div>"
+    }))
+}
+
+/// The panel opens and closes without a script: `popover` is a part of HTML. It closes with
+/// Esc, with a click beside it, and when another place gets the focus.
+fn header(file: Str, u: Str) -> Str {
+    let learning = file.starts_with("docs/") and file != "docs/library"
+    "\n".join([
+        "<header class='top'><div class='wide'>",
+        "<a class='brand' href='{u}index.html'><picture><source srcset='{u}brand/logo-dark.svg' media='(prefers-color-scheme: dark)'><img src='{u}brand/logo.svg' width='148' height='36' alt='SoftReed, start page'></picture></a>",
+        "<nav class='menu' aria-label='Main menu'><button type='button' popovertarget='all'{if learning { " class='on'" } else { "" }}>Documents</button>{main_links(file, u)}</nav>",
+        "<a class='find' href='{u}search.html'><svg viewBox='0 0 20 20' aria-hidden='true'><path d='M13 13l5 5M14.5 8.2a6.2 6.2 0 1 1-12.4 0 6.2 6.2 0 0 1 12.4 0z'/></svg>Search</a>",
+        "<button class='burger' type='button' popovertarget='all'>Menu</button>",
+        "</div></header>",
+        "<div id='all' class='panel' popover><div class='wide'>",
+        "<nav class='quick' aria-label='Main places'>{main_links(file, u)}<a href='{u}search.html'>Search</a></nav>",
+        "<nav class='columns' aria-label='All documents'>{columns(file, u, "h2")}</nav>",
+        "<p><a href='{u}docs/index.html'>All documents with a line about each</a></p>",
+        "</div></div>",
     ])
 }
 
 fn foot(site: Site, u: Str) -> Str {
-    let column = fn(g: Group) {
-        let links = "".join(g.entries.map(fn(e) { "<li><a href='{u}{e.file}.html'>{e.label}</a></li>" }))
-        "<div><h2>{g.name}</h2><ul>{links}</ul></div>"
-    }
     "\n".join([
         "<footer class='foot'><div class='wide'>",
-        "<nav class='columns' aria-label='All pages'>{"".join(groups().map(column))}</nav>",
-        "<p>SoftReed {site.version} is free: MIT or Apache-2.0. This site is written in SoftReed. It sets no cookies, loads nothing from elsewhere and counts nobody.</p>",
+        "<div class='about'><img src='{u}brand/logo-dark.svg' width='180' height='44' alt='SoftReed' loading='lazy'>",
+        "<p>One language, one program, one page of syntax. Free under MIT or Apache-2.0.</p>",
+        "<p>Version {site.version}, a release candidate. <a href='{u}docs/features.html'>What works today</a></p></div>",
+        "<nav class='columns' aria-label='All pages'>{columns("", u, "h2")}</nav>",
+        "<p class='small-print'>The pages, the search and the pictures of reeds are made by <a href='{u}docs/adr/0037-website.html'>a SoftReed program</a>. No cookies, nothing from other servers, nobody is counted.</p>",
         "</div></footer>",
     ])
+}
+
+/// All documents, with a line about each.
+pub fn overview() -> markdown.Page {
+    let parts = "".join(groups().map(fn(g) {
+        let rows = "".join(g.entries.map(fn(e) { "<li><a href='../{e.file}.html'>{e.label}</a><span>{e.about}</span></li>" }))
+        "<h2 id='{g.name.lower()}'>{g.name}</h2><ul class='index'>{rows}</ul>"
+    }))
+    markdown.Page {
+        title: "Documents",
+        html: "<h1 id='documents'>Documents</h1><p>New here? <a href='getting-started.html'>Getting started</a>. In a hurry? <a href='syntax.html'>The syntax on one page</a>. Every document is also in each package and works offline.</p>{parts}",
+        headings: groups().map(fn(g) { markdown.Heading { level: 2, text: g.name, id: g.name.lower() } })
+    }
 }
 
 /// A whole page. `file` is its place without the ending.
@@ -111,7 +146,9 @@ pub fn page(site: Site, file: Str, title: Str, about: Str, class: Str, body: Str
     let u = if file == "404" { "/" } else { up(file) }
     // The strictest rule there is: no script at all, from nobody. Only the search, the
     // playground and the example apps are programs, and they have a rule of their own.
-    let rule = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    // One page shows the playground, a page of this site, inside a frame.
+    let frames = if file == "try" { " frame-src 'self';" } else { "" }
+    let rule = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self';{frames} base-uri 'none'; form-action 'none'"
     let name = if file == "index" { title } else { "{title} | SoftReed" }
     "\n".join([
         "<!doctype html>",
@@ -125,20 +162,18 @@ pub fn page(site: Site, file: Str, title: Str, about: Str, class: Str, body: Str
         "<meta property='og:title' content='{markdown.escape(name)}'>",
         "<meta property='og:description' content='{markdown.escape(about)}'>",
         "<meta property='og:image' content='{site.base}/brand/social-preview.png'>",
-        "<meta name='theme-color' content='#0b3f2d'>",
+        "<meta name='theme-color' content='#e3ede6' media='(prefers-color-scheme: light)'>",
+        "<meta name='theme-color' content='#0b1712' media='(prefers-color-scheme: dark)'>",
         "<link rel='icon' href='{u}brand/favicon.svg'>",
         "<link rel='preload' href='{u}fonts/sans-400.woff2' as='font' type='font/woff2' crossorigin>",
-        "<link rel='preload' href='{u}fonts/condensed-600.woff2' as='font' type='font/woff2' crossorigin>",
+        "<link rel='preload' href='{u}fonts/display-800.woff2' as='font' type='font/woff2' crossorigin>",
         "<link rel='preload' href='{u}fonts/sans-600.woff2' as='font' type='font/woff2' crossorigin>",
         "<link rel='preload' href='{u}fonts/mono-400.woff2' as='font' type='font/woff2' crossorigin>",
         "<link rel='stylesheet' href='{u}site.css?{site.mark}'>",
         "</head>",
         "<body class='{class}'>",
         "<a class='skip' href='#main'>Skip to the content</a>",
-        "<header class='top'><div class='wide'>",
-        "<a class='brand' href='{u}index.html'><img src='{u}brand/logo-dark.svg' width='148' height='36' alt='SoftReed, start page'></a>",
-        "<nav class='menu' aria-label='Main menu'>{menu(file, u)}</nav>",
-        "</div></header>",
+        header(file, u),
         body,
         foot(site, u),
         "</body>",
@@ -163,7 +198,7 @@ pub fn document(site: Site, file: Str, p: markdown.Page) -> Str {
     let on_page = if parts.len() < 2 { "" } else {
         "<nav class='parts' aria-label='On this page'><h2>On this page</h2><ul>{"".join(parts.map(fn(h) { "<li><a href='#{h.id}'>{markdown.escape(h.text)}</a></li>" }))}</ul></nav>"
     }
-    let place = match groups().find(own) { some(g) => "<p class='place'>{g.name}</p>", none if file.starts_with("examples/") => "<p class='place'><a href='{u}examples/index.html'>Examples</a></p>", none => "<p class='place'><a href='{u}docs/adr/index.html'>Project</a></p>" }
+    let place = match groups().find(own) { some(g) => "<p class='place'>{g.name}</p>", none if file.starts_with("examples/") => "<p class='place'><a href='{u}examples/index.html'>Examples</a></p>", none if file == "docs/index" => "", none => "<p class='place'><a href='{u}docs/adr/index.html'>Project</a></p>" }
     let near = fn(e: Entry?, word: Str, class: Str) {
         match e { some(e) => "<a class='{class}' href='{u}{e.file}.html'><span>{word}</span>{e.label}</a>", none => "<span></span>" }
     }

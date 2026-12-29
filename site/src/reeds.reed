@@ -1,0 +1,114 @@
+// The picture of the start page: one reed for each module of the standard library, as high as
+// the module is large, with one blade of grass for each of its functions. It is drawn from
+// docs/library.md, so it changes when the library does.
+import markdown
+
+pub struct Module {
+    /// `std.fs`, or `core` for what needs no import.
+    pub name: Str
+    pub functions: Int
+}
+
+/// Reads the headings and declarations of the reference.
+pub fn modules(library: Str) -> List[Module] {
+    var out: List[Module] = []
+    for line in library.lines() {
+        if line.starts_with("## ") {
+            let name = line.slice(3, line.len())
+            out.push(Module { name: if name.starts_with("std.") { name } else { "core" }, functions: 0 })
+        } else if line.starts_with("fn ") and not out.is_empty() {
+            out[out.len() - 1].functions += 1
+        }
+    }
+    out
+}
+
+/// Numbers that look random and are the same in every run.
+struct Dice { seed: Int }
+fn roll(mut d: Dice, from: Int, to: Int) -> Int {
+    d.seed = (d.seed * 1103515245 + 12345) % 2147483648
+    from + d.seed / 65536 % (to - from)
+}
+
+const width = 1440
+const water = 430
+
+fn root(n: Int) -> Int { n.to_float().sqrt().round().to_int() ?? 0 }
+
+fn blade(mut d: Dice, x: Int, high: Int, room: Int) -> Str {
+    let foot = x + roll(mut d, -room, room + 1)
+    let h = roll(mut d, 26, (high / 2).max(50))
+    // The wind comes from the left.
+    let lean = roll(mut d, -14, 52)
+    // Two curves from the foot to the tip and back make a leaf that is wide below.
+    "M{foot} {water}Q{foot + lean / 6} {water - h * 3 / 4} {foot + lean} {water - h}Q{foot + lean / 6 + 5} {water - h * 2 / 3} {foot + 4} {water}Z"
+}
+
+/// Thin strands that hang to the side of the wind, the longest in the middle.
+fn plume(mut d: Dice, x: Int, y: Int, size: Int) -> Str {
+    var out = ""
+    let count = 12 + size / 14
+    for i in 0..count {
+        let from = y + i * (30 + size / 6) / count
+        let middle = count / 2 - (i - count / 2).abs()
+        let far = 8 + middle * 2 + roll(mut d, 0, 9)
+        let down = 8 + middle * 5 / 2 + roll(mut d, 0, 10)
+        out += "M{x - i / 3} {from}q{far * 2 / 3} {down / 5 - 5} {far} {down}"
+        if i % 2 == 0 { out += "M{x - i / 3} {from + 3}q-{far / 4} -4 -{far * 2 / 5} {down / 3}" }
+    }
+    out
+}
+
+fn reed(m: Module, x: Int) -> Str {
+    var d = Dice { seed: 7 }
+    for c in m.name.chars() { d.seed = (d.seed * 31 + (c.code() ?? 0)) % 2147483648 }
+    let high = 122 + 26 * root(m.functions)
+    let lean = high / 9
+    let top = water - high
+    var grass = ""
+    for _ in 0..m.functions { grass += blade(mut d, x, high, 20 + m.functions / 5) }
+    // Leaves grow from the joints, to the left and to the right in turn, and bend over.
+    var leaves = ""
+    var joints = ""
+    let count = 3 + high / 110
+    for i in 1..count + 1 {
+        let up = high * 4 / 5 * i / (count + 1)
+        let y = water - up
+        let at = x + lean * up / high * up / high
+        let side = if i % 2 == 0 { 1 } else { -1 }
+        let far = side * roll(mut d, 38, 62) + 10
+        let rise = roll(mut d, 40, 66)
+        leaves += "M{at} {y}C{at + far / 5} {y - rise} {at + far * 3 / 4} {y - rise - 6} {at + far} {y - rise * 2 / 5}C{at + far * 3 / 4} {y - rise + 7} {at + far / 3} {y - rise + 10} {at} {y + 7}Z"
+        joints += "M{at - 3} {y + 4}h6"
+    }
+    let name = m.name.replace("std.", "")
+    let target = if m.name == "core" { "always-available" } else { markdown.slug(m.name) }
+    "".join([
+        "<a href='docs/library.html#{target}'>",
+        "<rect class='hit' x='{x - 36}' y='{top - 20}' width='72' height='{high + 84}'/>",
+        "<g class='reed'><path class='grass' d='{grass}'/>",
+        "<path class='stem' d='M{x} {water}Q{x} {water - high / 2} {x + lean} {top}'/>",
+        "<path class='leaf' d='{leaves}'/><path class='joint' d='{joints}'/>",
+        "<path class='plume' d='{plume(mut d, x + lean, top - 4, high)}'/></g>",
+        "<text x='{x}' y='{water + 34}'>{name} </text><text class='number' x='{x}' y='{water + 54}'>{m.functions}</text></a>",
+    ])
+}
+
+/// The whole bed. Names and numbers stand in the water, under the reed they belong to.
+pub fn bed(all: List[Module]) -> Str {
+    let step = (width - 60) / all.len()
+    var out: List[Str] = []
+    for i, m in all { out.push(reed(m, (width - step * all.len()) / 2 + step / 2 + i * step - 8)) }
+    let sum = all.fold(0, fn(n, m) { n + m.functions })
+    "<svg class='bed' viewBox='0 0 {width} 510' role='group' aria-label='The standard library: {all.len()} modules with {sum} functions'><rect class='water' y='{water}' width='{width}' height='80'/>{"".join(out)}</svg>"
+}
+
+test "modules and their functions" {
+    let m = modules("# x\n## Always\nfn a()\n### Int\nfn b()\n## std.fs\nfn c()\n")
+    assert_eq(m.map(fn(x) { "{x.name} {x.functions}" }), ["core 2", "std.fs 1"])
+}
+test "the picture is the same in every run, with one link for each module" {
+    let all = [Module { name: "core", functions: 9 }, Module { name: "std.fs", functions: 16 }]
+    assert_eq(bed(all), bed(all))
+    assert_eq(bed(all).split("<a href=").len(), 3)
+}
