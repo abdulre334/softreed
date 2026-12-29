@@ -33,7 +33,8 @@ VIAddVersionKey LegalCopyright "MIT or Apache-2.0"
 !define MUI_WELCOMEPAGE_TEXT "$Welcome"
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_FINISHPAGE_TITLE "SoftReed is installed"
-!define MUI_FINISHPAGE_TEXT "Open a NEW terminal (PowerShell or Command Prompt) and type:$\r$\n$\r$\n    reed new myapp$\r$\n    cd myapp$\r$\n    reed run$\r$\n$\r$\nTerminals that are open already do not know reed yet; the same is true for VS Code.$\r$\n$\r$\nIf something does not work:  reed doctor"
+!define MUI_FINISHPAGE_TEXT_LARGE
+!define MUI_FINISHPAGE_TEXT "Open a NEW terminal, because the ones that are open do not know reed yet, and type:$\r$\n$\r$\n    reed new myapp$\r$\n    cd myapp$\r$\n    reed run$\r$\n$\r$\nThe same is true for VS Code: start it again.$\r$\nIf something does not work, type:  reed doctor"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Open the documents"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenDocuments
@@ -64,7 +65,7 @@ Function ${UN}EditPath
     Return
   ${EndIf}
   ; $1 key, $2 kind, $3 size in bytes, $4 our copy, $5 length of the folder
-  System::Call 'advapi32::RegQueryValueExW(p r1, w "Path", p 0, *i .r2, p 0, *i 0 .r3) i .r0'
+  System::Call 'advapi32::RegQueryValueExW(p r1, w "Path", p 0, *i .r2, p 0, *i 0 r3) i .r0'
   ${If} $0 = 2
     StrCpy $2 2
     StrCpy $3 0
@@ -270,7 +271,7 @@ Function .onInit
     Pop $0
     Pop $1
     ${If} $0 = 0
-      StrCpy $Welcome "Here is already:  $1$\r$\nIt will be replaced by ${VERSION}, but only if the new version works on this computer. The old one stays in reserve:  reed upgrade --back$\r$\n$\r$\nYour projects are not touched."
+      StrCpy $Welcome "Here is already:  $1$\r$\nIt will be replaced by ${VERSION}, but only if the new version works on this computer. The old one stays in reserve; this brings it back:$\r$\n$\r$\n    reed upgrade --back$\r$\n$\r$\nYour projects are not touched."
     ${EndIf}
   ${EndIf}
 FunctionEnd

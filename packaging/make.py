@@ -62,7 +62,7 @@ def folder(system, extra):
     """An unpacked package for one system."""
     to = work / f"{base}-{system}"
     shutil.copytree(common, to)
-    shutil.copytree(root / "packaging" / extra, to, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.nsi", "*.bmp", "*.spec", "__pycache__", "*.ps1", "build.sh"))
+    shutil.copytree(root / "packaging" / extra, to, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.nsi", "*.bmp", "*.spec", "__pycache__", "test_*", "build.sh"))
     program = "reed.exe" if system.startswith("windows") else "reed"
     shutil.copy(programs[system], to / program)
     start = to / "START-HERE.txt"
@@ -137,8 +137,8 @@ for system, program in programs.items():
             top = work / f"rpm-{arch}"
             run("rpmbuild", "-bb", "--quiet", f"--target={arch}", f"--define=_topdir {top}", f"--define=ver {later}", f"--define=tree {tree}", root / "packaging/linux/softreed.spec")
             for f in top.rglob("*.rpm"):
-                shutil.copy(f, out)
-                finished(f.name)
+                shutil.copy(f, out / f"{base}-{system}.rpm")
+                finished(f"{base}-{system}.rpm")
         else:
             missing.append("the .rpm package (rpmbuild)")
         if shutil.which("dpkg-deb"):
@@ -159,7 +159,7 @@ Description: programming language for programs, web apps and services
  tests, formats, documents and debugs code, makes pages for the browser, and
  serves web services with a database. This is a release candidate.
 """)
-            name = f"softreed_{later}_{debian}.deb"
+            name = f"{base}-{system}.deb"
             run("dpkg-deb", "--root-owner-group", "-Zxz", "--build", tree, out / name, stdout=subprocess.DEVNULL)
             finished(name)
         else:
