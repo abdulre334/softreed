@@ -1,5 +1,43 @@
 # Test report
 
+## 1.0.0-rc.7, 29 December 2026
+
+| Linux, really run | Result |
+|---|---|
+| All tests of rc.6 before the work began | passed |
+| `cargo test --release` | 110 passed, 0 failed |
+| `reed test tests/reed`, `reed test examples` | 49 and 19 passed |
+| `cargo clippy -D warnings`, `cargo fmt --check`, `reed lint examples` | nothing reported |
+| Damaged programs, a new seed | 20,000, no crash |
+| Chrome 159 | 84 checks passed |
+| VS Code 1.117 in a browser (code-server) | the new extension: installed with `reed vscode`, rename, references, breakpoint, steps, values, test panel |
+| `tests/editor/extension.js`, the extension against `reed` | 8 of 8 |
+| Programs from the examples of 0.2.0 to rc.6; the owner's chat app and contrast extension | 87 files accepted; 12 tests pass |
+| `cargo audit`, 119 crates | no known vulnerability |
+
+| Installing | Where | Result |
+|---|---|---|
+| `.deb`: install, use as another user, upgrade, remove | clean Ubuntu 20.04 and 24.04, **without any network** | all passed |
+| archive: portable, `install.sh`, a new login, `doctor`, remove, `.profile` as before | the same two | all passed |
+| upgrade from rc.6, back, and forward again | Ubuntu 24.04 (rc.6 cannot start on 20.04) | passed |
+| `.rpm`: install, start, remove | with `rpm` on an Ubuntu 20.04, without its check of dependencies | passed. **Not tried on Fedora or RHEL** |
+| ARM64 program: library and examples | QEMU | 49 and 19 passed |
+
+| Wine, **not a proof for Windows** | Result |
+|---|---|
+| All tests as Windows programs | 105 of 108. The other three need `git`, which Wine does not have |
+| `setup.exe`: fresh, `Path`, a new terminal, `new`, `run`, `test`, `doctor`, removing | passed |
+| ten kinds of `Path`, up to 5,000 characters with Urdu letters: added, not added twice, taken out | passed |
+| upgrade from rc.6 while it runs, back, forward | passed |
+
+| **Not run** | |
+|---|---|
+| Real Windows | **Nothing of rc.7.** Installer, SmartScreen, Smart App Control, virus scanners, PowerShell, VS Code there, the debugger there |
+| macOS | The sources compile for Apple Silicon. Nothing was linked or run |
+| The two workflows | They have never run on GitHub |
+| Real ARM, Fedora, RHEL, Debian | |
+| `reed upgrade` over the internet | Only from a server on the same computer |
+
 ## 1.0.0-rc.6, 29 December 2026
 
 | Linux, really run | Result |
