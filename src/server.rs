@@ -2,6 +2,7 @@
 //! simple and strict: known length, limited size, limited time. One thread per connection
 //! reads and writes; a few workers, each with its own VM, run the program.
 use crate::driver::render_trap;
+use crate::memory::Purse;
 use crate::natives::{Host, Program, Settings, R};
 use crate::task::{pack, unpack, Parcel, STACK};
 use crate::value::Value;
@@ -9,24 +10,182 @@ use crate::vm::{Stop, Trap, Vm};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::collections::{HashMap, VecDeque};
+use std::net::IpAddr;
 use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 const MAX_HEAD: usize = 16 << 10;
-const MAX_CONNECTIONS: usize = 512;
 /// Requests that the program works on at the same time.
 const MAX_WORKERS: usize = 64;
 /// For requests that still run when the program is asked to end.
 const LAST_TIME: Duration = Duration::from_secs(10);
 const READ_TIME: Duration = Duration::from_secs(20);
 const WRITE_TIME: Duration = Duration::from_secs(30);
+/// Who sends or takes at least this many bytes in a second gets more time.
+const SLOWEST: u64 = 10_000;
 /// Steps for one request: some ten seconds, then it is stopped.
 const FUEL: u64 = 1 << 30;
 const MAX_FILE: u64 = 256 << 20;
 
+/// What a server allows. The program can change it with `server.limits()`.
+#[derive(Clone)]
+pub struct Limits {
+    pub body: usize,
+    pub request_memory: isize,
+    pub all_memory: isize,
+    pub database: Duration,
+    pub connections: usize,
+    /// Requests of one address that are not complete yet.
+    pub per_client: usize,
+    /// Requests of one address that the program works on at the same time.
+    pub busy_per_client: usize,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Who asks. One household or company has a whole /64 of IPv6 addresses.
+type Client = IpAddr;
+fn client(a: IpAddr) -> Client {
+    match a.to_canonical() {
+        IpAddr::V6(a) => {
+            let s = a.segments();
+            IpAddr::from([s[0], s[1], s[2], s[3], 0, 0, 0, 0])
+        }
+        a => a,
+    }
+}
+
+// ---- who may come in ----
+
+const READING: u8 = 0;
+const WAITING: u8 = 1;
+const RUNNING: u8 = 2;
+const WRITING: u8 = 3;
+
+/// One open connection.
+struct Ticket {
+    client: Client,
+    stage: AtomicU8,
+    /// It had to make room for somebody else.
+    gone: AtomicBool,
+    stream: Option<TcpStream>,
+}
+impl Ticket {
+    fn is(&self, stage: u8) -> bool {
+        self.stage.load(Ordering::Relaxed) == stage
+    }
+}
+
+/// All open connections, oldest first.
+struct Door {
+    limits: Limits,
+    open: Mutex<Vec<Arc<Ticket>>>,
+    /// Bytes of bodies that no worker has taken yet, and of answers on their way.
+    bodies: AtomicUsize,
+}
+
+impl Door {
+    /// Lets a connection in, or gives the status to refuse it with. When all places are taken,
+    /// whoever has the most gives one up for somebody with fewer.
+    fn enter(&self, client: Client, stream: Option<TcpStream>) -> Result<Arc<Ticket>, u16> {
+        let mut open = lock(&self.open);
+        let mine = open.iter().filter(|t| t.client == client);
+        if mine.clone().filter(|t| t.is(READING)).count() >= self.limits.per_client {
+            return Err(429);
+        }
+        if open.len() >= self.limits.connections {
+            let mine = mine.count();
+            let mut count: HashMap<Client, usize> = HashMap::new();
+            for t in open.iter() {
+                *count.entry(t.client).or_default() += 1;
+            }
+            // Work that has begun is never thrown away.
+            let give = open.iter().enumerate().filter(|(_, t)| !t.is(RUNNING) && count[&t.client] > mine + 1);
+            let Some((i, _)) = give.max_by_key(|(i, t)| (count[&t.client], std::cmp::Reverse(*i))) else { return Err(503) };
+            let t = open.remove(i);
+            t.gone.store(true, Ordering::Relaxed);
+            if let Some(s) = &t.stream {
+                s.shutdown(std::net::Shutdown::Both).ok();
+            }
+        }
+        let t = Arc::new(Ticket { client, stage: AtomicU8::new(READING), gone: AtomicBool::new(false), stream });
+        open.push(t.clone());
+        Ok(t)
+    }
+    fn leave(&self, t: &Arc<Ticket>) {
+        lock(&self.open).retain(|o| !Arc::ptr_eq(o, t));
+    }
+    fn len(&self) -> usize {
+        lock(&self.open).len()
+    }
+}
+
+/// The part of the waiting bodies that one request has; given back when it is dropped.
+struct Room<'a>(&'a Door, usize);
+impl Room<'_> {
+    fn take(&mut self, n: usize) -> Result<(), u16> {
+        self.1 += n;
+        // One full body always fits, or a large `max_body` could never be used.
+        let most = (self.0.limits.all_memory as usize / 2).max(self.0.limits.body.saturating_mul(2));
+        let before = self.0.bodies.fetch_add(n, Ordering::Relaxed);
+        // Small ones always fit, so large ones of others cannot shut anybody out.
+        if self.1 > 1 << 16 && before + n > most {
+            return Err(503);
+        }
+        Ok(())
+    }
+}
+impl Drop for Room<'_> {
+    fn drop(&mut self) {
+        self.0.bodies.fetch_sub(self.1, Ordering::Relaxed);
+    }
+}
+
+// ---- whose turn it is ----
+
+/// Requests that wait for a worker. The next one is that of the client for whom the fewest are
+/// worked on, so one busy client cannot keep others waiting.
+#[derive(Default)]
+struct Queue {
+    waiting: Vec<(Client, VecDeque<Job>)>,
+    running: HashMap<Client, usize>,
+}
+impl Queue {
+    fn add(&mut self, client: Client, job: Job) {
+        match self.waiting.iter_mut().find(|w| w.0 == client) {
+            Some(w) => w.1.push_back(job),
+            None => self.waiting.push((client, VecDeque::from([job]))),
+        }
+    }
+    fn next(&mut self, most: usize) -> Option<(Client, Job)> {
+        let busy = |c: &Client| self.running.get(c).copied().unwrap_or(0);
+        let i = (0..self.waiting.len()).filter(|i| busy(&self.waiting[*i].0) < most).min_by_key(|i| busy(&self.waiting[*i].0))?;
+        // To the end of the line, so that equal clients take turns.
+        let (client, mut jobs) = self.waiting.remove(i);
+        let job = jobs.pop_front()?;
+        if !jobs.is_empty() {
+            self.waiting.push((client, jobs));
+        }
+        *self.running.entry(client).or_default() += 1;
+        Some((client, job))
+    }
+    fn done(&mut self, client: Client) {
+        if let Some(n) = self.running.get_mut(&client) {
+            *n -= 1;
+            if *n == 0 {
+                self.running.remove(&client);
+            }
+        }
+    }
+}
+
 struct Job {
+    ticket: Arc<Ticket>,
     parts: Vec<String>,
     body: Vec<u8>,
     reply: Sender<Answer>,
@@ -156,15 +315,15 @@ type Asked = (Vec<String>, Vec<u8>, bool);
 
 /// Reads one request: [method, path, query, "text" or "bytes", address, name, value, ...] and the body.
 /// `None`: nothing was sent.
-fn read(s: &mut impl Read, address: &str, limit: usize, late: &dyn Fn() -> bool) -> Result<Option<Asked>, u16> {
+/// `room` is told of every piece and may refuse it.
+fn read(s: &mut impl Read, address: &str, limit: usize, room: &mut dyn FnMut(usize) -> Result<(), u16>) -> Result<Option<Asked>, u16> {
     let mut buf = vec![];
     let mut chunk = [0; 4096];
     let mut more = |buf: &mut Vec<u8>| -> Result<usize, u16> {
-        if late() {
-            return Err(408);
-        }
+        room(0)?;
         match s.read(&mut chunk) {
             Ok(n) => {
+                room(n)?;
                 buf.extend_from_slice(&chunk[..n]);
                 Ok(n)
             }
@@ -329,23 +488,69 @@ fn answer(host: &Host, v: &Value) -> Result<Answer, String> {
     Ok(Answer { status, headers, body })
 }
 
-fn serve_one(mut s: TcpStream, jobs: &Sender<Job>, limit: usize) {
+/// Ends an answer that is taken too slowly. Only waiting for the other side counts, so a
+/// stream may be as slow as the program makes it.
+struct Patient<'a> {
+    s: &'a TcpStream,
+    waited: Duration,
+    sent: u64,
+}
+impl Write for Patient<'_> {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        if self.waited > WRITE_TIME + Duration::from_secs(self.sent / SLOWEST) {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        let begin = Instant::now();
+        let n = self.s.write(b);
+        self.waited += begin.elapsed();
+        self.sent += *n.as_ref().unwrap_or(&0) as u64;
+        n
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.s.flush()
+    }
+}
+
+fn serve_one(mut s: TcpStream, work: &Work, ticket: &Arc<Ticket>) {
     let start = Instant::now();
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     s.set_write_timeout(Some(WRITE_TIME)).ok();
     let address = s.peer_addr().map_or(String::new(), |a| a.ip().to_string());
-    let (a, head, modern) = match read(&mut s, &address, limit, &|| start.elapsed() > READ_TIME) {
+    let mut bodies = Room(&work.door, 0);
+    let mut room = |n: usize| {
+        if start.elapsed() > READ_TIME + Duration::from_secs(bodies.1 as u64 / SLOWEST) {
+            return Err(408);
+        }
+        bodies.take(n)
+    };
+    let (a, head, modern) = match read(&mut s, &address, work.door.limits.body, &mut room) {
         Ok(None) => return,
         Err(status) => (plain(status), false, true),
         Ok(Some((parts, body, modern))) => {
             let head = parts[0] == "HEAD";
             let (reply, get) = channel();
-            let sent = jobs.send(Job { parts, body, reply }).is_ok();
-            (if sent { get.recv().unwrap_or_else(|_| plain(500)) } else { plain(503) }, head, modern)
+            ticket.stage.store(WAITING, Ordering::Relaxed);
+            lock(&work.queue).add(ticket.client, Job { ticket: ticket.clone(), parts, body, reply });
+            work.more.notify_one();
+            (get.recv().unwrap_or_else(|_| plain(500)), head, modern)
         }
     };
+    drop(bodies);
+    // Answers that nobody takes must not pile up.
+    let mut answers = Room(&work.door, 0);
+    let a = match &a.body {
+        Body::Bytes(b) if answers.take(b.len()).is_err() => {
+            eprintln!("a request failed: too many large answers wait for their visitors");
+            plain(503)
+        }
+        _ => a,
+    };
+    // A stream still has its worker.
+    if !matches!(a.body, Body::Stream(_)) {
+        ticket.stage.store(WRITING, Ordering::Relaxed);
+    }
     let refused = a.status == 413 || a.status == 431;
-    if write(&mut s, a, head, modern).is_err() {
+    if write(&mut Patient { s: &s, waited: Duration::ZERO, sent: 0 }, a, head, modern).is_err() {
         return;
     }
     s.shutdown(std::net::Shutdown::Write).ok();
@@ -359,7 +564,10 @@ fn serve_one(mut s: TcpStream, jobs: &Sender<Job>, limit: usize) {
 /// What all workers of a server share.
 struct Work {
     program: Arc<Program>,
-    queue: Mutex<Receiver<Job>>,
+    door: Door,
+    purse: Arc<Purse>,
+    queue: Mutex<Queue>,
+    more: Condvar,
     /// Workers that wait for something to do, and all of them.
     idle: AtomicUsize,
     count: AtomicUsize,
@@ -384,9 +592,16 @@ fn worker(work: &Arc<Work>, settings: Settings, handler: Parcel, ready: Ready) {
     }
     loop {
         work.idle.fetch_add(1, Ordering::SeqCst);
-        let job = work.queue.lock().unwrap_or_else(|e| e.into_inner()).recv();
+        let (client, job) = {
+            let mut q = lock(&work.queue);
+            loop {
+                match q.next(work.door.limits.busy_per_client) {
+                    Some(x) => break x,
+                    None => q = work.more.wait(q).unwrap_or_else(PoisonError::into_inner),
+                }
+            }
+        };
         let last = work.idle.fetch_sub(1, Ordering::SeqCst) == 1;
-        let Ok(job) = job else { return };
         if last && work.count.fetch_add(1, Ordering::SeqCst) < work.limit {
             crate::task::active(1);
             let more = pack(&handler, 0).ok().is_some_and(|h| {
@@ -400,7 +615,21 @@ fn worker(work: &Arc<Work>, settings: Settings, handler: Parcel, ready: Ready) {
         } else if last {
             work.count.fetch_sub(1, Ordering::SeqCst);
         }
+        job.ticket.stage.store(RUNNING, Ordering::Relaxed);
+        let done = |work: &Work| {
+            lock(&work.queue).done(client);
+            // Several, because the one that wakes may not take this client's next request.
+            work.more.notify_all();
+        };
+        // Nobody waits for this answer any more.
+        if job.ticket.gone.load(Ordering::Relaxed) {
+            done(work);
+            continue;
+        }
         host.fuel = FUEL;
+        host.db_time = Some(work.door.limits.database);
+        // The body came from another thread.
+        host.count_memory(work.purse.clone(), job.body.len());
         host.writers.clear();
         host.writing = Writing { reply: Some(job.reply.clone()), ..Writing::default() };
         let parts = Value::list(job.parts.into_iter().map(Value::str).collect());
@@ -410,8 +639,14 @@ fn worker(work: &Arc<Work>, settings: Settings, handler: Parcel, ready: Ready) {
         // Already on its way if it came bit by bit.
         let sent = host.writing.reply.is_none();
         host.writing = Writing::default();
+        let (limited, r) = (host.limited, r);
         let a = match r {
-            Ok(_) if sent => continue,
+            Ok(_) if sent => {
+                host.share = None;
+                host.mark = isize::MAX;
+                done(work);
+                continue;
+            }
             Ok(v) => answer(&host, &v),
             Err(Trap::Exit(c)) => {
                 host.flush().ok();
@@ -424,11 +659,15 @@ fn worker(work: &Arc<Work>, settings: Settings, handler: Parcel, ready: Ready) {
             }
         };
         host.flush().ok();
+        // Nothing is counted while this worker waits.
+        host.share = None;
+        host.mark = isize::MAX;
+        done(work);
         job.reply
             .send(a.unwrap_or_else(|why| {
                 // Details are for the log, never for the visitor.
                 eprintln!("a request failed: {}", why.trim_end());
-                plain(500)
+                plain(if limited { 503 } else { 500 })
             }))
             .ok();
     }
@@ -449,7 +688,7 @@ fn stop_on_signal(at: std::net::SocketAddr) {
 }
 
 /// Runs until the program is asked to end.
-pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: &Value) -> R {
+pub fn listen(host: &mut Host, address: &str, port: i64, limits: Limits, handler: &Value) -> R {
     let Some(program) = host.program.clone() else { return Err("a server cannot run here".into()) };
     if host.nesting > 0 {
         return Err("a server cannot start inside a task or another server".into());
@@ -461,11 +700,13 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
     };
     let at = listener.local_addr().map_or(format!("{address}:{port}"), |a| a.to_string());
     host.flush().map_err(|_| Stop::Exit(1))?;
-    let (jobs, queue) = channel::<Job>();
     let count = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 64);
     let work = Arc::new(Work {
         program,
-        queue: Mutex::new(queue),
+        purse: Purse::new(limits.request_memory, limits.all_memory),
+        door: Door { limits, open: Mutex::default(), bodies: AtomicUsize::new(0) },
+        queue: Mutex::default(),
+        more: Condvar::new(),
         idle: AtomicUsize::new(0),
         count: AtomicUsize::new(count),
         limit: MAX_WORKERS.max(count),
@@ -488,7 +729,6 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
         stop_on_signal(a);
     }
     eprintln!("listening on http://{at} (stop with Ctrl+C)");
-    let open = Arc::new(AtomicUsize::new(0));
     for s in listener.incoming() {
         if STOP.load(Ordering::SeqCst) {
             break;
@@ -498,25 +738,29 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
             std::thread::sleep(Duration::from_millis(20));
             continue;
         };
-        if open.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
-            s.set_write_timeout(Some(Duration::from_millis(100))).ok();
-            write(&mut s, plain(503), false, true).ok();
-            continue;
-        }
-        open.fetch_add(1, Ordering::Relaxed);
-        let (jobs, count) = (jobs.clone(), open.clone());
-        let work = move || {
-            serve_one(s, &jobs, limit);
-            count.fetch_sub(1, Ordering::Relaxed);
+        // Without an address it is already closed again.
+        let Ok(from) = s.peer_addr() else { continue };
+        let ticket = match work.door.enter(client(from.ip()), s.try_clone().ok()) {
+            Ok(t) => t,
+            Err(status) => {
+                s.set_write_timeout(Some(Duration::from_millis(100))).ok();
+                write(&mut s, plain(status), false, true).ok();
+                continue;
+            }
         };
-        if std::thread::Builder::new().stack_size(256 << 10).spawn(work).is_err() {
-            open.fetch_sub(1, Ordering::Relaxed);
+        let (all, mine) = (work.clone(), ticket.clone());
+        let run = move || {
+            serve_one(s, &all, &mine);
+            all.door.leave(&mine);
+        };
+        if std::thread::Builder::new().stack_size(256 << 10).spawn(run).is_err() {
+            work.door.leave(&ticket);
         }
     }
     drop(listener);
     eprintln!("stopping; requests that run are finished first");
     let begin = Instant::now();
-    while open.load(Ordering::Relaxed) > 0 && begin.elapsed() < LAST_TIME {
+    while work.door.len() > 0 && begin.elapsed() < LAST_TIME {
         std::thread::sleep(Duration::from_millis(10));
     }
     Ok(Value::ok(Value::Unit))
@@ -527,7 +771,7 @@ mod tests {
     use super::*;
 
     fn try_read(text: &str) -> Result<Option<Asked>, u16> {
-        read(&mut text.as_bytes(), "ip", 10, &|| false)
+        read(&mut text.as_bytes(), "ip", 10, &mut |_| Ok(()))
     }
 
     #[test]
@@ -560,7 +804,82 @@ mod tests {
         bad("GET / HTTP/1.1\r\nHost: a\r\nContent-Length: 99999999999999999999999", 413);
         bad("GET / HTTP/1.1\r\nHost: a\r\nContent-Length: 5", 400); // ends too early
         assert_eq!(try_read(&format!("GET / HTTP/1.1\r\nHost: {}\r\n\r\n", "a".repeat(20_000))), Err(431));
-        assert_eq!(read(&mut "GET".as_bytes(), "ip", 10, &|| true), Err(408));
+        assert_eq!(read(&mut "GET".as_bytes(), "ip", 10, &mut |_| Err(408)), Err(408));
+    }
+
+    fn at(n: u8) -> Client {
+        IpAddr::from([10, 0, 0, n])
+    }
+    fn limits(connections: usize, per_client: usize) -> Limits {
+        Limits {
+            body: 10,
+            request_memory: 1 << 20,
+            all_memory: 1 << 24,
+            database: Duration::from_secs(1),
+            connections,
+            per_client,
+            busy_per_client: 2,
+        }
+    }
+
+    #[test]
+    fn nobody_can_take_all_places() {
+        let door = Door { limits: limits(8, 6), open: Mutex::default(), bodies: AtomicUsize::new(0) };
+        let enter = |n: u8| door.enter(at(n), None);
+        let first: Vec<_> = (0..6).map(|_| enter(1).unwrap()).collect();
+        assert_eq!(enter(1).err(), Some(429), "too many that are not complete");
+        // Complete ones do not count for that limit, but for all places.
+        first[0].stage.store(RUNNING, Ordering::Relaxed);
+        first[1].stage.store(WAITING, Ordering::Relaxed);
+        enter(1).unwrap();
+        enter(1).unwrap();
+        first[2].stage.store(WRITING, Ordering::Relaxed);
+        assert_eq!(enter(1).err(), Some(503));
+        // Others still get in: the oldest that nobody works on makes room.
+        for _ in 0..3 {
+            enter(2).unwrap();
+        }
+        let gone: Vec<bool> = first.iter().map(|t| t.gone.load(Ordering::Relaxed)).collect();
+        assert_eq!(gone, [false, true, true, true, false, false]);
+        assert_eq!(door.len(), 8);
+        // Five and three: one more would only turn it around.
+        enter(2).unwrap();
+        assert_eq!(enter(2).err(), Some(503));
+        enter(3).unwrap();
+        door.leave(&first[0]);
+        assert_eq!(door.len(), 7);
+    }
+
+    #[test]
+    fn clients_take_turns() {
+        let mut q = Queue::default();
+        let door = Door { limits: limits(99, 99), open: Mutex::default(), bodies: AtomicUsize::new(0) };
+        for (who, name) in [(1, "a"), (1, "b"), (1, "c"), (1, "d"), (2, "x"), (2, "y"), (3, "z")] {
+            let job = Job { ticket: door.enter(at(who), None).unwrap(), parts: vec![name.into()], body: vec![], reply: channel().0 };
+            q.add(at(who), job);
+        }
+        let mut names = vec![];
+        while let Some((_, j)) = q.next(2) {
+            names.push(j.parts[0].clone());
+        }
+        // Two at most for each; `c` and `d` wait until something is done.
+        assert_eq!(names, ["a", "x", "z", "b", "y"]);
+        q.done(at(1));
+        assert_eq!(q.next(2).unwrap().1.parts[0], "c");
+        assert!(q.next(2).is_none());
+        for (who, n) in [(1, 2), (2, 2), (3, 1)] {
+            (0..n).for_each(|_| q.done(at(who)));
+        }
+        assert!(q.running.is_empty());
+    }
+
+    #[test]
+    fn one_home_is_one_client() {
+        let c = |s: &str| client(s.parse().unwrap());
+        assert_eq!(c("2001:db8:1:2:3::4"), c("2001:db8:1:2:ffff::1"));
+        assert_ne!(c("2001:db8:1:2::1"), c("2001:db8:1:3::1"));
+        assert_eq!(c("::ffff:10.0.0.1"), at(1));
+        assert_ne!(at(1), at(2));
     }
 
     #[test]

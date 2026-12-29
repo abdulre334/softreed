@@ -11,6 +11,7 @@ pub mod hir;
 pub mod json;
 pub mod lexer;
 pub mod lint;
+pub mod memory;
 pub mod natives;
 #[cfg(feature = "native")]
 pub mod package;

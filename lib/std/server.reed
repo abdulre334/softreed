@@ -3,7 +3,7 @@
 import std.bytes
 import std.json
 
-native fn listen(address: Str, port: Int, max_body: Int, answer: fn(List[Str], bytes.Bytes) -> List[bytes.Bytes]) -> Result[()]
+native fn listen(address: Str, port: Int, max_body: Int, limits: List[Int], answer: fn(List[Str], bytes.Bytes) -> List[bytes.Bytes]) -> Result[()]
 native fn keep(work: fn(fn(Str) -> Bool)) -> Int
 native fn kept(number: Int) -> (fn(fn(Str) -> Bool))?
 native fn begin(answer: List[bytes.Bytes])
@@ -310,14 +310,38 @@ pub struct Options {
 /// Serves the routes on this computer until somebody presses Ctrl+C or the system ends the
 /// program. Then it takes no more requests, finishes those that run (at most 10 seconds) and
 /// returns, so that lines after it can clean up. A second Ctrl+C ends everything at once.
+/// What one request, and one visitor, may use. Start from `server.limits()` and change what you need.
+pub struct Limits {
+    /// Bytes that one request may hold. Asking for more ends it with 503.
+    pub request_memory: Int
+    /// Bytes for all requests together. When they are used up, large requests end first.
+    pub all_memory: Int
+    /// How long the database may work for one request, in milliseconds.
+    pub database_ms: Int
+    /// Open connections. When all are taken, whoever has the most gives one up.
+    pub connections: Int
+    /// Requests of one address that are not complete yet; more get 429.
+    pub per_client: Int
+    /// Requests of one address that are worked on at the same time; more wait. All workers are 64.
+    pub busy_per_client: Int
+}
+/// The limits that `serve` and `serve_with` use.
+pub fn limits() -> Limits {
+    Limits {
+        request_memory: 268435456, all_memory: 1073741824, database_ms: 10000, connections: 512, per_client: 64, busy_per_client: 48
+    }
+}
 pub fn serve(port: Int, routes: List[Route]) -> Result[()] {
     serve_with(Options { address: "127.0.0.1", port: port, max_body: 1048576 }, fn(r) { dispatch(routes, r) })
 }
 
 /// `answer` runs on several threads, each with its own copy of all values: keep what
 /// requests share in a database. A panic answers 500 and is written to the error output.
-pub fn serve_with(options: Options, answer: fn(Request) -> Response) -> Result[()] {
-    listen(options.address, options.port, options.max_body, fn(p: List[Str], raw: bytes.Bytes) {
+pub fn serve_with(options: Options, answer: fn(Request) -> Response) -> Result[()] { serve_limited(options, limits(), answer) }
+/// Like `serve_with`, with your own limits.
+pub fn serve_limited(options: Options, limits: Limits, answer: fn(Request) -> Response) -> Result[()] {
+    let numbers = [limits.request_memory, limits.all_memory, limits.database_ms, limits.connections, limits.per_client, limits.busy_per_client]
+    listen(options.address, options.port, options.max_body, numbers, fn(p: List[Str], raw: bytes.Bytes) {
         var headers: Map[Str, Str] = [:]
         var i = 5
         while i < p.len() {

@@ -304,6 +304,10 @@ impl Value {
         let mut out = String::new();
         let mut todo = vec![Part::V(self)];
         while let Some(p) = todo.pop() {
+            // The machine refuses what is unfinished.
+            if out.len() > crate::natives::MAX_LEN || crate::memory::full() {
+                break;
+            }
             let v = match p {
                 Part::S(s) => {
                     out += s;

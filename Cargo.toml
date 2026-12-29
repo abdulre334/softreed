@@ -1,6 +1,6 @@
 [package]
 name = "softreed"
-version = "1.0.0-rc.7"
+version = "1.0.0-rc.8"
 edition = "2021"
 rust-version = "1.89"
 description = "SoftReed: one small language for programs, web apps and services"
@@ -19,7 +19,7 @@ path = "src/lib.rs"
 default = ["native"]
 # Everything that needs an operating system. The browser build leaves it out; it only has
 # `regex-lite`, which depends on nothing. Why these crates: docs/adr/0015-dependencies.md.
-native = ["dep:argon2", "dep:ctrlc", "dep:getrandom", "dep:hmac", "dep:rusqlite", "dep:serde_json", "dep:sha2", "dep:ureq"]
+native = ["dep:argon2", "dep:ctrlc", "dep:getrandom", "dep:hmac", "dep:rusqlite", "dep:serde_json", "dep:sha2", "dep:softreed-meter", "dep:ureq"]
 
 [dependencies]
 argon2 = { version = "0.5", optional = true }
@@ -27,9 +27,10 @@ hmac = { version = "0.12", optional = true }
 ctrlc = { version = "3", features = ["termination"], optional = true }
 getrandom = { version = "0.3", optional = true }
 regex-lite = "0.1.9"
-rusqlite = { version = "0.44", features = ["bundled", "limits"], optional = true }
+rusqlite = { version = "0.44", features = ["bundled", "hooks", "limits"], optional = true }
 serde_json = { version = "1", optional = true }
 sha2 = { version = "0.10", optional = true }
+softreed-meter = { path = "meter", optional = true }
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
 
 [lints.rust]
@@ -47,7 +48,7 @@ panic = "abort"
 # The browser build is a separate crate: it needs exported functions, which the
 # `unsafe_code = "forbid"` above rules out. Plain `cargo build` and `cargo test` skip it.
 [workspace]
-members = ["web"]
+members = ["web", "meter"]
 default-members = ["."]
 
 [profile.wasm]

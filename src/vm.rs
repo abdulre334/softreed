@@ -59,6 +59,7 @@ pub struct Vm<'a> {
     globals: Vec<Value>,
 }
 
+const TOO_LONG: &str = "this text would be larger than 1 GB";
 const OVERFLOW: &str = "the result does not fit in an Int (64-bit)";
 
 fn arith_i(op: BinOp, a: i64, b: i64) -> Result<i64, Stop> {
@@ -294,7 +295,16 @@ impl<'a> Vm<'a> {
         self.host.fuel -= 1;
         // Rarely, because the clock and other threads are slow to ask.
         if self.host.fuel & 0xFFF == 0 {
-            return self.look_up();
+            self.look_up()?;
+        }
+        self.memory()
+    }
+
+    /// After everything that can take much memory at once.
+    #[inline(always)]
+    fn memory(&mut self) -> Result<(), Stop> {
+        if crate::memory::used() >= self.host.mark {
+            return self.host.measure();
         }
         Ok(())
     }
@@ -490,6 +500,7 @@ impl<'a> Vm<'a> {
                 Op::Native(id, argc, any_mut) => {
                     let at = self.stack.len() - argc as usize;
                     let r = natives::get(id).1(self.host, &code.types, &mut self.stack[at..]);
+                    check!(self.memory());
                     let v = check!(r);
                     if any_mut {
                         // Natives change only their first argument.
@@ -529,11 +540,23 @@ impl<'a> Vm<'a> {
                             x => s += &x.show(&code.types),
                         }
                     }
+                    check!(self.memory());
+                    if s.len() > natives::MAX_LEN {
+                        check!(Err(TOO_LONG));
+                    }
                     self.stack.push(Value::str(s));
                 }
                 Op::Concat => {
                     let (Value::Str(mut a), Value::Str(b)) = self.pop2() else { return Err(internal()) };
+                    if a.len() + b.len() > natives::MAX_LEN {
+                        check!(Err(TOO_LONG));
+                    }
+                    if a.len() + b.len() > 1 << 20 && a.len() + b.len() > crate::memory::room() {
+                        crate::memory::refuse();
+                        check!(self.memory());
+                    }
                     Rc::make_mut(&mut a).push_str(&b);
+                    check!(self.memory());
                     self.stack.push(Value::Str(a));
                 }
                 Op::Field(i) => {
@@ -717,6 +740,9 @@ impl<'a> Vm<'a> {
                     }));
                 }
                 Op::Iterate(kind) => {
+                    if let Some(Value::Str(s)) = self.stack.last() {
+                        check!(natives::fits(|| s.chars().count()));
+                    }
                     let v = match (kind, self.pop()) {
                         (Each::Map, Value::Map(m)) => m.iter().flat_map(|(k, v)| [k.clone(), v.clone()]).collect(),
                         (Each::Set, Value::Set(s)) => s.iter().cloned().collect(),

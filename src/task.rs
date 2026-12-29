@@ -1,6 +1,7 @@
 //! Threads. Values never cross between them: they are copied into a `Parcel` and built
 //! again on the other side, so no program can have a data race. What tasks say to each
 //! other goes through a `Handle`: a channel, or a shared value that is replaced whole.
+use crate::memory::full;
 use crate::natives::Host;
 use crate::types::ids;
 use crate::value::{Native, Obj, Value};
@@ -32,6 +33,9 @@ pub enum Parcel {
 pub fn pack(v: &Value, depth: usize) -> Result<Parcel, Stop> {
     if depth > MAX_DEPTH {
         return Err(format!("this value is nested too deeply to hand to a task (more than {MAX_DEPTH} levels)").into());
+    }
+    if full() {
+        return Err("no memory left".into());
     }
     let all = |i: &mut dyn Iterator<Item = &Value>| i.map(|v| pack(v, depth + 1)).collect::<Result<Vec<_>, _>>();
     Ok(match v {
@@ -344,6 +348,7 @@ pub fn run(host: &mut Host, jobs: &Value, until: Until, ms: i64) -> Result<Value
         return Ok(Value::list(vec![]));
     }
     let next = AtomicUsize::new(0);
+    let limited = AtomicBool::new(false);
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let count = todo.len().min(cores.max(MAX_THREADS));
     host.flush().map_err(|_| Stop::Exit(1))?;
@@ -359,7 +364,7 @@ pub fn run(host: &mut Host, jobs: &Value, until: Until, ms: i64) -> Result<Value
     let started = std::thread::scope(|s| {
         let mut good = true;
         for set in settings {
-            let (program, todo, next, tell, cancel) = (&program, &todo, &next, tell.clone(), &cancel);
+            let (program, todo, next, tell, cancel, limited) = (&program, &todo, &next, tell.clone(), &cancel, &limited);
             let work = move || {
                 let mut host = Host::from_settings(set);
                 loop {
@@ -370,11 +375,13 @@ pub fn run(host: &mut Host, jobs: &Value, until: Until, ms: i64) -> Result<Value
                     }
                     let mut vm = Vm::new(&program.code, &mut host);
                     let r = vm.init().and_then(|()| vm.call_value(&unpack(job), vec![]));
-                    let r = r.and_then(|v| match pack(&v, 0) {
+                    // Without memory the message of the request's share says more.
+                    let r = r.and_then(|v| match pack(&v, 0).or_else(|e| host.measure().and(Err(e))) {
                         Ok(p) => Ok(p),
                         Err(Stop::Panic(m)) => Err(Trap::Panic(m, vec![])),
                         Err(Stop::Exit(c)) => Err(Trap::Exit(c)),
                     });
+                    limited.fetch_or(host.limited, Ordering::Relaxed);
                     host.flush().ok();
                     if tell.send((i, r, std::mem::take(&mut host.out))).is_err() {
                         break;
@@ -411,6 +418,7 @@ pub fn run(host: &mut Host, jobs: &Value, until: Until, ms: i64) -> Result<Value
         good
     });
     active(1);
+    host.limited |= limited.into_inner();
     host.out.extend(texts.concat());
     if !started {
         return Err("the system could not start another thread".into());

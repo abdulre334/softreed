@@ -4,6 +4,7 @@ use crate::codegen::Code;
 use crate::debug::Debugger;
 use crate::diag::{Sources, Span};
 use crate::hir::TypeInfo;
+use crate::memory::{full, refuse, room};
 use crate::task::{self, Cancel, Until};
 use crate::value::Value;
 use crate::vm::Stop;
@@ -90,6 +91,8 @@ pub struct Settings {
     nesting: usize,
     cancel: Arc<Cancel>,
     debugger: Option<Debugger>,
+    purse: Option<Arc<crate::memory::Purse>>,
+    db_time: Option<std::time::Duration>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -138,8 +141,15 @@ pub struct Host {
     pub shapes: Arc<Vec<crate::hir::Shape>>,
     /// Patterns that were read already.
     patterns: BTreeMap<String, regex_lite::Regex>,
+    /// The part of a request's memory that this thread holds. `mark`: when it must be looked at.
+    pub share: Option<crate::memory::Share>,
+    pub mark: isize,
+    /// Set when a request was stopped by one of its limits, not by a mistake.
+    pub limited: bool,
+    /// How long databases may still work for this request.
+    pub db_time: Option<std::time::Duration>,
     #[cfg(feature = "native")]
-    pub dbs: Vec<(String, rusqlite::Connection)>,
+    pub dbs: Vec<(String, crate::system::Db)>,
     /// Functions that write answers bit by bit (`server.stream`).
     #[cfg(feature = "native")]
     pub writers: Vec<Value>,
@@ -159,6 +169,8 @@ impl Host {
             nesting: self.nesting + 1,
             cancel,
             debugger: self.debugger.as_ref().and_then(Debugger::child),
+            purse: self.share.as_ref().map(crate::memory::Share::purse),
+            db_time: self.db_time,
         }
     }
     pub fn from_settings(s: Settings) -> Host {
@@ -167,7 +179,33 @@ impl Host {
         (h.nesting, h.cancel) = (s.nesting, Some(s.cancel));
         h.lines = Some(VecDeque::new());
         h.debugger = s.debugger;
+        h.db_time = s.db_time;
+        if let Some(p) = s.purse {
+            h.count_memory(p, 0);
+        }
         h
+    }
+    /// From now on this thread may only use what `purse` allows.
+    pub fn count_memory(&mut self, purse: Arc<crate::memory::Purse>, already: usize) {
+        // The old share must be gone before the new one starts at zero.
+        self.share = None;
+        self.share = Some(crate::memory::Share::new(purse, already));
+        self.mark = 0;
+        self.limited = false;
+    }
+    /// Is there still memory for this request?
+    #[cold]
+    pub fn measure(&mut self) -> Result<(), Stop> {
+        if let Some(s) = &mut self.share {
+            match s.check() {
+                Ok(mark) => self.mark = mark,
+                Err(why) => {
+                    self.limited = true;
+                    return Err(why.into());
+                }
+            }
+        }
+        Ok(())
     }
     pub fn new(perms: Perms, args: Vec<String>, sink: bool) -> Host {
         use std::io::IsTerminal;
@@ -195,6 +233,10 @@ impl Host {
             random: 0,
             shapes: Arc::default(),
             patterns: BTreeMap::new(),
+            share: None,
+            mark: isize::MAX,
+            limited: false,
+            db_time: None,
             #[cfg(feature = "native")]
             dbs: vec![],
             #[cfg(feature = "native")]
@@ -339,13 +381,29 @@ fn i2(a: &[Value], f: fn(i64, i64) -> i64) -> R {
     Ok(Value::Int(f(*get!(a, 0, Int), *get!(a, 1, Int))))
 }
 fn strs<'s>(i: impl Iterator<Item = &'s str>) -> Value {
-    Value::list(i.map(Value::str).collect())
+    Value::list(i.take_while(|_| !full()).map(Value::str).collect())
+}
+/// Never seen: the machine asks the share of the request, which knows more.
+const FULL: &str = "no memory left";
+/// Refuses a list of `count()` small new values before it is made, if there is a limit.
+pub fn fits(count: impl FnOnce() -> usize) -> Result<(), Stop> {
+    let room = room();
+    if room == usize::MAX || count().saturating_mul(80) <= room {
+        return Ok(());
+    }
+    refuse();
+    Err(FULL.into())
 }
 
-const MAX_LEN: usize = 1 << 30;
+/// Of one text, list or `Bytes` that a single step makes.
+pub const MAX_LEN: usize = 1 << 30;
 fn sized(count: i64, each: usize) -> Result<usize, Stop> {
     match usize::try_from(count) {
-        Ok(n) if n.saturating_mul(each) <= MAX_LEN => Ok(n),
+        Ok(n) if n.saturating_mul(each) <= MAX_LEN.min(room()) => Ok(n),
+        Ok(n) if n.saturating_mul(each) <= MAX_LEN => {
+            refuse();
+            Err(FULL.into())
+        }
         Ok(_) => Err(format!("{count} is too many: the result would be larger than 1 GB").into()),
         Err(_) => Err(format!("the count must not be negative, found {count}").into()),
     }
@@ -554,7 +612,15 @@ pub static TABLE: &[Native] = &[
     ("Str.upper", |_, _, a| Ok(Value::str(get!(a, 0, Str).to_uppercase())), 1),
     ("Str.lower", |_, _, a| Ok(Value::str(get!(a, 0, Str).to_lowercase())), 1),
     ("Str.trim", |_, _, a| Ok(Value::str(get!(a, 0, Str).trim())), 1),
-    ("Str.chars", |_, _, a| Ok(Value::list(get!(a, 0, Str).chars().map(Value::str).collect())), 1),
+    (
+        "Str.chars",
+        |_, _, a| {
+            let s = get!(a, 0, Str);
+            fits(|| s.chars().count())?;
+            Ok(Value::list(s.chars().map(Value::str).collect()))
+        },
+        1,
+    ),
     ("Str.lines", |_, _, a| Ok(strs(get!(a, 0, Str).lines())), 1),
     ("Str.words", |_, _, a| Ok(strs(get!(a, 0, Str).split_whitespace())), 1),
     (
@@ -574,6 +640,7 @@ pub static TABLE: &[Native] = &[
             let mut out = String::new();
             for (i, s) in get!(a, 1, List).iter().enumerate() {
                 let Value::Str(s) = s else { return Err(wrong()) };
+                sized((out.len() + s.len()) as i64, 1)?;
                 if i > 0 {
                     out += get!(a, 0, Str);
                 }
@@ -601,7 +668,8 @@ pub static TABLE: &[Native] = &[
             if from.is_empty() {
                 return Err("cannot replace empty text".into());
             }
-            sized(s.matches(from.as_str()).count() as i64, to.len())?;
+            let n = s.matches(from.as_str()).count();
+            sized((s.len() - n * from.len()).saturating_add(n.saturating_mul(to.len())).min(i64::MAX as usize) as i64, 1)?;
             Ok(Value::str(s.replace(from.as_str(), to)))
         },
         3,
@@ -755,7 +823,12 @@ pub static TABLE: &[Native] = &[
         "std.fs.read_text",
         |h, _, a| {
             let p = get!(a, 0, Str);
-            io(std::fs::read_to_string(h.read_path(p)?).map(Value::str), "read", p)
+            let full = h.read_path(p)?;
+            if std::fs::metadata(&full).is_ok_and(|m| m.len() > room() as u64) {
+                refuse();
+                return Err(FULL.into());
+            }
+            io(std::fs::read_to_string(full).map(Value::str), "read", p)
         },
         1,
     ),
@@ -780,7 +853,12 @@ pub static TABLE: &[Native] = &[
         "std.fs.read_bytes",
         |h, _, a| {
             let p = get!(a, 0, Str);
-            io(std::fs::read(h.read_path(p)?).map(bytes), "read", p)
+            let full = h.read_path(p)?;
+            if std::fs::metadata(&full).is_ok_and(|m| m.len() > room() as u64) {
+                refuse();
+                return Err(FULL.into());
+            }
+            io(std::fs::read(full).map(bytes), "read", p)
         },
         1,
     ),
@@ -963,7 +1041,7 @@ pub static TABLE: &[Native] = &[
         },
         2,
     ),
-    ("std.json.write", |_, _, a| crate::json::write(&a[0]).map(Value::str).ok_or_else(wrong), 1),
+    ("std.json.write", |_, _, a| crate::json::write(&a[0]).map(Value::str).ok_or_else(|| "this JSON text would be larger than 1 GB".into()), 1),
     // ---- Bytes ----
     ("Bytes.len", |_, _, a| Ok(int(get_bytes(&a[0])?.len())), 1),
     (
@@ -1002,7 +1080,15 @@ pub static TABLE: &[Native] = &[
         },
         3,
     ),
-    ("Bytes.to_list", |_, _, a| Ok(Value::list(get_bytes(&a[0])?.iter().map(|b| Value::Int(i64::from(*b))).collect())), 1),
+    (
+        "Bytes.to_list",
+        |_, _, a| {
+            let b = get_bytes(&a[0])?;
+            fits(|| b.len() / 4)?;
+            Ok(Value::list(b.iter().map(|b| Value::Int(i64::from(*b))).collect()))
+        },
+        1,
+    ),
     ("Bytes.text", |_, _, a| Ok(Value::option(std::str::from_utf8(get_bytes(&a[0])?).ok().map(Value::str))), 1),
     ("Bytes.hex", |_, _, a| Ok(Value::str(get_bytes(&a[0])?.iter().map(|b| format!("{b:02x}")).collect::<String>())), 1),
     ("Bytes.base64", |_, _, a| Ok(Value::str(to_base64(get_bytes(&a[0])?, false))), 1),
@@ -1046,7 +1132,7 @@ pub static TABLE: &[Native] = &[
                 int(chars)
             };
             let re = h.regex(get!(a, 0, Str)).map_err(Stop::Panic)?;
-            Ok(Value::list(re.find_iter(text).take(count).map(|m| Value::list(vec![place(m.start()), place(m.end())])).collect()))
+            Ok(Value::list(re.find_iter(text).take(count).take_while(|_| !full()).map(|m| Value::list(vec![place(m.start()), place(m.end())])).collect()))
         },
         3,
     ),

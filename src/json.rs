@@ -2,6 +2,8 @@
 //! else; the same code runs in the browser build. The variants of `Json` are numbered in
 //! the order of `lib/std/json.reed`.
 use crate::hir::{Shape, TypeInfo};
+use crate::memory::full;
+use crate::natives::MAX_LEN;
 use crate::types::ids;
 use crate::value::{Obj, Value};
 use std::collections::BTreeMap;
@@ -64,6 +66,9 @@ impl Reader<'_> {
     fn value(&mut self, depth: usize) -> Result<Value, Bad> {
         if depth > MAX_DEPTH {
             return Err(self.bad("nested too deeply"));
+        }
+        if full() {
+            return Err(self.bad("no memory left"));
         }
         self.space();
         let v = match self.peek() {
@@ -281,6 +286,10 @@ pub fn write(v: &Value) -> Option<String> {
     }
     let (mut out, mut todo) = (String::new(), vec![Part::Json(v)]);
     while let Some(p) = todo.pop() {
+        // Values inside can be the same one many times, so little can become very much text.
+        if out.len() > MAX_LEN || full() {
+            return None;
+        }
         let v = match p {
             Part::Text(t) => {
                 out += t;
@@ -345,6 +354,9 @@ pub fn convert(v: &Value, ty: u32, types: &[TypeInfo]) -> Result<Value, String> 
     let make = |tag: u32, v: Value| Value::Obj(Rc::new(Obj { ty, tag, fields: vec![v] }));
     let (mut done, mut todo) = (vec![], vec![Step::Look(v)]);
     while let Some(step) = todo.pop() {
+        if full() {
+            return Err("no memory left".into());
+        }
         let v = match step {
             Step::Array(n) => {
                 let items = done.split_off(done.len() - n);

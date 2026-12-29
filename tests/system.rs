@@ -495,3 +495,233 @@ fs.write_text("clean", "yes")?
     }
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// Everything here once stopped the whole server or kept a worker for ever.
+const GREEDY: &str = r#"
+import std.server
+import std.sqlite
+import std.json
+import std.task
+const forever = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) AS n FROM c"
+fn db() -> sqlite.Db { sqlite.open("data/a.db").expect("open") }
+fn ask(work: fn() -> Str) -> fn(server.Request) -> server.Response { fn(_) { server.text(work()) } }
+struct Pair { a: List[List[Int]], b: List[List[Int]] }
+
+var limits = server.limits()
+limits.database_ms = 700
+limits.request_memory = 33554432
+_ = db().script("CREATE TABLE IF NOT EXISTS n(x INTEGER); DELETE FROM n; INSERT INTO n VALUES (1)")
+let routes = [
+    server.get("/ok", ask(fn() { "fine {db().first("SELECT x FROM n", []).expect("read").expect("row").int("x") ?? 0}" })),
+    server.get("/query", ask(fn() { "{db().query(forever, []).is_ok()}" })),
+    server.get("/again", ask(fn() {
+        // Going on after the error must not be possible.
+        while true { _ = db().query(forever, []) }
+        ""
+    })),
+    server.get("/write", ask(fn() {
+        "{db().execute("UPDATE n SET x = (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c)", []).is_ok()}"
+    })),
+    server.get("/transaction", ask(fn() {
+        let r = db().transaction(fn() {
+            _ = db().execute("UPDATE n SET x = 99", [])?
+            _ = db().query(forever, [])?
+            ok(1)
+        })
+        "{r.is_ok()}"
+    })),
+    server.get("/within", ask(fn() { match task.within(100, fn() { db().query(forever, []).is_ok() }) { some(_) => "?", none => "stopped" } })),
+    server.get("/many-rows", ask(fn() {
+        "{db().query("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT x FROM c", []).is_ok()}"
+    })),
+    server.get("/blob", ask(fn() { "{db().query("SELECT hex(zeroblob(900000000)) AS b", []).is_ok()}" })),
+    server.get("/double", ask(fn() {
+        var s = "x"
+        while true { s = s + s }
+        s
+    })),
+    server.get("/inside", ask(fn() {
+        var s = "x"
+        while true { s = "{s}{s}" }
+        s
+    })),
+    server.get("/list", ask(fn() {
+        var l = [0]
+        while true { l.push(1) }
+        "{l.len()}"
+    })),
+    server.get("/copies", ask(fn() {
+        let big = List.filled(1000000, 7)
+        var all: List[List[Int]] = []
+        while true {
+            var c = big
+            c[0] = all.len()
+            all.push(c)
+        }
+        "{all.len()}"
+    })),
+    server.get("/repeat", ask(fn() { "ab".repeat(500000000) })),
+    server.get("/replace", ask(fn() { "a".repeat(100000).replace("a", "b".repeat(9000)) })),
+    server.get("/chars", ask(fn() { "{"a".repeat(20000000).chars().len()}" })),
+    server.get("/split", ask(fn() { "{"a,".repeat(9000000).split(",").len()}" })),
+    server.get("/show", ask(fn() { "{List.filled(3000, List.filled(3000, 123456))}" })),
+    server.get("/json", ask(fn() {
+        let l = List.filled(3000, List.filled(3000, 123456))
+        json.of(Pair { a: l, b: l }).encode()
+    })),
+    server.get("/task", ask(fn() {
+        let l = task.map([1, 2, 3], fn(n) { List.filled(3000, List.filled(3000, n)) })
+        "{l.len()}"
+    })),
+    server.post("/body", fn(r) {
+        let j = json.parse(r.body)
+        server.text("{j.is_ok()}")
+    }),
+]
+server.serve_limited(server.Options { address: "127.0.0.1", port: 0, max_body: 20000000 }, limits, fn(r) { server.dispatch(routes, r) })?
+"#;
+
+/// The most memory a program held so far, in MB; only Linux tells.
+fn peak(id: u32) -> Option<u64> {
+    let t = std::fs::read_to_string(format!("/proc/{id}/status")).ok()?;
+    let l = t.lines().find(|l| l.starts_with("VmHWM"))?;
+    Some(l.split_whitespace().nth(1)?.parse::<u64>().ok()? / 1024)
+}
+
+#[test]
+fn one_request_cannot_stop_a_server() {
+    let dir = folder("greedy");
+    std::fs::create_dir(dir.join("data")).unwrap();
+    let s = Server::start(&dir, GREEDY, &["--allow-serve", "--allow-read=data", "--allow-write=data"]);
+    let fine = || assert!(s.get("/ok").ends_with("fine 1"), "{}", s.get("/ok"));
+    fine();
+    for path in ["/query", "/again", "/write", "/transaction", "/many-rows"] {
+        let begin = std::time::Instant::now();
+        let r = s.get(path);
+        assert!(r.starts_with("HTTP/1.1 503"), "{path}: {r}");
+        assert!(begin.elapsed().as_secs() < 10, "{path}: {:?}", begin.elapsed());
+        // Nothing half done is left, and the file is not locked.
+        fine();
+    }
+    assert!(s.get("/within").ends_with("stopped"));
+    for path in ["/double", "/inside", "/list", "/copies", "/repeat", "/replace", "/chars", "/split", "/show", "/json", "/task"] {
+        let r = s.get(path);
+        assert!(r.starts_with("HTTP/1.1 503"), "{path}: {}", &r[..r.len().min(300)]);
+        fine();
+    }
+    // The database says that it is too much, which the program can handle.
+    let r = s.get("/blob");
+    assert!(r.ends_with("false") || r.starts_with("HTTP/1.1 503"), "{r}");
+    // Little text, but many values.
+    let body = format!("[{}0]", "0,".repeat(3_000_000));
+    let r = s.raw(&format!("POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
+    assert!(r.starts_with("HTTP/1.1 503"), "{r}");
+    // An ordinary body still works.
+    let r = s.raw("POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n[1,2]");
+    assert!(r.ends_with("true"), "{r}");
+    if let Some(mb) = peak(s.0.id()) {
+        assert!(mb < 400, "{mb} MB");
+    }
+}
+
+#[test]
+fn endless_queries_do_not_keep_others_waiting() {
+    let dir = folder("queries");
+    std::fs::create_dir(dir.join("data")).unwrap();
+    let s = Server::start(&dir, GREEDY, &["--allow-serve", "--allow-read=data", "--allow-write=data"]);
+    std::thread::scope(|t| {
+        // More than there are workers, twice.
+        let slow: Vec<_> = (0..130).map(|i| (t.spawn(|| s.get("/query")), i)).collect();
+        for (r, i) in slow {
+            let r = r.join().unwrap();
+            assert!(r.starts_with("HTTP/1.1 503") || r.starts_with("HTTP/1.1 429"), "{i}: {r}");
+        }
+    });
+    assert!(s.get("/ok").ends_with("fine 1"));
+}
+
+#[test]
+fn many_large_requests_share_what_there_is() {
+    let dir = folder("shared");
+    let text = r#"
+import std.server
+import std.time
+var limits = server.limits()
+limits.request_memory = 100000000
+limits.all_memory = 200000000
+server.serve_limited(server.Options { address: "127.0.0.1", port: 0, max_body: 1000 }, limits, fn(r) {
+    if r.path == "/ok" { return server.text("fine") }
+    var l: List[Str] = []
+    for i in 0..80 {
+        l.push("x".repeat(1000000 + i))
+        time.sleep(5)
+    }
+    server.text("{l.len()}")
+})?
+"#;
+    let s = Server::start(&dir, text, &["--allow-serve"]);
+    std::thread::scope(|t| {
+        let all: Vec<_> = (0..30).map(|_| t.spawn(|| s.get("/big"))).collect();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        // Small ones work meanwhile.
+        for _ in 0..5 {
+            assert!(s.get("/ok").ends_with("fine"));
+        }
+        let all: Vec<_> = all.into_iter().map(|r| r.join().unwrap()).collect();
+        assert!(all.iter().all(|r| r.ends_with("80") || r.starts_with("HTTP/1.1 503")));
+        assert!(all.iter().any(|r| r.starts_with("HTTP/1.1 503")));
+    });
+    // Everything was given back.
+    assert!(s.get("/big").ends_with("80"));
+    if let Some(mb) = peak(s.0.id()) {
+        assert!(mb < 1000, "{mb} MB");
+    }
+}
+
+#[test]
+fn unfinished_requests_are_limited() {
+    let dir = folder("half");
+    let s = Server::start(&dir, "import std.server\nserver.serve(0, [server.get(\"/\", fn(_) { server.text(\"fine\") })])?\n", &["--allow-serve"]);
+    let half = |n: usize| -> Vec<TcpStream> {
+        (0..n)
+            .map(|_| {
+                let mut c = TcpStream::connect(&s.1).unwrap();
+                c.write_all(b"GET / HTTP/1.1\r\nHo").ok();
+                c
+            })
+            .collect()
+    };
+    let some = half(60);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(s.get("/").ends_with("fine"), "sixty are allowed");
+    let more = half(40);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let mut c = TcpStream::connect(&s.1).unwrap();
+    let mut text = String::new();
+    c.read_to_string(&mut text).ok();
+    assert!(text.starts_with("HTTP/1.1 429"), "{text}");
+    drop((some, more));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(s.get("/").ends_with("fine"));
+}
+
+#[test]
+fn a_task_can_end_the_work_of_a_database() {
+    let dir = folder("dbtask");
+    let text = r#"
+import std.sqlite
+import std.task
+let d = sqlite.open("a.db")?
+_ = d.script("CREATE TABLE n(x INTEGER)")?
+let r = task.within(300, fn() {
+    d.query("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) AS n FROM c", []).is_ok()
+})
+print(r)
+_ = d.execute("INSERT INTO n VALUES (1)", [])?
+print(d.query("SELECT x FROM n", [])?.len())
+"#;
+    let begin = std::time::Instant::now();
+    let (code, out, err) = reed(&dir, text, &["--allow-read=.", "--allow-write=."]);
+    assert_eq!((code, out.as_str()), (0, "none\n1\n"), "{err}");
+    assert!(begin.elapsed().as_secs() < 5);
+}

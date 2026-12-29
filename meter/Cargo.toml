@@ -1,0 +1,8 @@
+[package]
+name = "softreed-meter"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Counts the memory that each thread of SoftReed holds"
+license = "MIT OR Apache-2.0"
+publish = false

@@ -19,7 +19,7 @@ natives! {
     "std.http.begin" begin 6,
     "Stream.head" stream_head 1,
     "Stream.part" stream_part 2,
-    "std.server.listen" listen 4,
+    "std.server.listen" listen 5,
     "std.server.percent_decode" percent_decode 1,
     "std.server.keep" keep 1,
     "std.server.kept" kept 1,
@@ -61,6 +61,8 @@ pub fn seed() -> u64 {
 }
 
 #[cfg(feature = "native")]
+pub use imp::Db;
+#[cfg(feature = "native")]
 mod imp {
     use crate::get;
     use crate::hir::TypeInfo;
@@ -71,6 +73,7 @@ mod imp {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Write};
     use std::rc::Rc;
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     const MAX_BODY: u64 = 64 << 20;
@@ -318,15 +321,69 @@ mod imp {
             return Err("this program is not allowed to listen for connections\n  to allow it, run with --allow-serve".into());
         }
         let limit = (*get!(a, 2, Int)).clamp(0, MAX_BODY as i64) as usize;
-        crate::server::listen(h, get!(a, 0, Str), *get!(a, 1, Int), limit, &a[3])
+        let l: Vec<i64> = get!(a, 3, List).iter().map(|v| if let Value::Int(n) = v { *n } else { 0 }).collect();
+        // Small enough to be useful, large enough to work at all.
+        let at = |i: usize, low: i64, high: i64| l.get(i).copied().unwrap_or(low).clamp(low, high);
+        let limits = crate::server::Limits {
+            body: limit,
+            request_memory: at(0, 1 << 20, 1 << 40) as isize,
+            all_memory: at(1, 1 << 24, 1 << 44) as isize,
+            database: Duration::from_millis(at(2, 1, 86_400_000) as u64),
+            connections: at(3, 1, 10_000) as usize,
+            per_client: at(4, 1, 10_000) as usize,
+            busy_per_client: at(5, 1, 10_000) as usize,
+        };
+        crate::server::listen(h, get!(a, 0, Str), *get!(a, 1, Int), limits, &a[4])
     }
 
     // ---- SQLite ----
 
+    /// A connection, and what may end its work early.
+    pub struct Db {
+        c: Connection,
+        ends: Arc<Ends>,
+    }
+    #[derive(Default)]
+    struct Ends {
+        /// The work under way: when it must be over, and who may stop it.
+        now: Mutex<(Option<Instant>, Option<Arc<crate::task::Cancel>>)>,
+    }
+    impl Ends {
+        fn wanted(&self) -> bool {
+            let now = self.now.lock().unwrap_or_else(|e| e.into_inner());
+            now.0.is_some_and(|t| Instant::now() >= t) || now.1.as_ref().is_some_and(|c| c.wanted())
+        }
+    }
+
+    /// Lets the database work, but not longer than the task or request may. SQLite itself asks
+    /// `Ends` every few thousand steps, so work that is too long really stops; its statement is
+    /// undone, and a transaction ends with the connection.
+    fn working<T>(h: &mut Host, path: &str, f: impl FnOnce(&Connection) -> T) -> Result<T, Result<Value, Stop>> {
+        connection(h, path)?;
+        let at = h.dbs.iter().position(|d| d.0 == path).ok_or(Err(crate::natives::wrong()))?;
+        let begin = Instant::now();
+        let set = |h: &Host, now| *h.dbs[at].1.ends.now.lock().unwrap_or_else(|e| e.into_inner()) = now;
+        set(h, (h.db_time.map(|t| begin + t), h.cancel.clone()));
+        let out = f(&h.dbs[at].1.c);
+        set(h, (None, None));
+        if h.cancel.as_ref().is_some_and(|c| c.wanted()) {
+            return Err(Err(crate::task::STOPPED.into()));
+        }
+        if let Some(t) = h.db_time {
+            let left = t.saturating_sub(begin.elapsed());
+            h.db_time = Some(left);
+            if left.is_zero() {
+                h.limited = true;
+                return Err(Err("the database worked longer than this request may wait for it\n  a server can allow more: `database_ms` in `server.limits()`".into()));
+            }
+        }
+        Ok(out)
+    }
+
     /// Every thread has its own connection to a file.
-    fn connection<'h>(h: &'h mut Host, path: &str) -> Result<&'h Connection, Result<Value, Stop>> {
-        if let Some(i) = h.dbs.iter().position(|d| d.0 == path) {
-            return Ok(&h.dbs[i].1);
+    fn connection(h: &mut Host, path: &str) -> Result<(), Result<Value, Stop>> {
+        if h.dbs.iter().any(|d| d.0 == path) {
+            return Ok(());
         }
         let memory = path.starts_with(":memory:");
         let full = if memory {
@@ -337,8 +394,10 @@ mod imp {
         };
         // Without OPEN_URI a path cannot carry options.
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let open = || -> rusqlite::Result<Connection> {
-            let c = if memory { Connection::open_in_memory()? } else { Connection::open_with_flags(full, flags)? };
+        let room = h.share.as_ref().map_or(usize::MAX, |s| s.purse().each as usize);
+        let all = h.share.as_ref().map(|s| s.purse().all);
+        let open = || -> rusqlite::Result<Db> {
+            let mut c = if memory { Connection::open_in_memory()? } else { Connection::open_with_flags(full, flags)? };
             use rusqlite::config::DbConfig;
             c.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
             c.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
@@ -348,12 +407,22 @@ mod imp {
             c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
             // SQL cannot open other files: that would go around the permissions.
             c.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
-            Ok(c)
+            if let Some(all) = all {
+                // SQLite counts its own memory, for the whole program.
+                c.execute_batch(&format!("PRAGMA hard_heap_limit = {}", all / 2))?;
+            }
+            if room < 1 << 30 {
+                c.set_limit(Limit::SQLITE_LIMIT_LENGTH, room as i32)?;
+            }
+            let ends = Arc::new(Ends::default());
+            let ask = ends.clone();
+            c.progress_handler(4000, Some(move || ask.wanted()))?;
+            Ok(Db { c, ends })
         };
         match open() {
             Ok(c) => {
                 h.dbs.push((path.into(), c));
-                Ok(&h.dbs[h.dbs.len() - 1].1)
+                Ok(())
             }
             Err(e) => Err(Ok(Value::fail(format!("cannot open the database \"{path}\": {e}")))),
         }
@@ -380,10 +449,6 @@ mod imp {
         let (values, want) = (get!(a, 2, List).clone(), *get!(a, 4, Bool));
         let Value::Tag(ty, _) = a[3] else { return Err(crate::natives::wrong()) };
         let cell = |tag: u32, v: Value| Value::Obj(Rc::new(Obj { ty, tag, fields: vec![v] }));
-        let c = match connection(h, &path) {
-            Ok(c) => c,
-            Err(r) => return r,
-        };
         use rusqlite::types::Value as Sql;
         let params = values.iter().map(|v| match v {
             Value::Obj(o) => match &o.fields[0] {
@@ -395,7 +460,7 @@ mod imp {
             _ => Sql::Null,
         });
         let params: Vec<Sql> = params.collect();
-        let go = || -> rusqlite::Result<Vec<Value>> {
+        let go = |c: &Connection| -> rusqlite::Result<Vec<Value>> {
             let mut s = c.prepare_cached(&sql)?;
             if !want {
                 let n = if s.column_count() == 0 {
@@ -411,6 +476,9 @@ mod imp {
             let mut out = vec![Value::list(names.iter().map(|n| cell(3, Value::str(n.as_str()))).collect())];
             let mut rows = s.query(rusqlite::params_from_iter(params))?;
             while let Some(r) = rows.next()? {
+                if crate::memory::full() {
+                    break;
+                }
                 let mut row = Vec::with_capacity(width);
                 for (i, name) in names.iter().enumerate() {
                     row.push(match r.get_ref(i)? {
@@ -429,7 +497,11 @@ mod imp {
             }
             Ok(out)
         };
-        Ok(match go() {
+        let done = match working(h, &path, go) {
+            Ok(done) => done,
+            Err(r) => return r,
+        };
+        Ok(match done {
             Ok(v) => Value::ok(Value::list(v)),
             Err(rusqlite::Error::InvalidColumnType(_, name, _)) => {
                 Value::fail(format!("database: column `{name}` holds text that is not UTF-8"))
@@ -441,8 +513,8 @@ mod imp {
 
     pub fn db_script(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         let (path, sql) = (get!(a, 0, Str).clone(), get!(a, 1, Str).clone());
-        Ok(match connection(h, &path) {
-            Ok(c) => match c.execute_batch(&sql) {
+        Ok(match working(h, &path, |c| c.execute_batch(&sql)) {
+            Ok(done) => match done {
                 Ok(()) => Value::ok(Value::Unit),
                 Err(e) => Value::fail(format!("database: {e}")),
             },
