@@ -40,6 +40,8 @@ function reedWorker() {
       reply = call("event", ["event", String(m.handler), m.value], clock);
     } else if (m.kind === "path") {
       reply = call("event", ["path", m.path], clock);
+    } else if (m.kind === "part") {
+      reply = call("event", ["part", String(m.id), m.text], clock);
     } else if (m.kind === "done") {
       reply = call("event", ["done", String(m.id), String(m.status), m.text], clock);
     } else {
@@ -54,7 +56,7 @@ function reedWorker() {
 // ---- drawing ----
 // Only these can appear, whatever a program says. Nothing is ever parsed as HTML.
 const REED_TAGS = new Set("a button canvas div footer form h1 h2 header img input label li main nav option p polyline progress section select span strong svg table tbody td textarea th thead tr ul".split(" "));
-const REED_ATTRS = new Set("alt aria-current aria-label checked class href inputmode max page-title points preserveAspectRatio role src type value viewBox".split(" "));
+const REED_ATTRS = new Set("accept alt aria-current aria-label checked class href inputmode max page-title points preserveAspectRatio role src type value viewBox".split(" "));
 
 const REED_SVG = new Set(["svg", "polyline"]);
 
@@ -82,6 +84,8 @@ function reedUpdate(el, node, send, fresh) {
   for (const k of new Set([...Object.keys(old.a), ...Object.keys(node.a)])) {
     if (!REED_ATTRS.has(k)) continue;
     const v = node.a[k];
+    // A page cannot choose files for people.
+    if (k === "value" && el.type === "file") continue;
     if (k === "value" && "value" in el && el.tagName !== "OPTION" && el.tagName !== "PROGRESS") {
       // While somebody types, an answer to an older key press must not undo newer ones.
       if (el.value !== (v || "") && (fresh || document.activeElement !== el || !send.behind())) el.value = v || "";
@@ -107,7 +111,9 @@ function reedUpdate(el, node, send, fresh) {
   el.reed = node;
   if (node.on.click !== undefined) el.onclick = () => send(el, "click", ""); else el.onclick = null;
   if (node.on.input !== undefined) el.oninput = () => send(el, "input", el.value); else el.oninput = null;
-  if (node.on.toggle !== undefined) el.onchange = () => send(el, "toggle", String(el.checked)); else el.onchange = null;
+  if (node.on.toggle !== undefined) el.onchange = () => send(el, "toggle", String(el.checked));
+  else if (node.on.file !== undefined) el.onchange = () => reedFile(el, send);
+  else el.onchange = null;
   send.keys(el, node.on.key !== undefined);
   if (node.t === "canvas") reedPoints(el, node.on.point !== undefined ? send : null);
   if (node.t === "form") el.onsubmit = (e) => { e.preventDefault(); if (el.reed.on.submit !== undefined) send(el, "submit", ""); };
@@ -149,6 +155,29 @@ function reedPoints(el, send) {
   el.onpointerdown = send && ((e) => { if (e.button === 0) { el.setPointerCapture(e.pointerId); at(e, true); } });
   // When the program is slower than the hand, places in between are left out.
   el.onpointermove = send && ((e) => { if (el.hasPointerCapture(e.pointerId) && !send.behind()) at(e, false); });
+}
+
+async function reedFile(el, send) {
+  const f = el.files[0];
+  if (!f) return;
+  const name = f.name.replace(/\n/g, " ");
+  let answer;
+  if (f.size > 20 << 20) answer = "0" + name + "\nthis file is larger than 20 MB";
+  else {
+    try { answer = "1" + name + "\n" + new TextDecoder("utf-8", { fatal: true }).decode(await f.arrayBuffer()); }
+    catch (e) { answer = "0" + name + "\n" + (e instanceof TypeError ? "this file is not text (UTF-8)" : "this file cannot be read"); }
+  }
+  el.value = ""; // so that the same file can be chosen again
+  if (el.isConnected) send(el, "file", answer);
+}
+
+function reedSave(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" })), a = document.createElement("a");
+  a.href = url;
+  // Only a name, never a path or a hidden file.
+  a.download = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "-").replace(/^\.+/, "") || "file.txt";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 // Only while the browser still remembers a click or key: a page must not fill the clipboard by itself.
@@ -267,7 +296,16 @@ class Reed {
       if (this.o.routes) location.hash = j.path;
     } else if (j.do === "back") history.back();
     else if (j.do === "copy") reedCopy(j.text).then((ok) => done(ok ? 1 : 0, ""));
+    else if (j.do === "save") reedSave(j.name, j.text);
     else if (j.do === "fetch") reedFetch(j, this.o.net || [], this.leave.signal).then((a) => done(a.status, a.text));
+    else if (j.do === "stream") {
+      // Pieces that come faster than the program can draw are joined.
+      let text = "", timer = 0;
+      const flush = () => { clearTimeout(timer); timer = 0; if (text) this.post({ kind: "part", id: j.id, text }); text = ""; };
+      const part = (t) => { text += t; if (!timer) timer = setTimeout(flush, 40); };
+      const how = { url: j.url, method: "POST", headers: { "content-type": "application/json" }, body: j.body };
+      reedFetch(how, this.o.net || [], this.leave.signal, part).then((a) => { flush(); done(a.status, a.text); });
+    }
   }
   stop() {
     clearTimeout(this.timer);
@@ -309,7 +347,8 @@ function reedSeed() {
   return String(crypto.getRandomValues(new BigUint64Array(1))[0] | 1n);
 }
 
-async function reedFetch(j, net, signal) {
+// With `part` a good answer is handed over piece by piece.
+async function reedFetch(j, net, signal, part) {
   const no = (text) => ({ status: 0, text });
   let url;
   try { url = new URL(j.url, location.href); } catch (_) { return no(`"${j.url}" is not a web address`); }
@@ -320,9 +359,18 @@ async function reedFetch(j, net, signal) {
     return no(`this app is not allowed to connect to "${url.hostname}"; build it with --allow-net=${own ? "self" : url.hostname}`);
   }
   try {
-    const limit = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(part ? 600000 : 30000)]);
     const body = j.method === "GET" || j.method === "HEAD" ? undefined : j.body;
     const a = await fetch(url, { method: j.method, headers: j.headers, body, signal: limit });
+    if (part && a.ok && a.body) {
+      const decode = new TextDecoder(), from = a.body.getReader();
+      for (;;) {
+        const { done, value } = await from.read();
+        const t = decode.decode(value, { stream: !done });
+        if (t) part(t);
+        if (done) return { status: a.status, text: "" };
+      }
+    }
     return { status: a.status, text: await a.text() };
   } catch (e) {
     return no(e.name === "TimeoutError" ? `${url.hostname} did not answer in time` : `cannot reach ${url.hostname}, or it does not allow this page to ask`);

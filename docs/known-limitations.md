@@ -20,9 +20,9 @@
 - Regular expressions: `\d`, `\w`, `\s` and `(?i)` know ASCII only; no look-around, no references to groups inside a pattern.
 - `json.of` cannot leave out a field of a struct. `json.to` uses the names of the fields as they are: for other names in the JSON (`user_name` for `name`) read it field by field. It stops at the first thing that does not fit.
 - Dates are in UTC. No time zones, no local time.
-- HTTP server: no HTTPS (use a proxy), one request for each connection, no WebSockets, no compression.
-- HTTP client: whole answers up to 64 MB, no streaming, no cookies between requests.
-- SQLite only, no PostgreSQL or MySQL; each thread has its own connection; a `:memory:` database belongs to one thread.
+- HTTP server: no HTTPS (use a proxy), one request for each connection, no WebSockets, no compression, at most 64 requests at work at the same time.
+- HTTP client: whole answers up to 64 MB, larger ones piece by piece with `open()`; what you send is always whole. No cookies between requests.
+- SQLite only, no PostgreSQL or MySQL; each thread has its own connection; `db.migrate` does not notice when an old step was changed; a `:memory:` database belongs to one thread.
 - `process.run` waits for the end and keeps all output in memory. `process.run_within` and `task.within` stop the program, but not other programs that it started. Output that is not UTF-8 arrives with `�` in the damaged places.
 
 ## Compiler and tools
@@ -32,13 +32,13 @@
 - The language server checks the whole file again after every change. Functions of traits cannot be renamed.
 - `reed lint` looks at one file at a time and does not follow values: SQL that is built into a variable first is not noticed.
 - Messages in the terminal have no colors.
-- The debugger does not stop inside tasks or requests of a server.
-- Packages: no central list, no version ranges. Two packages that use a third each get a copy of it.
+- Debugger: no conditions at breakpoints, no changing of values, no joining a running program. In the terminal it does not stop inside tasks or requests of a server; in VS Code it does.
+- Packages: no central list, no check for known problems. A repository holds one package.
 - `reed build --exe` makes a program only for the system it runs on, with the sources inside. There are no desktop windows: a program has a terminal or a page in the browser.
 
 ## Browser
 - Changes in long lists are found by position, so removing the first of many rows redraws the rest.
-- No sound, file upload or cookies. `web.canvas` draws rectangles, lines and circles: no text or pictures inside, and the whole drawing is made again after each change.
+- No sound or cookies. Files: text only, up to 20 MB, no pictures. `web.canvas` draws rectangles, lines and circles: no text or pictures inside, and the whole drawing is made again after each change.
 - The address is the part behind `#`, because a page opened as a file has no server for real paths.
 - `web.run` cannot be used in the prompt.
 
@@ -50,11 +50,13 @@
 
 ## Not verified
 - **Windows may refuse to start `reed.exe`**, because it is not signed ("An Application Control policy has blocked this file"). This happened on the one Windows computer that was tried. Signing needs a paid certificate.
-- **Windows:** the self-check passed on one computer ([what was tried](test-report.md#windows-native)). Never tried on Windows: packages from Git, the new functions of VS Code, the complete test suite.
+- **Windows:** the self-check passed on one computer ([what was tried](test-report.md#windows-native)). Never tried on Windows: packages from Git, VS Code's debugger, ending a server with Ctrl+C, the complete test suite.
 - **Browsers:** Google Chrome 159 on Linux only. Not Chrome on Windows, nor Firefox, Safari or Edge.
 - **macOS and ARM:** never tried.
 - **VS Code:** the extension was tested in VS Code 1.117 running in a browser on Linux (code-server), not in the Windows program.
 - **`examples/weather`** was tested with a pretend service, because the real one could not be reached from the test computer.
+- **`examples/chat`** was tested with a pretended AI service. The older chat of the owner worked with Groq on Windows.
+- **Running a public service** for days, behind a proxy, started by the system.
 - **CI:** the workflow has never run.
 - **Name:** nobody has searched trademark registers.
 

@@ -58,4 +58,4 @@ If `reed` is not in your `Path`, set `softreed.path` in the settings. More in [t
 
 ## Remove it
 
-Windows: `install.cmd remove`. Elsewhere: delete the one file. SoftReed keeps no settings and no cache.
+Windows: `install.cmd remove`. Linux: `./install.sh remove`. Both also delete the cache of packages, the only other thing that SoftReed keeps: `%LOCALAPPDATA%\SoftReed`, or `~/.cache/softreed`.

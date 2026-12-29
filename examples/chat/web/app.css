@@ -1,0 +1,87 @@
+/* Colors: change --accent first if you want your own look. */
+.reed-app {
+  --ink: #18211f; --soft: #5d6966; --line: #e1e5e3; --paper: #fff; --card: #fff; --tint: #f1f4f2; --side: #f7f8f7; --main: #18211f; --main-ink: #fff; --accent: #e8552b;
+  --hills: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMid slice'%3E%3Crect width='1600' height='900' fill='%23f0c9a4'/%3E%3Ccircle cx='1180' cy='250' r='95' fill='%23fbe9d2'/%3E%3Cpath d='M0 430 210 330 420 440 690 280 960 450 1230 340 1600 470V900H0Z' fill='%23d99a7c'/%3E%3Cpath d='M0 560 260 450 560 590 850 470 1180 600 1420 510 1600 590V900H0Z' fill='%239a6a6b'/%3E%3Cpath d='M0 700 330 590 700 720 1040 620 1330 730 1600 660V900H0Z' fill='%23514a5c'/%3E%3Cpath d='M0 810 420 740 880 830 1240 760 1600 820V900H0Z' fill='%2327303f'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme: dark) {
+  .reed-app { --ink: #edf1ef; --soft: #9ca8a4; --line: #2d3533; --paper: #151a19; --card: #1c2221; --tint: #242b2a; --side: #111615; --main: #edf1ef; --main-ink: #151a19; --accent: #ff7a4d; }
+}
+.reed-app button { transition: background-color .15s, border-color .15s; }
+.reed-app button:hover { filter: none; }
+
+/* A window on a landscape: chats on the left, the talk on the right. */
+.reed-app .screen { height: 100dvh; min-height: 0; padding: 18px; flex-direction: row; background: var(--hills) center / cover; }
+.reed-app .side { width: 268px; flex: none; display: flex; flex-flow: column nowrap; align-items: stretch; gap: 14px; padding: 20px 14px 16px; background: var(--side); border-right: 1px solid var(--line); border-radius: 18px 0 0 18px; }
+.reed-app .stage { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--paper); border-radius: 0 18px 18px 0; overflow: hidden; }
+
+.reed-app .mark { width: 30px; height: 30px; flex: none; border-radius: 9px; background: var(--accent); position: relative; }
+.reed-app .mark::before { content: ""; position: absolute; left: 8px; bottom: 7px; width: 14px; height: 16px; border: 3.5px solid #fff; border-width: 3.5px 0 0 3.5px; border-radius: 12px 0 0 0; }
+.reed-app .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 8px; font-weight: 600; font-size: 1.05rem; }
+.reed-app .side button { text-align: left; font-weight: 400; border-radius: 10px; padding: 8px 12px; }
+.reed-app .side .new { font-weight: 600; background: var(--card); display: flex; align-items: center; justify-content: space-between; }
+.reed-app .side .new::after { content: "+"; font-size: 1.35rem; font-weight: 400; line-height: 1; }
+.reed-app .side .new:hover { border-color: var(--soft); }
+.reed-app .chats { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 4px; }
+.reed-app .side .chat { flex: none; border-color: transparent; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reed-app .side .chat:hover { background: var(--tint); color: var(--ink); }
+.reed-app .side .chat.here { background: var(--tint); color: var(--ink); font-weight: 600; }
+.reed-app .side .note { padding: 0 12px; }
+
+.reed-app header { flex-wrap: nowrap; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+.reed-app header h2 { font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reed-app .buttons { display: flex; flex: none; gap: 4px; }
+.reed-app header .quiet { flex: none; border-color: transparent; color: var(--soft); font-weight: 400; }
+.reed-app header .quiet:hover { color: var(--ink); background: var(--tint); }
+.reed-app header .delete:hover { color: var(--bad); background: var(--bad-soft); }
+
+/* The reversed column keeps the newest message in view. */
+.reed-app main { flex: 1; min-height: 0; width: 100%; max-width: none; padding: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; }
+.reed-app .messages { width: 100%; max-width: 780px; margin: 0 auto auto; padding: 36px 24px 28px; display: flex; flex-direction: column; gap: 28px; }
+.reed-app .messages > div { animation: rise .25s ease-out; }
+.reed-app .messages p { overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: start; }
+.reed-app .mine { align-self: flex-end; max-width: 78%; padding: 11px 17px; background: var(--tint); border-radius: 18px 18px 5px 18px; display: grid; gap: 8px; }
+.reed-app .bot { display: flex; gap: 16px; align-items: flex-start; }
+.reed-app .bot .words { flex: 1; min-width: 0; display: grid; gap: 12px; line-height: 1.65; padding-top: 2px; }
+.reed-app .bot > .note { padding-top: 4px; font-size: 1rem; }
+.reed-app .thinking { animation: breathe 1.2s ease-in-out infinite alternate; }
+.reed-app .problem { margin-left: 46px; display: grid; gap: 10px; justify-items: start; }
+
+.reed-app .welcome { width: 100%; max-width: 780px; margin: auto; padding: 32px 24px; display: grid; gap: 22px; }
+.reed-app .welcome > .mark { width: 52px; height: 52px; border-radius: 15px; }
+.reed-app .welcome > .mark::before { left: 14px; bottom: 12px; width: 24px; height: 28px; border-width: 6px 0 0 6px; border-radius: 21px 0 0 0; }
+.reed-app .welcome h1 { font-size: clamp(1.9rem, 4vw, 2.75rem); letter-spacing: -.03em; }
+.reed-app .ideas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.reed-app .ideas button { min-height: 104px; padding: 16px; display: flex; align-items: flex-end; text-align: left; font-weight: 400; line-height: 1.35; border-radius: 14px; }
+.reed-app .ideas button:hover { background: var(--tint); border-color: var(--soft); }
+
+/* One rounded bar. The label stands in the field until somebody types. */
+.reed-app footer { display: block; padding: 0 24px 16px; }
+.reed-app footer .column { max-width: 732px; margin: 0 auto; flex-direction: row; align-items: center; gap: 8px; padding: 7px 7px 7px 10px; background: var(--card); border: 1px solid var(--soft); border-radius: 18px; }
+.reed-app footer form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.reed-app footer .field { flex: 1; position: relative; }
+.reed-app footer .field span { position: absolute; left: 12px; top: 10px; font-size: 1rem; font-weight: 400; color: var(--soft); pointer-events: none; }
+.reed-app footer .full span { opacity: 0; }
+.reed-app footer .field input { border: 0; background: none; outline: none; }
+.reed-app footer form button { flex: none; align-self: center; width: 44px; padding: 0; font-size: 0; border-radius: 12px; background: var(--accent); }
+.reed-app footer form button::before { content: ""; display: block; height: 22px; background: #fff; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M6 11l6-6 6 6'/%3E%3C/svg%3E") center / 22px no-repeat; }
+.reed-app footer > .note { text-align: center; margin-top: 10px; font-size: .8rem; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes breathe { from { opacity: .45; } }
+
+@media (max-width: 760px) {
+  .reed-app .screen { padding: 0; flex-direction: column; background: var(--paper); }
+  .reed-app .side { width: auto; display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 10px 14px; border-right: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+  .reed-app .brand { padding: 0; }
+  .reed-app .side .new { gap: 8px; }
+  .reed-app .chats { grid-column: 1 / -1; flex-direction: row; overflow: auto hidden; }
+  .reed-app .chats:empty, .reed-app .side .note, .reed-app header { display: none; }
+  .reed-app .side .chat { max-width: 200px; }
+  .reed-app .stage { min-height: 0; border-radius: 0; }
+  .reed-app .messages { padding: 24px 16px; }
+  .reed-app .welcome { padding: 24px 16px; }
+  .reed-app .ideas { grid-template-columns: 1fr; }
+  .reed-app .ideas button { min-height: 0; align-items: center; }
+  .reed-app footer { padding: 0 12px 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .reed-app * { animation: none !important; transition: none !important; } }

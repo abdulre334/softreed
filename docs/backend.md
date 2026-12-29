@@ -31,6 +31,8 @@ test "hello" {
 reed run --allow-serve app.reed
 ```
 
+**Ctrl+C** ends it in peace: no new requests, and running ones have ten seconds to finish. Code after `serve` still runs, for example to say goodbye. A second Ctrl+C ends at once. A service manager does the same with `SIGTERM`.
+
 `server.dispatch` calls your routes without a network, so a service is tested like any other code.
 
 - `/notes/:id` puts a part of the path into `r.params["id"]`; a last part `*` takes the rest.
@@ -66,7 +68,7 @@ test "a wrong field is explained" {
 
 ## How it runs
 
-Requests run in parallel on all cores. Each thread has its own copy of all values, so a request can never see a half-changed value of another. It also means that a variable is no place to keep things: **what requests share belongs in the database.**
+Requests run in parallel, one worker for each core. If all are waiting, for example for another service, more are added, up to 64. Each thread has its own copy of all values, so a request can never see a half-changed value of another. It also means that a variable is no place to keep things: **what requests share belongs in the database.**
 
 A panic answers `500` without details, is written to the error output with its place, undoes an open transaction, and the server goes on. A request that computes for some ten seconds is stopped.
 
@@ -80,9 +82,11 @@ struct Task {
     title: Str
 }
 
-fn prepare(db: sqlite.Db) -> Result[()] {
-    db.script("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0)")
-}
+// Each step runs once in the life of a database. Add new ones at the end.
+const steps: List[Str] = [
+    "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL)",
+    "ALTER TABLE tasks ADD COLUMN done INTEGER NOT NULL DEFAULT 0"
+]
 
 fn add(db: sqlite.Db, title: Str) -> Result[Int] {
     ok(db.execute("INSERT INTO tasks (title) VALUES (?)", [sqlite.text(title)])?.id)
@@ -95,11 +99,13 @@ fn open_tasks(db: sqlite.Db) -> Result[List[Task]] {
 
 test "tasks" {
     let db = sqlite.open(":memory:")?
-    prepare(db)?
+    _ = db.migrate(steps)?
     _ = add(db, "it's; DROP TABLE tasks")?
     assert_eq(open_tasks(db)?.map(fn(t) { t.title }), ["it's; DROP TABLE tasks"])
 }
 ```
+
+**Changing tables.** Call `db.migrate(steps)` when the program starts. It runs the steps that this database has not seen, all or none. Never change or remove a step that somebody has used; the database would not notice.
 
 **Always write `?` for values**, as here. A value then stays a value, whatever is in it. Never build SQL with `"{name}"`.
 
@@ -128,6 +134,44 @@ test "only pictures" {
 ```
 
 The page needs `<form method="post" enctype="multipart/form-data">`. Bodies over 1 MB are refused; `server.serve_with` sets `max_body`, at most 64 MB. **Never use `filename` as a path.** Make your own name, for example `crypto.random_token()`, and save with `fs.write_bytes`.
+
+## Answers that come piece by piece
+
+`server.stream` sends an answer while it is made. This one passes on what an AI service writes:
+
+```reed
+import std.http
+import std.json
+import std.server
+
+struct Ai {
+    url: Str
+    key: Str
+}
+
+fn answer(ai: Ai, question: json.Json) -> server.Response {
+    server.stream("text/plain", fn(send) {
+        match ask(ai, question, send) { ok(_) => (), err(e) => { _ = send("Sorry: {e.message}") } }
+    })
+}
+
+fn ask(ai: Ai, question: json.Json, send: fn(Str) -> Bool) -> Result[()] {
+    var request = http.request("POST", ai.url)
+    request.headers = ["authorization": "Bearer {ai.key}", "content-type": "application/json"]
+    request.body = question.encode()
+    let from = request.open()?
+    if not from.is_ok() { return fail("the service answered with {from.status()}") }
+    while let some(event) = from.next_event()? {
+        // Nobody listens any more: stop asking.
+        if not send(event) { break }
+    }
+    ok()
+}
+```
+
+- `open()` returns when the answer begins. `next()` gives the next piece as it came, `next_line()` a line, `next_event()` the data of one server-sent event, `rest()` everything that is left.
+- `send` says `false` when the visitor has gone or the server stops.
+- The page reads it with [`web.stream`](web-apps.md#answers-piece-by-piece-files). `examples/chat` is the whole thing, with a Stop button.
 
 ## Something that all requests share
 
@@ -216,6 +260,22 @@ example.com
 reverse_proxy 127.0.0.1:8080
 ```
 
+**On a Linux server**, let the system start it and start it again after a crash, for example with `/etc/systemd/system/shop.service`:
+
+```text
+[Service]
+ExecStart=/opt/shop/shop
+WorkingDirectory=/opt/shop
+User=shop
+Restart=on-failure
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`/opt/shop/shop` is what `reed build --exe` made; its permissions are inside. Then `systemctl enable --now shop`. Copy the database with `sqlite3 shop.db ".backup copy.db"`, not by copying the file while the service runs. **These steps follow the manuals of systemd and Caddy; we have not run a public service this way.**
+
 Then set `secure: true` for cookies. Behind a proxy `r.address` is the proxy's address, so limit tries by name, or read the header your proxy sets, and only if every request comes through it.
 
-Limits: one request for each connection (the proxy keeps the others open), 512 connections, 16 KB of headers, 1 MB of body unless you set more, 20 seconds to send a request, no WebSockets, no compression.
+Limits: one request for each connection (the proxy keeps the others open), 512 connections, 16 KB of headers, 1 MB of body unless you set more, 20 seconds to send a request, no WebSockets, no compression, at most 64 requests at work at the same time.

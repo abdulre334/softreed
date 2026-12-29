@@ -1,0 +1,40 @@
+# Moving to a new version
+
+First: `reed version`, then `reed check` and `reed test` in your project. The examples of every older version are checked again before each release ([test report](test-report.md)).
+
+## From 1.0.0-rc.5 to rc.6
+
+Programs without packages from Git: nothing to do. Otherwise:
+
+| What | Before | Now |
+|---|---|---|
+| Two packages use a third | two copies, two different types | one copy for each line of versions; the higher version wins |
+| A package from Git with `near = "../near"` | was looked for on your computer | refused: name an address |
+| A package in `reed.toml` without `version` | | still works; the commit decides |
+
+Write the versions down once with `reed update`.
+
+A server now ends in peace: after Ctrl+C the lines after `server.serve(...)` run. Before, the program was simply gone. If you have lines there that were never reached, look at them.
+
+To debug, press F5 in VS Code. This needs the new extension: `code --install-extension softreed.vsix --force`.
+
+## From rc.2 or earlier
+
+A `match` over all variants of `sqlite.Cell` needs one more line, for `Bytes`.
+
+Ways around something missing that you no longer need:
+
+| Then | Now |
+|---|---|
+| JSON written and read by hand | `json.of(value)`, `json.to(value)` |
+| your own code for CSV | `std.csv` |
+| `CREATE TABLE IF NOT EXISTS`, and changing tables by hand | `db.migrate` |
+| a page that waits for the whole answer of an AI | `web.stream` |
+| a text field to read keys | `.on_key` |
+| copying by hand | `web.copy`, `web.save_file` |
+
+A database that exists already has no step written down. So keep the first step of `db.migrate` harmless for tables that are there: `CREATE TABLE IF NOT EXISTS ...`.
+
+## From 0.1 or 0.2
+
+The language only grew. `reed fmt` may set a few lines differently.

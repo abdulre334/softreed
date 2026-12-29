@@ -234,6 +234,18 @@ fn hmac_sha256(key: bytes.Bytes, data: bytes.Bytes) -> bytes.Bytes   // Signs da
 fn random_bytes(count: Int) -> bytes.Bytes   // Bytes that nobody can guess, 1 to 1024.
 ```
 
+## std.csv
+
+Tables as text (RFC 4180), as spreadsheets read and write them.
+
+```text
+fn parse(text: Str) -> Result[List[List[Str]]]   // The rows with their cells. Empty lines are left out.
+fn parse_with(text: Str, between: Str) -> Result[List[List[Str]]]   // The same for another character between the cells, for example `;` or a tab.
+fn records(text: Str) -> Result[List[Map[Str, Str]]]   // Each row by the names in the first one: `row["price"]`. Every row needs as many cells.
+fn named(rows: List[List[Str]]) -> Result[List[Map[Str, Str]]]   // The same for rows that were read already, for example with `parse_with`.
+fn write(rows: List[List[Str]]) -> Str   // Text for a file. Spreadsheets run cells that start with `=`, `+`, `-` or `@`: put `'` before such text if it comes from strangers.
+```
+
 ## std.env
 
 ```text
@@ -260,6 +272,7 @@ fn create_dir(path: Str) -> Result[()]   // Also creates missing parent folders.
 fn remove_file(path: Str) -> Result[()]
 fn is_dir(path: Str) -> Bool
 fn size(path: Str) -> Result[Int]   // Size in bytes.
+fn modified(path: Str) -> Result[Int]   // When the file was changed last, in milliseconds since 1970: `time.from_ms(fs.modified(path)?)`.
 fn rename(from: Str, to: Str) -> Result[()]   // Moves or renames. Replaces a file that is already there.
 fn copy(from: Str, to: Str) -> Result[()]   // Copies one file, of any kind, not only text.
 fn remove_dir(path: Str) -> Result[()]   // Only an empty folder.
@@ -277,6 +290,20 @@ fn get(url: Str) -> Result[Response]
 fn get_bytes(url: Str) -> Result[BytesResponse]   // Loads a picture, an archive or anything else.
 fn post_json(url: Str, value: json.Json) -> Result[Response]
 fn encode(text: Str) -> Str   // Makes text safe inside an address: `"a b&c"` becomes `a%20b%26c`.
+```
+
+### Stream
+
+An answer that is still coming, for example from an AI service: read it with `while let some(text) = stream.next()? \{ ... \}`.
+
+```text
+fn status(self) -> Int
+fn is_ok(self) -> Bool   // Is the status 200 to 299?
+fn headers(self) -> Map[Str, Str]   // Names are in lower case.
+fn next(self) -> Result[Str?]   // Waits for more text; `none` at the end.
+fn next_line(self) -> Result[Str?]   // The next line, without its end.
+fn next_event(self) -> Result[Str?]   // The data of the next event of a `text/event-stream`, the form that most AI services use.
+fn rest(self) -> Result[Str]   // All that is left, for example the reason of an error.
 ```
 
 ### Response
@@ -299,6 +326,7 @@ body: Str
 timeout_ms: Int   // The whole exchange must be done in this time.
 redirects: Int   // Follow at most this many redirects.
 fn send(self) -> Result[Response]   // An error means that no answer came. An answer like 404 is a `Response`.
+fn open(self) -> Result[Stream]   // Like `send`, but does not wait for the end: gives a `Stream` when the answer begins. `timeout_ms` counts until then; the whole may take ten minutes.
 fn send_bytes(self, body: bytes.Bytes) -> Result[BytesResponse]   // Like `send`, for pictures and other data: sends `body` instead of the text, and the answer may hold anything.
 ```
 
@@ -452,6 +480,7 @@ fn text(content: Str) -> Response
 fn html(content: Str) -> Response   // Put text from outside through `escape` first.
 fn reply(value: json.Json) -> Response   // A JSON answer.
 fn problem(status: Int, message: Str) -> Response   // A status with a message as JSON: `\{"error":"..."\}`.
+fn stream(kind: Str, work: fn(fn(Str) -> Bool)) -> Response   // An answer that is sent while it is made. `work` gets a function that sends text at once; it returns `false` when nobody listens any more or the server stops, and then `work` should end:  `server.stream("text/plain", fn(send) \{ for i in 1..4 \{ if not send("\{i\}") \{ break \} \} \})`
 fn empty(status: Int) -> Response
 fn redirect(to: Str) -> Response
 fn file(folder: Str, path: Str) -> Response   // A file below `folder`, of any kind. Needs --allow-read. `path` may come from outside: names that lead out of the folder, and names that start with a dot, are not found.
@@ -464,7 +493,7 @@ fn delete(path: Str, handler: fn(Request) -> Response) -> Route
 fn dispatch(routes: List[Route], request: Request) -> Response   // Finds the first route that fits and calls it: 404 without one, 405 if only the method differs. `HEAD` uses the route for `GET`. Call this from tests; no network is involved.
 fn request(method: Str, target: Str, body: Str) -> Request   // A request for tests: `server.request("GET", "/notes?page=2", "")`.
 fn request_bytes(method: Str, target: Str, body: bytes.Bytes) -> Request   // Like `request`, with a body that is not text.
-fn serve(port: Int, routes: List[Route]) -> Result[()]   // Serves the routes on this computer until the program is stopped.
+fn serve(port: Int, routes: List[Route]) -> Result[()]   // Serves the routes on this computer until somebody presses Ctrl+C or the system ends the program. Then it takes no more requests, finishes those that run (at most 10 seconds) and returns, so that lines after it can clean up. A second Ctrl+C ends everything at once.
 fn serve_with(options: Options, answer: fn(Request) -> Response) -> Result[()]   // `answer` runs on several threads, each with its own copy of all values: keep what requests share in a database. A panic answers 500 and is written to the error output.
 ```
 
@@ -565,6 +594,7 @@ fn execute(self, sql: Str, values: List[Cell]) -> Result[Changed]   // Changes d
 fn query(self, sql: Str, values: List[Cell]) -> Result[List[Row]]   // Reads rows.
 fn first(self, sql: Str, values: List[Cell]) -> Result[Row?]   // The first row, if there is one.
 fn script(self, sql: Str) -> Result[()]   // Several statements without values, for example to create tables.
+fn migrate(self, steps: List[Str]) -> Result[Int]   // Brings the tables up to date. Each step is SQL that runs once in the life of a database; how many have run is kept in the database. Never change a step that others have used: add one. All new steps work, or none. Returns how many ran.
 fn transaction[T](self, work: fn() -> Result[T]) -> Result[T]   // Everything that `work` changes, or nothing if it returns an error.
 ```
 
@@ -658,6 +688,8 @@ fn step_with[S, M](state: S, jobs: List[Job[M]]) -> Step[S, M]
 fn fetch[M](address: Str, on_done: fn(Result[Answer]) -> M) -> Job[M]   // Asks a server. The app may only reach hosts that `allow` in reed.toml or `reed build --allow-net=HOST` names; `net=self` is the server that the page came from.
 fn post_json[M](address: Str, value: json.Json, on_done: fn(Result[Answer]) -> M) -> Job[M]
 fn send[M](method: Str, address: Str, headers: Map[Str, Str], body: Str, on_done: fn(Result[Answer]) -> M) -> Job[M]   // Any request. An answer like 404 is an `Answer`; an error means that none came.
+fn stream[M](address: Str, value: json.Json, on_part: fn(Str) -> M, on_done: fn(Result[Answer]) -> M) -> Job[M]   // Sends JSON and gets the answer while it comes, for example from an AI service through your server (`server.stream`). `on_part` gets each new piece of text, then `on_done` an answer with an empty body. If the status is not 200 to 299 there are no parts, and the body says why.
+fn save_file[M](name: Str, text: Str) -> Job[M]   // Gives the person a text file, as a download.
 fn after[M](ms: Int, message: M) -> Job[M]   // Sends a message after some time.
 fn copy[M](text: Str, on_done: fn(Bool) -> M) -> Job[M]   // Puts text into the clipboard, as an answer to a click or a key. The message gets `false` if the browser refused; show the text then, so that people can copy it themselves.
 fn go[M](path: Str) -> Job[M]   // Opens another address of this app, for example `/projects/3`; `on_path` hears about it.
@@ -694,6 +726,7 @@ fn secret_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M]  
 fn date_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M]   // The value is text like `2026-01-31`, or empty.
 fn number_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M]   // The value is text: read it with `.to_int()` or `.to_float()`.
 fn text_area[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M]
+fn file_field[M](label: Str, kinds: Str, on_file: fn(Str, Result[Str]) -> M) -> Node[M]   // Lets people open a text file from their computer. `kinds` limits what they can choose, for example `".json,.csv"`; still check what comes. The message gets the name and the text, or an error if it is not text or larger than 20 MB. The file stays on their computer.
 fn checkbox[M](label: Str, on: Bool, on_change: fn(Bool) -> M) -> Node[M]
 fn choice[M](label: Str, options: List[Str], chosen: Str, on_change: fn(Str) -> M) -> Node[M]
 fn form[M](items: List[Node[M]], label: Str, message: M) -> Node[M]   // Fields with a button; the Enter key works too.
@@ -760,6 +793,8 @@ Wait(Int, M)
 Go(Str)
 Back
 Copy(Str, fn(Int, Str) -> M)
+Stream(Str, Str, fn(Str) -> M, fn(Int, Str) -> M)
+Save(Str, Str)
 ```
 
 ### Answer

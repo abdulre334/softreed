@@ -10,8 +10,9 @@
 | `argon2`, `sha2`, `hmac` | password hashes, SHA-256, signatures | MIT / Apache-2.0 |
 | `getrandom` | random bytes of the system | MIT / Apache-2.0 |
 | `serde_json` | messages of the language server | MIT / Apache-2.0 |
+| `ctrlc` | ending a server in peace ([since rc.6](0029-streams.md)) | MIT / Apache-2.0 |
 
-With what they need these are 57 crates; `THIRD-PARTY.txt` has all licences, none asks for more than its notice. They are behind the feature `native`; the browser build has one, `regex-lite` ([why](0022-bytes-regex-json.md)).
+With what they need these are 65 crates, counted for all systems; `THIRD-PARTY.txt` has all licences, none asks for more than its notice. They are behind the feature `native`; the browser build has one, `regex-lite` ([why](0022-bytes-regex-json.md)).
 
 **The HTTP server is our own**, about 300 lines. We looked at `tiny_http` and found no setting for time limits; without them a few slow clients can hold up a server. A small server that reads only what it understands was easier to make strict.
 

@@ -10,4 +10,4 @@
 - An app can fill the clipboard only after a click or key, and cannot read it.
 - A canvas counts in its own pixels, however large it is shown.
 
-**Left out:** reading the clipboard (private), key codes of the keyboard layout, several fingers at once, and files. Files come next if programs need them.
+**Left out:** reading the clipboard (private), key codes of the keyboard layout, several fingers at once, and files. Files came in rc.6: `web.file_field` and `web.save_file`.

@@ -1,0 +1,62 @@
+// The server: shows the page and asks the AI service. The key stays here, never in the browser.
+import std.env
+import std.http
+import std.json
+import std.server
+import talk
+
+struct Service {
+    url: Str
+    model: Str
+    key: Str
+}
+
+fn service(settings: Map[Str, Str]) -> Result[Service] {
+    let key = settings.get("AI_KEY") ?? ""
+    if key == "" { return fail("write your key into the file .env, like AI_KEY=...") }
+    ok(Service {
+        url: settings.get("AI_URL") ?? "https://api.groq.com/openai/v1/chat/completions",
+        model: settings.get("AI_MODEL") ?? "openai/gpt-oss-120b",
+        key: key
+    })
+}
+
+fn ask(s: Service, r: server.Request) -> server.Response {
+    let messages = match talk.read(r) {
+        ok(m) => m
+        err(e) => return server.problem(400, e.message)
+    }
+    var question = http.request("POST", s.url)
+    question.headers = ["authorization": "Bearer {s.key}", "content-type": "application/json"]
+    question.body = json.of(talk.Question { model: s.model, stream: true, messages: messages }).encode()
+    let answer = match question.open() {
+        ok(a) => a
+        err(_) => return server.problem(502, "The AI service cannot be reached. Check your internet.")
+    }
+    match answer.status() {
+        401 => server.problem(502, "The AI service refused the key. Check the file .env")
+        429 => server.problem(429, "The limit of the AI service is reached. Wait a minute and try again.")
+        n if not answer.is_ok() => server.problem(502, "The AI service answered with status {n}.")
+        _ => server.stream("text/plain; charset=utf-8", fn(send) {
+            // An answer that breaks off must not look finished: the panic tells the page.
+            while let some(event) = answer.next_event().expect("the answer broke off") {
+                // `false`: the visitor closed the page.
+                if not send(talk.piece(event) ?? "") { break }
+            }
+        })
+    }
+}
+
+fn main() -> Result[()] {
+    let settings = env.load(".env").to_option() ?? [:]
+    let s = service(settings)?
+    server.serve((settings.get("PORT") ?? "8080").to_int().or_fail("PORT must be a number")?, [
+        server.get("/", fn(_) { server.file("public", "index.html") }),
+        server.post("/api/chat", fn(r) { ask(s, r) })
+    ])
+}
+
+test "a key is needed, the rest has defaults" {
+    assert(not service([:]).is_ok())
+    assert_eq(service(["AI_KEY": "k", "AI_MODEL": "m"])?.model, "m")
+}

@@ -106,6 +106,7 @@ pub extern "C" fn event(clock_ms: f64) -> usize {
                 let event = match (kind.as_str(), rest) {
                     ("path", _) => Event::Path(first),
                     ("done", [status, text]) => Event::Done(first.parse().unwrap_or(0), status.parse().unwrap_or(0), text),
+                    ("part", [text]) => Event::Part(first.parse().unwrap_or(0), text),
                     (_, [value, ..]) => Event::Handler(first.parse().unwrap_or(usize::MAX), value),
                     _ => return "{}".into(),
                 };

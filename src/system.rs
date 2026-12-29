@@ -16,8 +16,16 @@ macro_rules! natives {
 natives! {
     "std.http.exchange" exchange 6,
     "std.http.exchange_bytes" exchange 6,
+    "std.http.begin" begin 6,
+    "Stream.head" stream_head 1,
+    "Stream.part" stream_part 2,
     "std.server.listen" listen 4,
     "std.server.percent_decode" percent_decode 1,
+    "std.server.keep" keep 1,
+    "std.server.kept" kept 1,
+    "std.server.begin" stream_begin 1,
+    "std.server.push" stream_push 1,
+    "std.server.finish" stream_finish 0,
     "std.sqlite.connect" db_connect 1,
     "std.sqlite.run" db_run 5,
     "std.sqlite.script" db_script 2,
@@ -57,7 +65,7 @@ mod imp {
     use crate::get;
     use crate::hir::TypeInfo;
     use crate::natives::{get_bytes, Host, R};
-    use crate::value::{Obj, Value};
+    use crate::value::{Native, Obj, Stream, StreamState, Value};
     use crate::vm::Stop;
     use rusqlite::{limits::Limit, types::ValueRef, Connection, OpenFlags};
     use sha2::{Digest, Sha256};
@@ -80,6 +88,81 @@ mod imp {
     /// (method, address, [name, value, ...], body, milliseconds, redirects) -> [status, body, name, value, ...],
     /// everything as bytes if the body was given as bytes.
     pub fn exchange(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        ask(h, a, false)
+    }
+
+    /// Like `exchange`, but gives a `Stream` as soon as the answer begins.
+    pub fn begin(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        ask(h, a, true)
+    }
+
+    fn stream(v: &Value) -> Result<&Stream, Stop> {
+        match v {
+            Value::Native(n) => match &**n {
+                Native::Stream(s) => Ok(s),
+                _ => Err(crate::natives::wrong()),
+            },
+            _ => Err(crate::natives::wrong()),
+        }
+    }
+    pub fn stream_head(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        Ok(strs(stream(&a[0])?.head.clone()))
+    }
+
+    /// The next part: with 0 whatever is there, with 1 a line. `none` at the end.
+    pub fn stream_part(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        const MAX_LINE: usize = 1 << 20;
+        let lines = *get!(a, 1, Int) == 1;
+        let mut s = stream(&a[0])?.read.lock().unwrap_or_else(|e| e.into_inner());
+        let mut buf = vec![0; 16 << 10];
+        loop {
+            let ready = if lines {
+                s.rest.iter().position(|b| *b == b'\n').map(|i| i + 1)
+            } else {
+                // A letter of several bytes may be cut in two; its start waits for the rest.
+                match std::str::from_utf8(&s.rest) {
+                    Ok(t) => Some(t.len()),
+                    Err(e) if e.error_len().is_none() => Some(e.valid_up_to()),
+                    Err(_) => return Ok(Value::fail("the answer is not UTF-8 text")),
+                }
+                .filter(|n| *n > 0)
+            };
+            let ready = ready.or((s.ended && !s.rest.is_empty()).then_some(s.rest.len()));
+            if let Some(n) = ready {
+                let mut part: Vec<u8> = s.rest.drain(..n).collect();
+                if lines {
+                    while matches!(part.last(), Some(b'\n' | b'\r')) {
+                        part.pop();
+                    }
+                }
+                return Ok(match String::from_utf8(part) {
+                    Ok(t) => Value::ok(Value::some(Value::str(t))),
+                    Err(_) => Value::fail("the answer is not UTF-8 text"),
+                });
+            }
+            if s.ended {
+                return Ok(Value::ok(Value::NONE));
+            }
+            if s.rest.len() > MAX_LINE {
+                return Ok(Value::fail("a line of the answer is longer than 1 MB"));
+            }
+            if h.cancel.as_ref().is_some_and(|c| c.wanted()) {
+                return Err(crate::task::STOPPED.into());
+            }
+            match s.from.read(&mut buf) {
+                Ok(0) => s.ended = true,
+                Ok(n) => s.rest.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => {
+                    s.ended = true;
+                    s.rest.clear();
+                    return Ok(Value::fail(format!("the answer broke off: {e}")));
+                }
+            }
+        }
+    }
+
+    fn ask(h: &mut Host, a: &mut [Value], open: bool) -> R {
         let (method, mut url) = (get!(a, 0, Str).to_uppercase(), get!(a, 1, Str).to_string());
         let mut headers: Vec<(String, String)> = texts(&a[2])?.chunks(2).map(|c| (c[0].into(), c[1].into())).collect();
         let raw = a[3].as_bytes().is_some();
@@ -99,12 +182,17 @@ mod imp {
             Ok(m) => m,
             Err(_) => return Ok(Value::fail(format!("\"{method}\" is not a request method"))),
         };
+        let limit = Duration::from_millis(ms.clamp(1, 3_600_000) as u64);
+        // An answer that comes bit by bit may take longer than its beginning.
+        let all = if open { limit.max(Duration::from_secs(600)) } else { limit };
         let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_recv_response(Some(limit))
+            .timeout_connect(Some(limit))
             .http_status_as_error(false)
             .max_redirects(0)
             .max_redirects_will_error(false)
             .allow_non_standard_methods(true)
-            .timeout_global(Some(Duration::from_millis(ms.clamp(1, 3_600_000) as u64)))
+            .timeout_global(Some(all))
             .user_agent(concat!("SoftReed/", env!("CARGO_PKG_VERSION")))
             .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
             .build()
@@ -160,6 +248,11 @@ mod imp {
             for (k, v) in res.headers() {
                 out.extend([k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()]);
             }
+            if open {
+                let from = Box::new(res.into_body().into_reader());
+                let read = std::sync::Mutex::new(StreamState { from, rest: vec![], ended: false });
+                return Ok(Value::ok(Value::Native(std::sync::Arc::new(Native::Stream(Stream { head: out, read })))));
+            }
             let mut bytes = vec![];
             if let Err(e) = res.body_mut().as_reader().take(MAX_BODY + 1).read_to_end(&mut bytes) {
                 return Ok(Value::fail(format!("the answer of {shown} broke off: {e}")));
@@ -196,6 +289,28 @@ mod imp {
 
     pub fn percent_decode(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         Ok(Value::option(crate::server::percent(get!(a, 0, Str)).map(Value::str)))
+    }
+
+    // ---- answers that come bit by bit ----
+    // A response holds only the number of the function that writes it, so that responses can
+    // still be compared and printed.
+
+    pub fn keep(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        h.writers.push(a[0].clone());
+        Ok(Value::Int(h.writers.len() as i64 - 1))
+    }
+    pub fn kept(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        let i = usize::try_from(*get!(a, 0, Int)).unwrap_or(usize::MAX);
+        Ok(Value::option(h.writers.get(i).cloned()))
+    }
+    pub fn stream_begin(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        crate::server::begin(h, &a[0])
+    }
+    pub fn stream_push(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
+        Ok(Value::Bool(crate::server::push(h, get!(a, 0, Str))))
+    }
+    pub fn stream_finish(h: &mut Host, _: &[TypeInfo], _: &mut [Value]) -> R {
+        Ok(Value::str(crate::server::finish(h)))
     }
 
     pub fn listen(h: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {

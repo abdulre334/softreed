@@ -48,6 +48,31 @@ What it does **not** do: HTTPS, limiting how often somebody asks, protection aga
 
 Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as a minimum (19 MB, 2 passes, 1 lane) and 16 random bytes of salt. Random tokens are 32 bytes from the operating system.
 
+## Who might attack, and what stops them
+
+| Attacker | Wants to | What stops it | Tested by |
+|---|---|---|---|
+| Author of a program you run | read files, send them away | permissions, closed by default | `tests/cli.rs`, `tests/system.rs` |
+| Author of a program | break out through a link, `..`, `CON`, `x.txt:y` | paths are resolved before comparing | the same |
+| Author of a package | run something while it is installed; reach your folders; fill your disk or time | only sources are taken; no folder dependencies; limits, circles are refused | `packages_from_git`, `packages_that_cannot_work` |
+| Somebody who takes over a package | change what you already use | commit and SHA-256 in your project | `packages_from_git` |
+| Somebody on your computer without your account | join the debugger | only `127.0.0.1`, one connection, a random word | `tests/dap.rs` |
+| Visitor of your server | send broken or endless requests | strict reading, limits | `tests/system.rs` |
+| Visitor | read files next to the public folder | `server.file` never leaves it | the same |
+| Visitor | hold up the server with slow requests | time limits, 512 connections, 64 workers. **A flood still wins**: use a proxy | `answers_that_come_bit_by_bit` |
+| Visitor | inject SQL or HTML | `?` for values; the page never parses HTML; `reed lint` warns | `tests/system.rs`, Chrome |
+| Page of somebody else | use the login of your visitor | cookies with `SameSite`, JSON must say that it is JSON | `tests/system.rs` |
+| Author of a source file | crash the compiler or editor | random damage tests | `tests/fuzz.rs` |
+| Author of a page made with `reed build` | send your data somewhere | the list of servers in the page | Chrome |
+
+**Not looked at:** attacks on the build of Rust and its crates beyond `cargo audit`, timing of the processor, a stolen account at the place where the sources are kept.
+
+**Debugging** opens one port on `127.0.0.1` for a moment and gives no further rights. The word that protects it is in the environment of the program, so a program with `--allow-env` can read it; it is of no use after the first connection.
+
+**The package cache** belongs to your account. Whoever can change it can change your programs as well; still, every file is compared with its SHA-256 before use.
+
+**Answers piece by piece:** one line of an answer may have 1 MB, so another server cannot fill your memory with one endless line. A stream may take ten minutes unless you set another limit.
+
 ## What is **not** protected
 
 - **This is not a sandbox for hostile code.** A program can use all memory and processor time. One text or list operation is limited to 1 GB, but a loop is not. For hostile code use a container or virtual machine as well.

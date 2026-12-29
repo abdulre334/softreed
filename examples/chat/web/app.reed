@@ -1,0 +1,225 @@
+// The page: shows the talks and adds each piece of an answer when it comes.
+import std.json
+import std.web
+
+struct Message {
+    mine: Bool
+    text: Str
+}
+
+struct State {
+    chats: List[List[Message]]
+    /// The chat on the screen; `none` is a new one.
+    open: Int?
+    /// The chat that gets an answer now.
+    waiting: Int?
+    /// Counts the questions, so that a stopped answer cannot write into a later one.
+    turn: Int
+    draft: Str
+    problem: Str
+}
+
+enum Msg {
+    Nothing
+    Draft(Str)
+    Send
+    Ask(Str)
+    Again(Int)
+    Part(Int, Str)
+    Done(Int, Result[web.Answer])
+    Stop
+    New
+    Open(Int)
+    Delete(Int)
+    Keep(Int)
+}
+
+// ---- keeping the chats in this browser ----
+
+fn load_chats() -> List[List[Message]] {
+    let read = fn() -> Result[List[List[Message]]] { json.to(json.parse(web.load("chats") ?? "[]")?) }
+    (read().to_option() ?? []).filter(fn(c) { not c.is_empty() })
+}
+
+// shortcut: a browser keeps 2 MB for the page, about a thousand long answers; delete old chats then.
+fn keep(chats: List[List[Message]]) { web.save("chats", json.of(chats).encode()) }
+
+fn as_text(chat: List[Message]) -> Str { "\n\n".join(chat.map(fn(m) { (if m.mine { "You: " } else { "AI: " }) + m.text })) + "\n" }
+
+// ---- what happens ----
+
+/// Sends the whole chat, so that the AI knows what was said before.
+fn ask(old: State, n: Int) -> web.Step[State, Msg] {
+    var s = old
+    s.waiting = some(n)
+    s.turn += 1
+    s.problem = ""
+    let turn = s.turn
+    web.step_with(s, [web.stream("/api/chat", json.of(s.chats[n]), fn(t) { Msg.Part(turn, t) }, fn(r) { Msg.Done(turn, r) })])
+}
+
+fn add_and_ask(old: State, text: Str) -> web.Step[State, Msg] {
+    if text.trim() == "" or old.waiting.is_some() { return web.step(old) }
+    var s = old
+    let n = s.open ?? s.chats.len()
+    if n == s.chats.len() { s.chats.push([]) }
+    s.chats[n].push(Message { mine: true, text: text.trim() })
+    s.open = some(n)
+    s.draft = ""
+    keep(s.chats)
+    ask(s, n)
+}
+
+fn reason(a: web.Answer) -> Str {
+    match a.json() { ok(j) => j.at("error").text() ?? "Something went wrong.", err(_) => "Something went wrong." }
+}
+
+fn update(old: State, msg: Msg) -> web.Step[State, Msg] {
+    var s = old
+    match msg {
+        Msg.Nothing => ()
+        Msg.Draft(text) => s.draft = text
+        Msg.Send => return add_and_ask(s, s.draft)
+        Msg.Ask(text) => return add_and_ask(s, text)
+        Msg.Again(n) => return ask(s, n)
+        Msg.New => s.open = none
+        Msg.Open(n) => {
+            s.open = some(n)
+            s.problem = ""
+        }
+        Msg.Keep(n) => return web.step_with(s, [web.save_file("chat.txt", as_text(s.chats[n]))])
+        Msg.Delete(n) => {
+            _ = s.chats.remove(n)
+            s.open = none
+            keep(s.chats)
+        }
+        Msg.Stop => {
+            s.waiting = none
+            s.turn += 1
+            keep(s.chats)
+        }
+        Msg.Part(turn, text) => {
+            let n = s.waiting ?? return web.step(s)
+            if turn != s.turn { return web.step(s) }
+            let last = s.chats[n].len() - 1
+            if s.chats[n][last].mine {
+                s.chats[n].push(Message { mine: false, text: text })
+            } else {
+                s.chats[n][last].text += text
+            }
+        }
+        Msg.Done(turn, result) => {
+            if turn != s.turn { return web.step(s) }
+            let begun = match s.waiting { some(n) => not s.chats[n][s.chats[n].len() - 1].mine, none => false }
+            s.waiting = none
+            match result {
+                ok(a) if a.is_ok() => ()
+                ok(a) => s.problem = reason(a)
+                err(_) => s.problem = if begun { "The answer broke off. Ask again." } else { "The server does not answer. Start it with: reed run" }
+            }
+            keep(s.chats)
+        }
+    }
+    web.step(s)
+}
+
+// ---- what it looks like ----
+
+fn title(chat: List[Message]) -> Str {
+    let first = chat[0].text
+    if first.len() > 34 { "{first.slice(0, 32).trim()}..." } else { first }
+}
+
+fn sidebar(s: State) -> web.Node[Msg] {
+    var chats: List[web.Node[Msg]] = []
+    for i in 0..s.chats.len() {
+        let n = s.chats.len() - 1 - i
+        let look = if s.open == some(n) { "chat here" } else { "chat" }
+        chats.push(web.button_as(web.Look.Quiet, title(s.chats[n]), Msg.Open(n)).class(look))
+    }
+    web.navigation([
+        web.box("brand", [web.box("mark", []), web.cell("SoftReed Chat")]),
+        web.button_as(web.Look.Quiet, "New chat", Msg.New).class("new"),
+        web.box("chats", chats),
+        web.note("Chats stay in this browser.")
+    ]).class("side")
+}
+
+fn bubble(m: Message) -> web.Node[Msg] {
+    let lines = m.text.lines().filter(fn(l) { l.trim() != "" }).map(fn(l) { web.text(l) })
+    if m.mine { web.box("mine", lines) } else { web.box("bot", [web.box("mark", []), web.box("words", lines)]) }
+}
+
+fn welcome() -> web.Node[Msg] {
+    let idea = fn(label: Str, question: Str) { web.button_as(web.Look.Quiet, label, Msg.Ask(question)) }
+    web.box("welcome", [
+        web.box("mark", []),
+        web.heading("What are you working on?"),
+        web.box("ideas", [
+            idea("Explain an API in simple words", "Explain an API in simple words"),
+            idea("Write to a client who pays late", "Write a short, polite email to a client who pays late"),
+            idea("Name my web design business", "Give me 5 name ideas for a web design business")
+        ])
+    ])
+}
+
+fn conversation(s: State, n: Int) -> web.Node[Msg] {
+    let chat = s.chats[n]
+    var items = chat.map(bubble)
+    let unanswered = chat[chat.len() - 1].mine
+    if s.waiting == some(n) {
+        if unanswered { items.push(web.box("bot", [web.box("mark thinking", []), web.note("Thinking")])) }
+    } else if unanswered or s.problem != "" {
+        items.push(web.box("problem", [
+            web.alert(if s.problem == "" { "No answer came." } else { s.problem }),
+            if s.waiting.is_none() and unanswered { web.button_as(web.Look.Quiet, "Try again", Msg.Again(n)) } else { web.nothing() }
+        ]))
+    }
+    web.box("messages", items)
+}
+
+fn bar(s: State, n: Int) -> web.Node[Msg] {
+    let buttons = if s.waiting == some(n) {
+        [web.button_as(web.Look.Quiet, "Stop", Msg.Stop)]
+    } else if s.waiting.is_none() {
+        [web.button_as(web.Look.Quiet, "Save as file", Msg.Keep(n)), web.button_as(web.Look.Quiet, "Delete chat", Msg.Delete(n)).class("delete")]
+    } else {
+        []
+    }
+    web.header([web.subheading(title(s.chats[n])), web.box("buttons", buttons)])
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    let look = if s.draft == "" { "empty" } else { "full" }
+    web.screen("SoftReed Chat", [
+        sidebar(s),
+        web.box("stage", [
+            match s.open { some(n) => bar(s, n), none => web.nothing() },
+            web.content([match s.open { some(n) => conversation(s, n), none => welcome() }]),
+            web.footer([
+                web.form([web.field("Ask anything", s.draft, Msg.Draft).class(look)], "Send", Msg.Send),
+                web.note("AI can be wrong. Check important answers.")
+            ])
+        ])
+    ])
+}
+
+fn fresh(chats: List[List[Message]]) -> State { State { chats: chats, open: none, waiting: none, turn: 0, draft: "", problem: "" } }
+
+fn main() { web.launch(web.step(fresh(load_chats())), view, update, fn(_) { Msg.Nothing }) }
+
+test "an answer grows piece by piece, and a stopped one does not" {
+    var s = update(fresh([]), Msg.Ask("hi")).state
+    assert_eq(s.waiting, some(0))
+    s = update(update(s, Msg.Part(1, "Sal")).state, Msg.Part(1, "am")).state
+    assert_eq(s.chats[0][1].text, "Salam")
+    s = update(s, Msg.Stop).state
+    s = update(s, Msg.Part(1, "!")).state
+    assert_eq(s.chats[0][1].text, "Salam")
+    // The late end of the first answer must not end the second one.
+    s = update(s, Msg.Ask("more")).state
+    s = update(s, Msg.Done(1, fail("late"))).state
+    assert_eq(s.waiting, some(0))
+    s = update(s, Msg.Done(3, ok(web.Answer { status: 429, body: "\{\"error\":\"limit\"\}" }))).state
+    assert_eq(s.problem, "limit")
+}

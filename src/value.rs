@@ -38,13 +38,42 @@ pub enum Native {
     Handle(Handle),
     /// `std.bytes`
     Bytes(Vec<u8>),
+    /// `std.http`: an answer that is still coming.
+    Stream(Stream),
+}
+
+/// Copies of the value read from the same place.
+pub struct Stream {
+    pub head: Vec<String>,
+    pub read: std::sync::Mutex<StreamState>,
+}
+pub struct StreamState {
+    pub from: Box<dyn std::io::Read + Send>,
+    /// Read already, not handed out yet.
+    pub rest: Vec<u8>,
+    pub ended: bool,
+}
+impl std::fmt::Debug for Stream {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Stream({:?})", self.head)
+    }
 }
 
 impl Native {
     pub fn bytes(&self) -> Option<&Vec<u8>> {
         match self {
             Native::Bytes(b) => Some(b),
-            Native::Handle(_) => None,
+            Native::Handle(_) | Native::Stream(_) => None,
+        }
+    }
+}
+
+impl Native {
+    fn kind(&self) -> u8 {
+        match self {
+            Native::Handle(_) => 0,
+            Native::Bytes(_) => 1,
+            Native::Stream(_) => 2,
         }
     }
 }
@@ -65,7 +94,8 @@ impl Ord for Native {
         match (self, other) {
             (Native::Bytes(a), Native::Bytes(b)) => a.cmp(b),
             (Native::Handle(a), Native::Handle(b)) => a.id.cmp(&b.id),
-            (a, b) => a.bytes().is_some().cmp(&b.bytes().is_some()),
+            (Native::Stream(a), Native::Stream(b)) => std::ptr::from_ref(a).cmp(&std::ptr::from_ref(b)),
+            (a, b) => a.kind().cmp(&b.kind()),
         }
     }
 }
@@ -193,6 +223,7 @@ impl Value {
         match self {
             Value::Native(n) => match &**n {
                 Native::Bytes(_) => "Bytes",
+                Native::Stream(_) => "Stream",
                 Native::Handle(h) => h.name(),
             },
             _ => "",
@@ -310,6 +341,7 @@ impl Value {
                 Value::Fn(_) => out += "fn(...)",
                 Value::Native(n) => match n.bytes() {
                     Some(b) => out += &format!("Bytes({})", b.len()),
+                    None if v.native_name() == "Stream" => out += "Stream(...)",
                     None => out += "(shared between tasks)",
                 },
                 Value::Tag(ty, tag) => out += &variant_name(types, *ty, *tag),

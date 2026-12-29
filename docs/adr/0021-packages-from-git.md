@@ -1,5 +1,5 @@
 # 21. Packages from Git, by commit and hash
-**Status:** accepted; carries out the plan of [19](0019-packages.md)
+**Status:** accepted; carries out the plan of [19](0019-packages.md). The parts about versions and copies are replaced by [28](0028-package-versions.md)
 
 **Decision.** `reed add ADDRESS` writes a full commit into `reed.toml`, and `reed.lock` keeps a SHA-256 of the files. Files are read from the Git objects (`ls-tree`, `cat-file`), never through a checkout. Every compile compares the hash.
 

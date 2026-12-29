@@ -26,8 +26,10 @@ Usage: reed <command> [options]
   new <name>             create a project folder (--web: a browser app,
                          --api: a web service with a database)
   add <address>          use a package from Git or a folder (--as=NAME,
-                         --at=TAG or a commit); `remove <name>` undoes it
-  fetch                  download the packages that reed.toml names
+                         --at=1.2, a tag or a commit); `remove <name>` undoes it
+  fetch                  get the packages that reed.toml names
+  update [name]          newer versions of packages that promise to break nothing
+  clean                  remove what can be made again: packages, finished pages
   doc [file]             write the documentation of a file or project as Markdown
   repl                   try code line by line
   build [file]           make a web page (.html) from a program (--out=FILE,
@@ -91,6 +93,11 @@ fn real_main(args: Vec<String>) -> i32 {
             [] => fetch_packages(),
             _ => usage("`fetch` takes nothing else; to use a new package write `reed add ADDRESS`"),
         },
+        "update" => update_packages(rest),
+        "clean" => match rest {
+            [] => clean(),
+            _ => usage("`clean` takes nothing else"),
+        },
         "doc" => write_docs(rest),
         "lsp" => lsp::run(&mut std::io::stdin().lock(), &mut std::io::stdout().lock()),
         "dap" => dap::run(std::io::stdin(), std::io::stdout().lock()),
@@ -116,6 +123,9 @@ fn real_main(args: Vec<String>) -> i32 {
                 "add",
                 "remove",
                 "fetch",
+                "update",
+                "clean",
+                "lint",
                 "doc",
                 "repl",
                 "build",
@@ -311,10 +321,13 @@ fn run(args: &[String]) -> i32 {
     status
 }
 
+fn made_by_us(page: &str) -> bool {
+    page.contains("name=\"generator\" content=\"SoftReed\"") || page.contains("<title>SoftReed Playground</title>")
+}
+
 fn write_page(path: &Path, text: &str) -> i32 {
     // `reed build index.reed` must not replace a page that somebody wrote by hand.
-    let ours = |old: String| old.contains("name=\"generator\" content=\"SoftReed\"") || old.contains("<title>SoftReed Playground</title>");
-    if path.exists() && !std::fs::read_to_string(path).is_ok_and(ours) {
+    if path.exists() && !std::fs::read_to_string(path).is_ok_and(|t| made_by_us(&t)) {
         return fail(&format!(
             "`{}` exists and was not made by reed; move it away, or choose another name with --out=FILE",
             path.display()
@@ -749,7 +762,7 @@ fn fetch_packages() -> i32 {
             0
         }
         Ok(news) => {
-            news.iter().for_each(|n| println!("downloaded {n}"));
+            news.iter().for_each(|n| println!("{n}"));
             0
         }
         Err(e) => fail(&e),
@@ -775,8 +788,8 @@ fn add_package(args: &[String]) -> i32 {
             if let Some(why) = package::bad_address(address) {
                 return Err(format!("`{address}` is neither a folder with a reed.toml nor an address: {why}"));
             }
-            let rev = package::resolve(address, option("--at=").as_deref())?;
-            format!("{{ git = \"{address}\", rev = \"{rev}\" }}")
+            let (rev, version) = package::resolve(address, option("--at=").as_deref())?;
+            package::line(address, &rev, version)
         };
         let file = p.dir.join("reed.toml");
         let old = read_source(&file)?;
@@ -808,6 +821,77 @@ fn remove_package(args: &[String]) -> i32 {
         std::fs::write(&file, package::edit(&read_source(&file)?, name, None)).map_err(|e| format!("cannot write reed.toml: {e}"))?;
         package::fetch(&p.dir)?;
         println!("removed {name}");
+        Ok(())
+    };
+    work().map_or_else(|e| fail(&e), |()| 0)
+}
+
+/// Newer versions of the packages in reed.toml, but only such that promise to break nothing.
+fn update_packages(args: &[String]) -> i32 {
+    let work = || -> Result<(), String> {
+        let p = need_project()?;
+        if let Some(n) = args.iter().find(|n| !package::has(&p.manifest, n)) {
+            return Err(format!("reed.toml has no package `{n}`"));
+        }
+        let file = p.dir.join("reed.toml");
+        let old = read_source(&file)?;
+        let mut text = old.clone();
+        let mut seen = 0;
+        for (name, from) in p.manifest.dependencies.iter().filter(|d| args.is_empty() || args.contains(&d.0)) {
+            let softreed::driver::Source::Git { url, version, .. } = from else { continue };
+            seen += 1;
+            let Some(now) = *version else {
+                println!("{name}  has no version; `reed add {url} --as={name}` takes the newest state");
+                continue;
+            };
+            let [own, all] = package::newest(url, now)?;
+            match own {
+                Some((v, rev)) if v > now => {
+                    text = package::edit(&text, name, Some(&package::line(url, &rev, Some(v))));
+                    println!("{name}  {now} -> {v}");
+                }
+                _ => println!("{name}  {now} is the newest of its kind"),
+            }
+            if let Some((v, _)) = all.filter(|a| a.0 > now && a.0.line() != now.line()) {
+                println!("{name}  {v} exists too, but may break your program: `reed add {url} --at={v} --as={name}`");
+            }
+        }
+        if seen == 0 {
+            println!("no packages from Git here");
+        }
+        if text != old {
+            std::fs::write(&file, &text).map_err(|e| format!("cannot write reed.toml: {e}"))?;
+            match package::fetch(&p.dir) {
+                Ok(news) => news.iter().for_each(|n| println!("{n}")),
+                Err(e) => {
+                    std::fs::write(&file, old).ok();
+                    return Err(e);
+                }
+            }
+        }
+        Ok(())
+    };
+    work().map_or_else(|e| fail(&e), |()| 0)
+}
+
+/// Removes what `reed` can make again: downloaded packages and finished pages.
+fn clean() -> i32 {
+    let work = || -> Result<(), String> {
+        let p = need_project()?;
+        let gone = |what: &Path, r: std::io::Result<()>| r.map_err(|e| format!("cannot remove `{}`: {e}", what.display()));
+        let packages = p.dir.join(".reed");
+        // Never follows a link out of the project.
+        if packages.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            gone(&packages, std::fs::remove_dir_all(&packages))?;
+            println!("removed .reed (`reed fetch` brings the packages back)");
+        }
+        let page = p.dir.join("dist").join("index.html");
+        if std::fs::read_to_string(&page).is_ok_and(|t| made_by_us(&t)) {
+            gone(&page, std::fs::remove_file(&page))?;
+            // Only if nothing else is in there.
+            std::fs::remove_dir(p.dir.join("dist")).ok();
+            println!("removed dist/index.html");
+        }
         Ok(())
     };
     work().map_or_else(|e| fail(&e), |()| 0)

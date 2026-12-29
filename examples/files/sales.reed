@@ -1,5 +1,6 @@
 // Reads every .csv file in a folder, checks each line, and writes one report.
 //   reed run --allow-read=shops --allow-write=. sales.reed shops report.md
+import std.csv
 import std.env
 import std.fs
 import std.path
@@ -20,33 +21,6 @@ struct Shop {
     problems: List[Str]
 }
 
-/// Splits one line of CSV. Quotes keep commas together; `""` inside them is a quote.
-fn cells(line: Str) -> Result[List[Str]] {
-    var out: List[Str] = []
-    var cell = ""
-    var quoted = false
-    let chars = line.chars()
-    var i = 0
-    while i < chars.len() {
-        match chars[i] {
-            "\"" if quoted and chars.get(i + 1) == some("\"") => {
-                cell += "\""
-                i += 1
-            }
-            "\"" => quoted = not quoted
-            "," if not quoted => {
-                out.push(cell.trim())
-                cell = ""
-            }
-            c => cell += c
-        }
-        i += 1
-    }
-    if quoted { return fail("a quote is never closed") }
-    out.push(cell.trim())
-    ok(out)
-}
-
 fn money(text: Str) -> Int? {
     let parts = text.split(".")
     let digits = fn(t: Str) { t != "" and t.chars().all(fn(c) { "0123456789".contains(c) }) }
@@ -58,7 +32,7 @@ fn money(text: Str) -> Int? {
 }
 
 fn read_sale(line: Str) -> Result[Sale] {
-    let c = cells(line)?
+    let c = (csv.parse(line)?.first() ?? []).map(fn(cell) { cell.trim() })
     if c.len() != 4 { return fail("expected 4 cells, found {c.len()}") }
     let count = c[2].to_int().or_fail("\"{c[2]}\" is not a number")?
     if count < 1 { return fail("the count must be at least 1") }
@@ -124,9 +98,9 @@ fn main() -> Result[()] {
     ok()
 }
 
-test "cells with quotes" {
-    assert_eq(cells("a, \"b, \"\"c\"\"\" ,")?, ["a", "b, \"c\"", ""])
-    assert(not cells("\"a").is_ok())
+test "a line becomes a sale" {
+    assert_eq(read_sale("2026-01-31, \"Tea, \"\"green\"\"\",2,1.50")?.product, "Tea, \"green\"")
+    for bad in ["", "2026-01-31,Tea,2", "2026-01-31,,2,1.50", "2026-01-31,\"Tea,2,1.50"] { assert(not read_sale(bad).is_ok()) }
 }
 
 test "prices are exact" {

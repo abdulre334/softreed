@@ -1,0 +1,63 @@
+// What is said between the page, this server and the AI service. No network here, so all of it can be tested.
+import std.json
+import std.server
+
+const rules = "You are a friendly, helpful assistant. Keep answers short and clear. Answer in the language of the user. Write plain text without Markdown."
+const most_messages = 12
+const most_letters = 4000
+
+pub struct Message {
+    pub role: Str
+    pub content: Str
+}
+
+pub struct Question {
+    pub model: Str
+    pub stream: Bool
+    pub messages: List[Message]
+}
+
+/// One message as the page sends it.
+struct Line {
+    mine: Bool
+    text: Str
+}
+
+/// Takes the last messages of the page and puts our rules in front.
+pub fn read(r: server.Request) -> Result[List[Message]] {
+    let lines: List[Line] = json.to(r.json()?)?
+    if lines.is_empty() or not lines[lines.len() - 1].mine { return fail("write a message first") }
+    let last = lines.slice((lines.len() - most_messages).max(0), lines.len())
+    ok([Message { role: "system", content: rules }].concat(last.map(fn(l) {
+        Message { role: if l.mine { "user" } else { "assistant" }, content: l.text.slice(0, l.text.len().min(most_letters)) }
+    })))
+}
+
+/// The new text in one event of the AI service: `choices[0].delta.content`.
+pub fn piece(event: Str) -> Str? { json.parse(event).to_option()?.at("choices").item(0).at("delta").at("content").text() }
+
+fn sent(body: Str) -> server.Request {
+    var r = server.request("POST", "/api/chat", body)
+    r.headers = ["content-type": "application/json"]
+    r
+}
+
+test "only the last messages are sent, with our rules first" {
+    let many = List.filled(31, r#"{"mine":true,"text":"hi"}"#)
+    let chat = read(sent("[" + ",".join(many) + "]"))?
+    assert_eq(chat.len(), 13)
+    assert_eq(chat[0].role, "system")
+    let long = read(sent(json.of([Line { mine: false, text: "a" }, Line { mine: true, text: "é".repeat(9000) }]).encode()))?
+    assert_eq(long.map(fn(m) { m.role }), ["system", "assistant", "user"])
+    assert_eq(long[2].content.len(), 4000)
+}
+
+test "damaged questions are refused" {
+    for body in ["", "[]", "\{\}", "[1]", r#"[{"mine":false,"text":"a"}]"#, r#"[{"mine":true}]"#] { assert(not read(sent(body)).is_ok()) }
+    assert(not read(server.request("POST", "/", r#"[{"mine":true,"text":"a"}]"#)).is_ok())
+}
+
+test "the text of an event" {
+    assert_eq(piece(r#"{"choices":[{"delta":{"content":"Sal"}}]}"#), some("Sal"))
+    for other in ["[DONE]", "\{\}", r#"{"choices":[]}"#, r#"{"choices":[{"delta":{"role":"assistant"}}]}"#] { assert_eq(piece(other), none) }
+}

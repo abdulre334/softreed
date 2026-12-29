@@ -5,7 +5,7 @@
 
 Uses the Chrome that Playwright finds unless a path is given.
 """
-import sys, re, json, os, shutil, subprocess, tempfile, time, pathlib
+import http.server, threading, sys, re, json, os, shutil, subprocess, tempfile, time, pathlib
 from playwright.sync_api import sync_playwright
 reed = os.path.abspath(sys.argv[1])
 chrome = sys.argv[2] if len(sys.argv) > 2 else None
@@ -22,8 +22,23 @@ def project(name, *args):
     subprocess.run([reed, "build", *args], cwd=to, check=True, stdout=subprocess.DEVNULL)
     return to
 project("portfolio"); project("weather")
+chat = project("chat", "web/app.reed", "--allow-net=self", "--out=public/index.html")
 notes = project("notes", "web/app.reed", "--allow-net=self", "--out=public/index.html")
 subprocess.run([reed, "build", str(work / "weather/src/main.reed"), "--out=closed.html"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+class PretendedAi(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*_): pass
+    def do_POST(self):
+        said=json.loads(self.rfile.read(int(self.headers["content-length"])))["messages"][-1]["content"]
+        if said=="limit" or self.headers["authorization"]!="Bearer secret-key": self.send_error(429); return
+        self.protocol_version="HTTP/1.1"; self.send_response(200); self.send_header("transfer-encoding","chunked"); self.end_headers()
+        def piece(d): self.wfile.write(b"%x\r\n%s\r\n"%(len(d),d)); self.wfile.flush(); time.sleep(.05)
+        try:
+            for w in ["begun "] + ["آہستہ é "]*(200 if said=="long" else 8):
+                d=("data: "+json.dumps({"choices":[{"delta":{"content":w}}]},ensure_ascii=False)+"\n\n").encode(); piece(d[:-9]); piece(d[-9:])
+                if said=="break": self.close_connection=True; return
+            piece(b"data: [DONE]\n\n"); self.wfile.write(b"0\r\n\r\n")
+        except OSError: pass
+        self.close_connection=True
 fails=[]
 def wait(g,expr,arg=None,timeout=8000):
     end=time.time()+timeout/1000
@@ -112,6 +127,26 @@ web.launch(web.step(State { said: "", held: Set.from([]) }), view, update, Msg.P
     # Whatever this test asks a page counts as a click for Chrome, so it waits first.
     h=page("input.html#/alone"); h.wait_for_timeout(1500); h.get_by_text("copied false").wait_for(); ok(g.evaluate("navigator.clipboard.readText()").startswith("Salam"),"an app cannot fill the clipboard before anybody clicked"); h.close(); g.bring_to_front()
     ok(not g.errs,"input: no browser errors "+str(g.errs))
+    # opening and saving files
+    (work / "files.reed").write_text("""import std.web
+enum Msg { Path(Str), File(Str, Result[Str]), Save }
+fn view(s: Str) -> web.Node[Msg] { web.column([web.text(s), web.file_field("Open", ".csv", Msg.File), web.button("save", Msg.Save)]) }
+fn update(s: Str, m: Msg) -> web.Step[Str, Msg] {
+    match m {
+        Msg.Path(_) => web.step(s)
+        Msg.File(name, ok(text)) => web.step("{name}: {text.lines().len()} lines, {text.lines()[0]}")
+        Msg.File(name, err(e)) => web.step("{name}: {e.message}")
+        Msg.Save => web.step_with(s, [web.save_file("../a:b.csv", "x,é\\n")])
+    }
+}
+web.launch(web.step("nothing"), view, update, Msg.Path)
+""", encoding="utf-8")
+    subprocess.run([reed, "build", "files.reed"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+    (work / "in.csv").write_text("a,ü\nb,2\n", encoding="utf-8"); (work / "bad.csv").write_bytes(bytes([255, 254, 0]))
+    g=page("files.html"); g.get_by_label("Open").set_input_files(str(work/"in.csv")); g.get_by_text("in.csv: 2 lines, a,ü").wait_for(); ok(True,"a text file is opened")
+    g.get_by_label("Open").set_input_files(str(work/"bad.csv")); g.get_by_text("bad.csv: this file is not text").wait_for(); ok(True,"a file that is not text is explained")
+    with g.expect_download() as d: g.get_by_role("button",name="save").click()
+    ok(d.value.suggested_filename.endswith("a-b.csv") and "/" not in d.value.suggested_filename and open(d.value.path(),encoding="utf-8").read()=="x,é\n","a file is saved: "+d.value.suggested_filename); ok(not g.errs,"files: no browser errors "+str(g.errs))
     # expenses
     g=page("expenses.html"); g.get_by_role("button",name="Add an expense").click()
     g.get_by_role("button",name="Add expense").click(); g.wait_for_selector(".alert"); ok("what the money" in g.inner_text(".alert"),"empty form is refused")
@@ -171,6 +206,20 @@ web.launch(web.step(State { said: "", held: Set.from([]) }), view, update, Msg.P
         other=b.new_context().new_page(); other.goto(at); other.get_by_label("Name").wait_for(); ok("pwned" not in other.inner_text("main"),"others see nothing")
         g.get_by_role("button",name="Remove").click(); g.get_by_text("Nothing here yet.").wait_for(); g.get_by_role("button",name="Log out").click(); g.get_by_label("Name").wait_for(); ok(True,"remove and log out")
     finally: srv.kill()
+    # chat: an AI service that is only pretended, a server in between, and the page
+    ai=http.server.ThreadingHTTPServer(("127.0.0.1",0),PretendedAi); ai.daemon_threads=True; threading.Thread(target=ai.serve_forever,daemon=True).start()
+    toml=(chat / "reed.toml").read_text(encoding="utf-8"); (chat / "reed.toml").write_text(toml.replace("api.groq.com\"]","127.0.0.1\"]"),encoding="utf-8")
+    (chat / ".env").write_text(f"AI_KEY=secret-key\nAI_URL=http://127.0.0.1:{ai.server_port}/x\nPORT=0\n")
+    srv=subprocess.Popen([reed,"run"],cwd=chat,stderr=subprocess.PIPE,text=True)
+    try:
+        at=next(l for l in srv.stderr if l.startswith("listening")).split()[2]
+        g=b.new_page(); bad=[]; g.on("pageerror",lambda e:bad.append(str(e))); g.goto(at); ask=lambda t:(g.get_by_label("Ask anything").fill(t),g.keyboard.press("Enter"))
+        ask("salam"); g.wait_for_selector(".words"); first=g.inner_text(".words"); g.get_by_role("button",name="Delete chat").wait_for(); whole=g.inner_text(".words"); ok(len(first)<len(whole) and "آہستہ é" in whole,"an answer grows while it is written, letters stay whole")
+        ask("long"); g.locator(".words").nth(1).wait_for(); g.get_by_role("button",name="Stop").click(); g.wait_for_timeout(200); x=g.locator(".words").nth(1).inner_text(); g.wait_for_timeout(700); ok(x==g.locator(".words").nth(1).inner_text(),"Stop ends an answer")
+        ask("limit"); g.get_by_text("The limit of the AI service is reached").wait_for(); ok(True,"a refused question is explained")
+        ask("break"); g.get_by_text("The answer broke off").wait_for(); ok("begun" in g.locator(".words").last.inner_text(),"an answer that breaks off does not look finished")
+        page_text=g.content(); g.reload(); g.locator(".chat").first.wait_for(); ok("secret-key" not in page_text and "secret-key" not in (chat / "public/index.html").read_text(encoding="utf-8") and not bad,"talks stay, and the key never reaches the page "+str(bad))
+    finally: srv.kill(); ai.shutdown()
     # playground
     g=page("playground.html"); g.click("#run"); wait(g,"document.querySelector('#console').textContent.includes('Hello, world!')"); ok(True,"playground runs hello")
     def code(t): g.locator("#code").fill(t)

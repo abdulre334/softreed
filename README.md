@@ -40,12 +40,12 @@ print("{total} minutes")
 - **Nothing without permission.** Files, network, other programs and settings are closed until you open them.
 - **The same language on both sides.** `reed build` makes one `.html` file; `std.server` answers it.
 
-## Status: 1.0.0, release candidate 5
+## Status: 1.0.0, release candidate 6
 
 It is tested on Linux and in Chrome. It passed its self-check on one real Windows computer. Some steps remain before 1.0.0 ([what is missing](docs/roadmap.md#before-the-final-100)). Please read before you build on it:
 
 - **Nobody outside the project has reviewed its security.** Do not trust it with data that could hurt people.
-- It is an interpreter, slower than Python in most of our [benchmarks](docs/benchmarks.md).
+- It is an interpreter: about as fast as Python in some of our [benchmarks](docs/benchmarks.md), two to three times slower in others.
 - All [known limitations](docs/known-limitations.md) are written down.
 
 ## Start
@@ -60,14 +60,14 @@ reed run
 
 | Command | |
 |---|---|
-| `reed run [file]` | run a file or the project in this folder; `--break=LINE` debugs it |
+| `reed run [file]` | run a file or the project in this folder; `--break=LINE` debugs it, F5 in VS Code too |
 | `reed check` | find mistakes without running |
 | `reed lint` | look for risks and leftovers |
 | `reed test` | run the `test` blocks |
 | `reed fmt` | format code |
 | `reed new <name>` | start a project; `--web` for the browser, `--api` for a web service |
 | `reed build [file]` | make a web page from a program; `--exe` makes a program that runs without `reed` |
-| `reed add <address>` | use a package from Git or a folder; `reed fetch` gets all of them |
+| `reed add <address>` | use a package from Git or a folder; `reed fetch` gets all of them, `reed update` newer versions |
 | `reed doc` | documentation from comments |
 | `reed repl` | try code line by line |
 | `reed playground` | make a page to write and run code in the browser |
@@ -81,6 +81,7 @@ reed run
 | [`examples/web/calculator.reed`](examples/web/calculator.reed) | the smallest useful app |
 | [`examples/web/expenses.reed`](examples/web/expenses.reed) | a dashboard that keeps its data |
 | [`examples/web/signup_form.reed`](examples/web/signup_form.reed) | a form that checks its input |
+| [`examples/chat`](examples/chat) | a chat with an AI service whose answers appear while they are written; the key stays on the server |
 | [`examples/weather`](examples/weather) | live data from a public service |
 | [`examples/notes`](examples/notes) | a service with accounts, SQLite and its own page |
 | [`examples/files/sales.reed`](examples/files/sales.reed) | reads many CSV files, writes a report |
@@ -90,7 +91,7 @@ reed run
 
 **Learn:** [Install](docs/install.md) · [Getting started](docs/getting-started.md) · [Three small projects](docs/tutorials.md) · [Browser apps](docs/web-apps.md) · [Web services](docs/backend.md) · [Several things at once](docs/concurrency.md) · [Tools](docs/tools.md) · [Packages](docs/packages.md)
 
-**Look up:** [Language reference](docs/spec.md) · [Standard library](docs/library.md) · [Limitations](docs/known-limitations.md) · [Test report](docs/test-report.md) · [Security model](docs/security-model.md) · [Next to other languages](docs/comparison.md) · [Compatibility](docs/compatibility.md) · [Changelog](CHANGELOG.md)
+**Look up:** [Language reference](docs/spec.md) · [Standard library](docs/library.md) · [Limitations](docs/known-limitations.md) · [Test report](docs/test-report.md) · [Security model](docs/security-model.md) · [Next to other languages](docs/comparison.md) · [Compatibility](docs/compatibility.md) · [Moving to a new version](docs/migrating.md) · [Changelog](CHANGELOG.md)
 
 **Take part:** [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Decisions](docs/adr) · [Roadmap](docs/roadmap.md) · [Brand](brand/README.md) · [Reporting a security problem](SECURITY.md) · History: [design report](docs/design-report.md), [audit](docs/audit.md)
 

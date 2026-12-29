@@ -1,0 +1,50 @@
+// CSV, database steps and file times.
+import std.csv
+import std.fs
+import std.sqlite
+
+test "cells, quotes and line ends" {
+    assert_eq(csv.parse("a,b\r\n1,\"x, \"\"y\"\"\nz\"\r\n\r\n,\n")?, [["a", "b"], ["1", "x, \"y\"\nz"], ["", ""]])
+    assert_eq(csv.parse("")?, [])
+    assert_eq(csv.parse("\u{feff}é")?, [["é"]])
+    assert_eq(csv.parse("\"\"\n")?, [[""]])
+    assert_eq(csv.parse("a,")?, [["a", ""]])
+    assert_eq(csv.parse("a\rb")?, [["a"], ["b"]])
+    // Some programs put spaces around quotes; the format does not allow them, so nothing is lost.
+    assert_eq(csv.parse("a,  \"b, c\" ,d e ")?, [["a", "b, c", "d e "]])
+    assert_eq(csv.parse_with("a;b,c", ";")?, [["a", "b,c"]])
+    for bad, line in ["\"a": 1, "x\ny\"z": 2, "a\n\"b\"c": 2, "a\n\"b\n\n": 2] {
+        match csv.parse(bad) { ok(rows) => panic("accepted: {rows}"), err(e) => assert_eq(e.message, "line {line}: a quote is missing or in the wrong place") }
+    }
+}
+
+test "what is written can be read" {
+    let rows = [["a", " b ", "c,d"], ["\"", "", "1\n2"], ["x;y", "é😀", "\r"], [""]]
+    assert_eq(csv.parse(csv.write(rows))?, rows)
+    assert_eq(csv.write([["a", "b c"]]), "a,b c\r\n")
+    assert_eq(csv.write([]), "")
+}
+
+test "rows by name" {
+    let all = csv.records("name,price\ntea,3\ncup,9\n")?
+    assert_eq(all.map(fn(r) { r["name"] + r["price"] }), ["tea3", "cup9"])
+    assert_eq(csv.records("")?, [])
+    match csv.records("a,b\n1,2\n3\n") { ok(_) => panic("accepted"), err(e) => assert_eq(e.message, "row 3 has 1 cell(s), but there are 2 columns") }
+    assert(not csv.records("a,a\n1,2").is_ok())
+}
+
+test "each step of a database runs once" {
+    let db = sqlite.open(":memory:")?
+    let one = "CREATE TABLE note (id INTEGER PRIMARY KEY, text TEXT NOT NULL)"
+    let two = "ALTER TABLE note ADD COLUMN done INTEGER NOT NULL DEFAULT 0; UPDATE note SET done = 1"
+    assert_eq(db.migrate([one])?, 1)
+    db.execute("INSERT INTO note (text) VALUES (?)", [sqlite.text("a")])?
+    assert_eq(db.migrate([one, two])?, 1)
+    assert_eq(db.migrate([one, two])?, 0)
+    assert_eq(db.query("SELECT done FROM note", [])?.map(fn(r) { r.int("done") }), [some(1)])
+    // A step that fails takes the ones before it back.
+    match db.migrate([one, two, "CREATE TABLE extra (a)", "nonsense"]) { ok(_) => panic("accepted"), err(e) => assert(e.message.starts_with("step 4: ")) }
+    assert(not db.query("SELECT * FROM extra", []).is_ok())
+    assert_eq(db.migrate([one, two, "CREATE TABLE extra (a)"])?, 1)
+    assert(not db.migrate([one]).is_ok())
+}

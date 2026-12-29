@@ -74,6 +74,20 @@ pub struct Db {
     pub fn first(self, sql: Str, values: List[Cell]) -> Result[Row?] { ok(self.query(sql, values)?.first()) }
     /// Several statements without values, for example to create tables.
     pub fn script(self, sql: Str) -> Result[()] { script(self.path, sql) }
+    /// Brings the tables up to date. Each step is SQL that runs once in the life of a database;
+    /// how many have run is kept in the database. Never change a step that others have used: add one.
+    /// All new steps work, or none. Returns how many ran.
+    pub fn migrate(self, steps: List[Str]) -> Result[Int] {
+        self.transaction(fn() {
+            let done = match self.first("PRAGMA user_version", [])? { some(r) => r.int("user_version") ?? 0, none => 0 }
+            if done > steps.len() { return fail("this database was made by a newer version of the program") }
+            for i in done..steps.len() {
+                if let err(e) = self.script(steps[i]) { return fail("step {i + 1}: {e.message}") }
+            }
+            self.script("PRAGMA user_version = {steps.len()}")?
+            ok(steps.len() - done)
+        })
+    }
     /// Everything that `work` changes, or nothing if it returns an error.
     pub fn transaction[T](self, work: fn() -> Result[T]) -> Result[T] {
         self.script("BEGIN IMMEDIATE")?

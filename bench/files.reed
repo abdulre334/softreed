@@ -1,0 +1,14 @@
+// 2,000 small files: write, list, read, remove.
+import std.fs
+
+let folder = "reed-bench-files"
+fs.create_dir(folder)?
+for i in 0..2000 { fs.write_text("{folder}/{i}.txt", "file {i}\n".repeat(100))? }
+var size = 0
+for name in fs.list_dir(folder)? {
+    let text = fs.read_text("{folder}/{name}")?
+    size += text.byte_len()
+    fs.remove_file("{folder}/{name}")?
+}
+fs.remove_dir(folder)?
+print(size)

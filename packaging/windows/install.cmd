@@ -49,6 +49,10 @@ reg delete "HKCU\Software\Classes\SoftReed.File" /f >nul 2>nul
 if exist "%SOFTREED_DIR%\reed.exe" del "%SOFTREED_DIR%\reed.exe"
 if exist "%SOFTREED_DIR%\file-icon.ico" del "%SOFTREED_DIR%\file-icon.ico"
 if exist "%SOFTREED_DIR%" rmdir "%SOFTREED_DIR%"
+rem The cache of packages, the only other thing that reed keeps.
+if exist "%LOCALAPPDATA%\SoftReed\cache\packages" rmdir /s /q "%LOCALAPPDATA%\SoftReed\cache\packages"
+if exist "%LOCALAPPDATA%\SoftReed\cache" rmdir "%LOCALAPPDATA%\SoftReed\cache" 2>nul
+if exist "%LOCALAPPDATA%\SoftReed" rmdir "%LOCALAPPDATA%\SoftReed" 2>nul
 echo Removed.
 pause
 exit /b 0

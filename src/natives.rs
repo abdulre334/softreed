@@ -79,6 +79,7 @@ impl Program {
 }
 
 /// The part of a host that another thread may start from.
+#[derive(Clone)]
 pub struct Settings {
     perms: Perms,
     args: Vec<String>,
@@ -139,6 +140,11 @@ pub struct Host {
     patterns: BTreeMap<String, regex_lite::Regex>,
     #[cfg(feature = "native")]
     pub dbs: Vec<(String, rusqlite::Connection)>,
+    /// Functions that write answers bit by bit (`server.stream`).
+    #[cfg(feature = "native")]
+    pub writers: Vec<Value>,
+    #[cfg(feature = "native")]
+    pub writing: crate::server::Writing,
 }
 
 impl Host {
@@ -191,6 +197,10 @@ impl Host {
             patterns: BTreeMap::new(),
             #[cfg(feature = "native")]
             dbs: vec![],
+            #[cfg(feature = "native")]
+            writers: vec![],
+            #[cfg(feature = "native")]
+            writing: Default::default(),
         }
     }
     pub fn flush(&mut self) -> std::io::Result<()> {
@@ -836,6 +846,29 @@ pub static TABLE: &[Native] = &[
         1,
     ),
     (
+        "std.fs.modified",
+        |h, _, a| {
+            let p = get!(a, 0, Str);
+            let time = std::fs::metadata(h.read_path(p)?).and_then(|m| m.modified());
+            let ms = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+            io(time.map(|t| Value::Int(ms(t))), "read", p)
+        },
+        1,
+    ),
+    (
+        "std.csv.split",
+        |_, _, a| {
+            let between = get!(a, 1, Str).chars().next().unwrap_or(',');
+            Ok(match split_table(get!(a, 0, Str), between) {
+                Ok(rows) => {
+                    Value::ok(Value::list(rows.into_iter().map(|r| Value::list(r.into_iter().map(Value::str).collect())).collect()))
+                }
+                Err(line) => Value::fail(format!("line {line}: a quote is missing or in the wrong place")),
+            })
+        },
+        2,
+    ),
+    (
         "std.fs.rename",
         |h, _, a| {
             let (p, q) = (get!(a, 0, Str), get!(a, 1, Str));
@@ -1123,6 +1156,66 @@ fn table() -> impl Iterator<Item = &'static Native> {
 pub fn get(id: u16) -> &'static Native {
     let i = id as usize;
     TABLE.get(i).unwrap_or_else(|| &crate::system::TABLE[i - TABLE.len()])
+}
+
+/// The cells of a table (RFC 4180), or the line of a mistake.
+fn split_table(text: &str, between: char) -> Result<Vec<Vec<String>>, usize> {
+    let mut chars = text.strip_prefix('\u{feff}').unwrap_or(text).chars().peekable();
+    let (mut rows, mut row, mut line) = (vec![], vec![], 1);
+    while chars.peek().is_some() {
+        let mut cell = String::new();
+        let start = line;
+        while between != ' ' && chars.next_if_eq(&' ').is_some() {
+            cell.push(' ');
+        }
+        let quoted = chars.next_if_eq(&'"').is_some();
+        if quoted {
+            cell.clear();
+            loop {
+                match chars.next() {
+                    // Two quotes are one.
+                    Some('"') if chars.next_if_eq(&'"').is_some() => cell.push('"'),
+                    Some('"') => break,
+                    Some(c) => {
+                        line += usize::from(c == '\n');
+                        cell.push(c);
+                    }
+                    None => return Err(start),
+                }
+            }
+            while between != ' ' && chars.next_if_eq(&' ').is_some() {}
+        } else {
+            while let Some(c) = chars.next_if(|c| *c != between && !['\n', '\r'].contains(c)) {
+                if c == '"' {
+                    return Err(line);
+                }
+                cell.push(c);
+            }
+        }
+        let empty = row.is_empty() && cell.is_empty() && !quoted;
+        match chars.next() {
+            Some(c) if c == between => {
+                row.push(cell);
+                // A separator at the very end stands before one more empty cell.
+                if chars.peek().is_none() {
+                    row.push(String::new());
+                }
+                continue;
+            }
+            Some('\r') => _ = chars.next_if_eq(&'\n'),
+            Some('\n') | None => {}
+            Some(_) => return Err(line),
+        }
+        line += 1;
+        if !empty {
+            row.push(cell);
+            rows.push(std::mem::take(&mut row));
+        }
+    }
+    if !row.is_empty() {
+        rows.push(row);
+    }
+    Ok(rows)
 }
 
 #[cfg(test)]

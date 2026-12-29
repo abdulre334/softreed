@@ -18,6 +18,8 @@ pub native fn remove_file(path: Str) -> Result[()]
 pub native fn is_dir(path: Str) -> Bool
 /// Size in bytes.
 pub native fn size(path: Str) -> Result[Int]
+/// When the file was changed last, in milliseconds since 1970: `time.from_ms(fs.modified(path)?)`.
+pub native fn modified(path: Str) -> Result[Int]
 /// Moves or renames. Replaces a file that is already there.
 pub native fn rename(from: Str, to: Str) -> Result[()]
 /// Copies one file, of any kind, not only text.

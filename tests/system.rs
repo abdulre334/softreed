@@ -361,3 +361,137 @@ print("{{o.code}} {{o.text.lines().len()}} {{o.errors.lines().len()}}")
     assert_eq!((code, out.as_str()), (0, "true\nstopped\ntrue\n0 60000 60000\n"), "{err}");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn answers_that_come_bit_by_bit() {
+    let dir = folder("stream");
+    let s = Server::start(
+        &dir,
+        r#"
+import std.server
+import std.time
+import std.env
+server.serve(0, [
+    server.get("/events", fn(_) {
+        server.stream("text/event-stream", fn(send) {
+            for i in 1..4 {
+                _ = send("data: part {i} é\n\n")
+                time.sleep(150)
+            }
+            _ = send(": a remark\n\ndata: {"\{"}\"a\":1\ndata: 2\n\n")
+        })
+    }),
+    server.get("/endless", fn(_) {
+        server.stream("text/plain", fn(send) {
+            var n = 0
+            while send("{"x".repeat(1000)}") {
+                n += 1
+                time.sleep(1)
+            }
+            env.exit(7)
+        })
+    }),
+    server.get("/broken", fn(r) { server.stream("text/plain", fn(send) {
+        _ = send("half")
+        if r.path != "" { panic("no more") }
+    }) }),
+    server.get("/bad", fn(_) { server.stream("text/plain", fn(send) { _ = send("x") }).with_header("a b", "c") }),
+    server.get("/slow", fn(_) {
+        time.sleep(400)
+        server.text("done")
+    }),
+])?
+"#,
+        &["--allow-serve", "--allow-env"],
+    );
+    let r = s.get("/events");
+    assert!(
+        r.contains("transfer-encoding: chunked") && !r.contains("content-length") && r.contains("part 3 é") && r.ends_with("0\r\n\r\n"),
+        "{r}"
+    );
+    let old = s.raw("GET /events HTTP/1.0\r\n\r\n");
+    assert!(!old.contains("chunked") && old.contains("\r\n\r\ndata: part 1 é\n\ndata: part 2"), "{old}");
+    let head = s.raw("HEAD /events HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert!(head.ends_with("\r\n\r\n") && !head.contains("part"), "{head}");
+    // The end of a broken answer can be told from a good one, and a wrong header is a 500.
+    let r = s.get("/broken");
+    assert!(r.contains("half") && !r.ends_with("0\r\n\r\n"), "{r}");
+    assert!(s.get("/bad").starts_with("HTTP/1.1 500"));
+    // Forty that wait do not wait for each other, however few processors there are.
+    let begin = std::time::Instant::now();
+    std::thread::scope(|t| {
+        for _ in 0..40 {
+            t.spawn(|| assert!(s.get("/slow").ends_with("done")));
+        }
+    });
+    assert!(begin.elapsed().as_millis() < 5000, "{:?}", begin.elapsed());
+    // The client of the library sees each part when it comes.
+    let text = format!(
+        r#"
+import std.http
+import std.time
+let a = http.request("GET", "http://{at}/events").open()?
+print("{{a.status()}} {{a.headers()["content-type"]}} {{a.is_ok()}}")
+let begin = time.now_ms()
+var first = -1
+while let some(e) = a.next_event()? {{
+    if first < 0 {{ first = time.now_ms() - begin }}
+    print(e)
+}}
+print("{{first < 200}} {{time.now_ms() - begin > 400}} {{a.next()?}}")
+let b = http.request("GET", "http://{at}/broken").open()?
+print(b.next()?)
+print(b.next().is_ok())
+print(http.request("GET", "http://{at}/none").open()?.rest()?)
+"#,
+        at = s.1
+    );
+    let (code, out, err) = reed(&dir, &text, &["--allow-net=127.0.0.1"]);
+    assert_eq!(code, 0, "{err}");
+    let want = "200 text/event-stream true\npart 1 é\npart 2 é\npart 3 é\n{\"a\":1\n2\ntrue true none\nsome(\"half\")\nfalse\n{\"error\":\"not found\"}\n";
+    assert_eq!(out, want);
+    let (code, _, err) = reed(&dir, &text, &[]);
+    assert!(code == 101 && err.contains("not allowed to connect"), "{err}");
+    // When nobody listens any more, `send` says so and the function ends.
+    let mut s = s;
+    {
+        let mut c = TcpStream::connect(&s.1).unwrap();
+        c.write_all(b"GET /endless HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut some = [0; 2000];
+        c.read_exact(&mut some).unwrap();
+    }
+    assert_eq!(s.0.wait().unwrap().code(), Some(7));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_ends_in_peace() {
+    let dir = folder("end");
+    let app = r#"
+import std.fs
+import std.server
+import std.time
+server.serve(0, [server.get("/", fn(_) {
+    time.sleep(600)
+    server.text("finished")
+})])?
+fs.write_text("clean", "yes")?
+"#;
+    for signal in ["-INT", "-TERM"] {
+        let mut s = Server::start(&dir, app, &["--allow-serve", "--allow-write=."]);
+        let answer = std::thread::scope(|t| {
+            let r = t.spawn(|| s.get("/"));
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            assert!(Command::new("kill").args([signal, &s.0.id().to_string()]).status().unwrap().success());
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assert!(TcpStream::connect(&s.1).is_err(), "takes no more");
+            r.join().unwrap()
+        });
+        assert!(answer.ends_with("finished"), "{answer}");
+        assert_eq!(s.0.wait().unwrap().code(), Some(0));
+        assert_eq!(std::fs::read_to_string(dir.join("clean")).unwrap(), "yes");
+        std::fs::remove_file(dir.join("clean")).unwrap();
+    }
+    std::fs::remove_dir_all(dir).ok();
+}

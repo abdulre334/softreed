@@ -1,4 +1,4 @@
-SoftReed 1.0.0, release candidate 3
+SoftReed VERSION
 
 1. ./install.sh       then type:  reed version
 2. playground.html    write and run SoftReed in a browser, without installing

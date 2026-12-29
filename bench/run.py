@@ -14,12 +14,12 @@ import os, platform, shutil, statistics, subprocess, sys, tempfile, time
 here = os.path.dirname(os.path.abspath(__file__))
 reed = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else "reed"
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 11
-langs = [("SoftReed", [reed, "run"], "reed"), ("Python", [sys.executable], "py")]
+langs = [("SoftReed", [reed, "run", "--allow-read=.", "--allow-write=."], "reed"), ("Python", [sys.executable], "py")]
 lua = shutil.which("lua5.4") or shutil.which("lua")
 if lua:
     langs.append(("Lua", [lua], "lua"))
 
-NAMES = ["hello", "fib", "sieve", "words", "nbody", "records", "parallel"]
+NAMES = ["hello", "fib", "sieve", "words", "nbody", "records", "strings", "files", "parallel"]
 made = tempfile.mkdtemp(prefix="reed-bench-")
 compiled, versions = {}, []
 def build(lang, cmd, version):

@@ -1,0 +1,12 @@
+// Text work: split, change, join and search 200,000 lines.
+var lines: List[Str] = []
+for i in 0..200000 { lines.push("user{i % 1000}, Item Number {i}, {i * 7}") }
+let text = "\n".join(lines)
+var total = 0
+var seen = 0
+for line in text.lines() {
+    let cells = line.split(", ")
+    total += cells[2].to_int() ?? 0
+    if cells[1].lower().replace("item", "thing").contains("thing number 1") { seen += 1 }
+}
+print("{total} {seen}")

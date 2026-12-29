@@ -29,6 +29,7 @@ pub trait Remote: Send + Sync {
     fn stopped(&self, thread: usize, why: &str, at: &Stopped, types: &[TypeInfo]) -> Option<Mode>;
 }
 
+#[derive(Clone)]
 pub struct Debugger {
     /// (file number, line)
     points: Vec<(usize, usize)>,

@@ -1,9 +1,9 @@
-SoftReed 1.0.0, release candidate 3
+SoftReed VERSION
 
 1. install.cmd      double-click. Then open a NEW terminal and type:  reed version
 2. self-check.cmd   double-click. It tries everything on your computer and writes self-check.txt
 3. playground.html  double-click. Write and run SoftReed in Chrome, without installing
 4. README.html      double-click. All documents: first steps, three small projects, every function
-5. examples\        seven complete programs
+5. examples\        eight complete programs, also a chat with an AI
 
 For VS Code:  code --install-extension softreed.vsix --force

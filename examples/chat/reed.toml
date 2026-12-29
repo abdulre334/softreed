@@ -1,0 +1,4 @@
+name = "chat"
+version = "1.0.0"
+# To use another service, change `net` here and AI_URL in the file .env.
+allow = ["serve", "read=public", "read=.env", "net=api.groq.com"]

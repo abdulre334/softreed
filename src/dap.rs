@@ -340,7 +340,7 @@ pub fn run(input: impl Read + Send + 'static, out: impl Write) -> i32 {
                 a.event("initialized", json!({}));
                 true
             }
-            From::Message(m) => a.from_program(&m),
+            From::Message(m) => a.hear_program(&m),
             From::Output(kind, text) => {
                 a.event("output", json!({"category": kind, "output": text}));
                 true
@@ -426,7 +426,7 @@ impl<W: Write> Adapter<W> {
             writeln!(p, "{m}").ok();
         }
     }
-    /// The program answers later; `from_program` finds the request again.
+    /// The program answers later; `hear_program` finds the request again.
     fn ask_program(&mut self, request: &J, mut m: J) {
         if self.program.is_none() {
             return self.refuse(request, "the program is not running");
@@ -591,7 +591,7 @@ impl<W: Write> Adapter<W> {
         Ok(())
     }
 
-    fn from_program(&mut self, m: &J) -> bool {
+    fn hear_program(&mut self, m: &J) -> bool {
         match m["type"].as_str() {
             Some("stopped") => {
                 self.frames = m["frames"].as_array().cloned().unwrap_or_default();

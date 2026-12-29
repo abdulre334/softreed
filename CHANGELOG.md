@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.0.0-rc.6 (not released)
+
+Tools for daily work, answers that come piece by piece, and packages that fit together. Programs for rc.5 run unchanged; projects with packages from Git: see [moving to a new version](docs/migrating.md).
+
+**New**
+- **Debugger in VS Code:** breakpoints, steps, all values, the calls, also in tasks and requests; and a panel for tests ([guide](docs/tools.md#in-vs-code), [decision 27](docs/adr/0027-debugger.md)).
+- **Versions of packages:** one copy that fits everybody, `reed update`, work without the internet, `reed clean` ([guide](docs/packages.md#versions), [decision 28](docs/adr/0028-package-versions.md)).
+- **Answers piece by piece:** `request.open()`, `server.stream`, `web.stream` ([guide](docs/backend.md#answers-that-come-piece-by-piece), [decision 29](docs/adr/0029-streams.md)). `examples/chat` uses all three.
+- **A server ends in peace** with Ctrl+C or `SIGTERM`, and `serve` returns.
+- **Library:** `std.csv`, `db.migrate`, `fs.modified`; in the browser `web.file_field` and `web.save_file`.
+- `reed test --only=NAME`.
+
+**Faster**
+- `list[i] = x` and `a += b` have their own instructions: the sieve needs 24% less time than in rc.5; the others are unchanged.
+- The 5% that the sieve seemed to lose in rc.5 was not our code: rc.4 and rc.5 carry out the same number of processor instructions (447.2 million each). Only the place of the machine code in memory had changed.
+
+**Fixed**
+- **Many slow requests blocked the server:** with 2 cores, a few requests that waited for another service held up all others. It now adds workers, up to 64.
+- **The packages of rc.3, rc.4 and rc.5 contained an old VS Code extension**, without rename and references. It is now built with every release.
+- **`softreed-source.zip` of rc.5 had no Git history**, although its text said so.
+- A package could make `reed fetch` work for a very long time by naming the same packages again and again. A package from Git could point to a folder on your computer.
+
+
 ## 1.0.0-rc.5 (not released)
 
 What building real apps showed to be missing. Programs for rc.4 run unchanged.

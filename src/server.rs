@@ -2,20 +2,24 @@
 //! simple and strict: known length, limited size, limited time. One thread per connection
 //! reads and writes; a few workers, each with its own VM, run the program.
 use crate::driver::render_trap;
-use crate::natives::{Host, R};
-use crate::task::{pack, unpack, STACK};
+use crate::natives::{Host, Program, Settings, R};
+use crate::task::{pack, unpack, Parcel, STACK};
 use crate::value::Value;
 use crate::vm::{Stop, Trap, Vm};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, sync_channel, Sender};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const MAX_HEAD: usize = 16 << 10;
 const MAX_CONNECTIONS: usize = 512;
+/// Requests that the program works on at the same time.
+const MAX_WORKERS: usize = 64;
+/// For requests that still run when the program is asked to end.
+const LAST_TIME: Duration = Duration::from_secs(10);
 const READ_TIME: Duration = Duration::from_secs(20);
 const WRITE_TIME: Duration = Duration::from_secs(30);
 /// Steps for one request: some ten seconds, then it is stopped.
@@ -37,6 +41,58 @@ struct Answer {
 enum Body {
     Bytes(Vec<u8>),
     File(PathBuf),
+    /// Comes while the program makes it. Without `End` something went wrong.
+    Stream(Receiver<Part>),
+}
+
+enum Part {
+    Text(String),
+    End,
+}
+
+/// Where `push` sends its text.
+#[derive(Default)]
+pub struct Writing {
+    /// Of the request that runs now.
+    reply: Option<Sender<Answer>>,
+    to: Option<SyncSender<Part>>,
+    /// Without a request, as in tests: the text itself.
+    kept: String,
+}
+
+/// Set when the program is asked to end.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// The head of an answer goes out; what `push` gets follows.
+pub fn begin(h: &mut Host, v: &Value) -> R {
+    let mut a = answer(h, v).map_err(Stop::Panic)?;
+    // Few, so that a slow reader slows the program down instead of filling the memory.
+    let (to, from) = sync_channel(16);
+    a.body = Body::Stream(from);
+    h.writing.to = Some(to);
+    if let Some(r) = h.writing.reply.take() {
+        r.send(a).ok();
+    }
+    Ok(Value::Unit)
+}
+/// `false`: nobody listens any more.
+pub fn push(h: &mut Host, text: &str) -> bool {
+    if STOP.load(Ordering::Relaxed) {
+        return false;
+    }
+    match &h.writing.to {
+        Some(to) => text.is_empty() || to.send(Part::Text(text.into())).is_ok(),
+        None => {
+            h.writing.kept += text;
+            true
+        }
+    }
+}
+pub fn finish(h: &mut Host) -> String {
+    if let Some(to) = h.writing.to.take() {
+        to.send(Part::End).ok();
+    }
+    std::mem::take(&mut h.writing.kept)
 }
 
 fn plain(status: u16) -> Answer {
@@ -95,8 +151,8 @@ pub fn percent(s: &str) -> Option<String> {
     String::from_utf8(out).ok().filter(|s| !s.contains('\0'))
 }
 
-/// The parts of a request, and its body.
-type Asked = (Vec<String>, Vec<u8>);
+/// The parts of a request, its body, and whether it speaks HTTP/1.1.
+type Asked = (Vec<String>, Vec<u8>, bool);
 
 /// Reads one request: [method, path, query, "text" or "bytes", address, name, value, ...] and the body.
 /// `None`: nothing was sent.
@@ -177,6 +233,7 @@ fn read(s: &mut impl Read, address: &str, limit: usize, late: &dyn Fn() -> bool)
     if length > limit {
         return Err(413);
     }
+    let modern = version == "HTTP/1.1";
     let mut body = buf.split_off(end + 4);
     while body.len() < length {
         if more(&mut body)? == 0 {
@@ -185,15 +242,40 @@ fn read(s: &mut impl Read, address: &str, limit: usize, late: &dyn Fn() -> bool)
     }
     body.truncate(length);
     out[3] = if std::str::from_utf8(&body).is_ok() { "text" } else { "bytes" }.into();
-    Ok(Some((out, body)))
+    Ok(Some((out, body, modern)))
 }
 
-fn write(s: &mut impl Write, a: Answer, head_only: bool) -> std::io::Result<()> {
+fn write(s: &mut impl Write, a: Answer, head_only: bool, modern: bool) -> std::io::Result<()> {
     let (mut a, mut file) = (a, None);
     if let Body::File(p) = &a.body {
         match std::fs::File::open(p).and_then(|f| Ok((f.metadata()?, f))) {
             Ok((m, f)) if m.is_file() && m.len() <= MAX_FILE => file = Some((f, m.len())),
             _ => a = plain(404),
+        }
+    }
+    if let Body::Stream(parts) = &a.body {
+        let mut head = format!("HTTP/1.1 {} {}\r\n", a.status, reason(a.status));
+        for (k, v) in &a.headers {
+            head += &format!("{k}: {v}\r\n");
+        }
+        if modern {
+            head += "transfer-encoding: chunked\r\n";
+        }
+        head += "x-content-type-options: nosniff\r\nconnection: close\r\n\r\n";
+        s.write_all(head.as_bytes())?;
+        s.flush()?;
+        if head_only {
+            return Ok(());
+        }
+        loop {
+            match parts.recv() {
+                Ok(Part::Text(t)) if modern => write!(s, "{:x}\r\n{t}\r\n", t.len())?,
+                Ok(Part::Text(t)) => s.write_all(t.as_bytes())?,
+                Ok(Part::End) if modern => return s.write_all(b"0\r\n\r\n"),
+                // Without the last chunk the other side knows that something is missing.
+                Ok(Part::End) | Err(_) => return Ok(()),
+            }
+            s.flush()?;
         }
     }
     let text: &[u8] = if let Body::Bytes(b) = &a.body { b } else { &[] };
@@ -252,18 +334,18 @@ fn serve_one(mut s: TcpStream, jobs: &Sender<Job>, limit: usize) {
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     s.set_write_timeout(Some(WRITE_TIME)).ok();
     let address = s.peer_addr().map_or(String::new(), |a| a.ip().to_string());
-    let (a, head) = match read(&mut s, &address, limit, &|| start.elapsed() > READ_TIME) {
+    let (a, head, modern) = match read(&mut s, &address, limit, &|| start.elapsed() > READ_TIME) {
         Ok(None) => return,
-        Err(status) => (plain(status), false),
-        Ok(Some((parts, body))) => {
+        Err(status) => (plain(status), false, true),
+        Ok(Some((parts, body, modern))) => {
             let head = parts[0] == "HEAD";
             let (reply, get) = channel();
             let sent = jobs.send(Job { parts, body, reply }).is_ok();
-            (if sent { get.recv().unwrap_or_else(|_| plain(500)) } else { plain(503) }, head)
+            (if sent { get.recv().unwrap_or_else(|_| plain(500)) } else { plain(503) }, head, modern)
         }
     };
     let refused = a.status == 413 || a.status == 431;
-    if write(&mut s, a, head).is_err() {
+    if write(&mut s, a, head, modern).is_err() {
         return;
     }
     s.shutdown(std::net::Shutdown::Write).ok();
@@ -274,7 +356,99 @@ fn serve_one(mut s: TcpStream, jobs: &Sender<Job>, limit: usize) {
     }
 }
 
-/// Runs until the process ends.
+/// What all workers of a server share.
+struct Work {
+    program: Arc<Program>,
+    queue: Mutex<Receiver<Job>>,
+    /// Workers that wait for something to do, and all of them.
+    idle: AtomicUsize,
+    count: AtomicUsize,
+    limit: usize,
+}
+
+type Ready = Option<SyncSender<Result<(), String>>>;
+
+/// Answers requests until the server ends. A worker that waits, for example for another
+/// service, must not keep visitors waiting; so whoever takes the last free place makes another.
+fn worker(work: &Arc<Work>, settings: Settings, handler: Parcel, ready: Ready) {
+    let spare = settings.clone();
+    let mut host = Host::from_settings(settings);
+    let handler = unpack(handler);
+    let program = work.program.clone();
+    let mut vm = Vm::new(&program.code, &mut host);
+    let first = vm.init().map_err(|t| if let Trap::Panic(m, t) = t { render_trap(&program.src, &m, &t) } else { "stopped".into() });
+    let mut state = vm.ready();
+    let bad = first.is_err();
+    if ready.is_some_and(|r| r.send(first).is_err()) || bad {
+        return;
+    }
+    loop {
+        work.idle.fetch_add(1, Ordering::SeqCst);
+        let job = work.queue.lock().unwrap_or_else(|e| e.into_inner()).recv();
+        let last = work.idle.fetch_sub(1, Ordering::SeqCst) == 1;
+        let Ok(job) = job else { return };
+        if last && work.count.fetch_add(1, Ordering::SeqCst) < work.limit {
+            crate::task::active(1);
+            let more = pack(&handler, 0).ok().is_some_and(|h| {
+                let (work, spare) = (work.clone(), spare.clone());
+                std::thread::Builder::new().stack_size(STACK).spawn(move || worker(&work, spare, h, None)).is_ok()
+            });
+            if !more {
+                crate::task::active(-1);
+                work.count.fetch_sub(1, Ordering::SeqCst);
+            }
+        } else if last {
+            work.count.fetch_sub(1, Ordering::SeqCst);
+        }
+        host.fuel = FUEL;
+        host.writers.clear();
+        host.writing = Writing { reply: Some(job.reply.clone()), ..Writing::default() };
+        let parts = Value::list(job.parts.into_iter().map(Value::str).collect());
+        let mut vm = Vm::with(&program.code, &mut host, state);
+        let r = vm.call_value(&handler, vec![parts, Value::bytes(job.body)]);
+        state = vm.ready();
+        // Already on its way if it came bit by bit.
+        let sent = host.writing.reply.is_none();
+        host.writing = Writing::default();
+        let a = match r {
+            Ok(_) if sent => continue,
+            Ok(v) => answer(&host, &v),
+            Err(Trap::Exit(c)) => {
+                host.flush().ok();
+                std::process::exit(c);
+            }
+            Err(Trap::Panic(m, t)) => {
+                // An open transaction must not leak into the next request.
+                host.dbs.clear();
+                Err(render_trap(&program.src, &m, &t))
+            }
+        };
+        host.flush().ok();
+        job.reply
+            .send(a.unwrap_or_else(|why| {
+                // Details are for the log, never for the visitor.
+                eprintln!("a request failed: {}", why.trim_end());
+                plain(500)
+            }))
+            .ok();
+    }
+}
+
+/// Ctrl+C, or the system: the first time lets `listen` end, the second time ends at once.
+fn stop_on_signal(at: std::net::SocketAddr) {
+    let ask = move || {
+        if STOP.swap(true, Ordering::SeqCst) {
+            std::process::exit(130);
+        }
+        // Wakes the loop that waits for connections.
+        let ip = if at.ip().is_unspecified() { std::net::Ipv4Addr::LOCALHOST.into() } else { at.ip() };
+        TcpStream::connect_timeout(&(ip, at.port()).into(), Duration::from_secs(1)).ok();
+    };
+    // Without it, for example a second server in one program, the system simply ends the program.
+    ctrlc::set_handler(ask).ok();
+}
+
+/// Runs until the program is asked to end.
 pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: &Value) -> R {
     let Some(program) = host.program.clone() else { return Err("a server cannot run here".into()) };
     if host.nesting > 0 {
@@ -287,54 +461,21 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
     };
     let at = listener.local_addr().map_or(format!("{address}:{port}"), |a| a.to_string());
     host.flush().map_err(|_| Stop::Exit(1))?;
-    eprintln!("listening on http://{at} (stop with Ctrl+C)");
     let (jobs, queue) = channel::<Job>();
-    let queue = Arc::new(Mutex::new(queue));
     let count = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 64);
+    let work = Arc::new(Work {
+        program,
+        queue: Mutex::new(queue),
+        idle: AtomicUsize::new(0),
+        count: AtomicUsize::new(count),
+        limit: MAX_WORKERS.max(count),
+    });
     let (ready, started) = sync_channel::<Result<(), String>>(count);
     crate::task::active(count as isize);
     for _ in 0..count {
-        let (settings, handler, queue, program, ready) =
-            (host.child(Default::default()), pack(handler, 0)?, queue.clone(), program.clone(), ready.clone());
-        let work = move || {
-            let mut host = Host::from_settings(settings);
-            let handler = unpack(handler);
-            let mut vm = Vm::new(&program.code, &mut host);
-            let first = vm.init().map_err(|t| if let Trap::Panic(m, t) = t { render_trap(&program.src, &m, &t) } else { "stopped".into() });
-            let mut state = vm.ready();
-            if ready.send(first.clone()).is_err() || first.is_err() {
-                return;
-            }
-            loop {
-                let Ok(job) = queue.lock().unwrap_or_else(|e| e.into_inner()).recv() else { return };
-                host.fuel = FUEL;
-                let parts = Value::list(job.parts.into_iter().map(Value::str).collect());
-                let mut vm = Vm::with(&program.code, &mut host, state);
-                let r = vm.call_value(&handler, vec![parts, Value::bytes(job.body)]);
-                state = vm.ready();
-                let a = match r {
-                    Ok(v) => answer(&host, &v),
-                    Err(Trap::Exit(c)) => {
-                        host.flush().ok();
-                        std::process::exit(c);
-                    }
-                    Err(Trap::Panic(m, t)) => {
-                        // An open transaction must not leak into the next request.
-                        host.dbs.clear();
-                        Err(render_trap(&program.src, &m, &t))
-                    }
-                };
-                host.flush().ok();
-                job.reply
-                    .send(a.unwrap_or_else(|why| {
-                        // Details are for the log, never for the visitor.
-                        eprintln!("a request failed: {}", why.trim_end());
-                        plain(500)
-                    }))
-                    .ok();
-            }
-        };
-        if let Err(e) = std::thread::Builder::new().stack_size(STACK).spawn(work) {
+        let (settings, handler, work, ready) = (host.child(Default::default()), pack(handler, 0)?, work.clone(), ready.clone());
+        let run = move || worker(&work, settings, handler, Some(ready));
+        if let Err(e) = std::thread::Builder::new().stack_size(STACK).spawn(run) {
             return Err(format!("the system could not start another thread: {e}").into());
         }
     }
@@ -343,8 +484,15 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
             return Err(Stop::Panic(format!("the server could not start\n{e}")));
         }
     }
+    if let Ok(a) = listener.local_addr() {
+        stop_on_signal(a);
+    }
+    eprintln!("listening on http://{at} (stop with Ctrl+C)");
     let open = Arc::new(AtomicUsize::new(0));
     for s in listener.incoming() {
+        if STOP.load(Ordering::SeqCst) {
+            break;
+        }
         let Ok(mut s) = s else {
             // For example too many open files: wait instead of spinning.
             std::thread::sleep(Duration::from_millis(20));
@@ -352,7 +500,7 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
         };
         if open.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
             s.set_write_timeout(Some(Duration::from_millis(100))).ok();
-            write(&mut s, plain(503), false).ok();
+            write(&mut s, plain(503), false, true).ok();
             continue;
         }
         open.fetch_add(1, Ordering::Relaxed);
@@ -364,6 +512,12 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limit: usize, handler: 
         if std::thread::Builder::new().stack_size(256 << 10).spawn(work).is_err() {
             open.fetch_sub(1, Ordering::Relaxed);
         }
+    }
+    drop(listener);
+    eprintln!("stopping; requests that run are finished first");
+    let begin = Instant::now();
+    while open.load(Ordering::Relaxed) > 0 && begin.elapsed() < LAST_TIME {
+        std::thread::sleep(Duration::from_millis(10));
     }
     Ok(Value::ok(Value::Unit))
 }
@@ -378,11 +532,13 @@ mod tests {
 
     #[test]
     fn requests_are_read_strictly() {
-        let (r, body) = try_read("POST /a%20b?x=1 HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\nCookie: a=1\r\ncookie: b=2\r\n\r\nhiEXTRA")
-            .unwrap()
-            .unwrap();
+        let (r, body, modern) =
+            try_read("POST /a%20b?x=1 HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\nCookie: a=1\r\ncookie: b=2\r\n\r\nhiEXTRA")
+                .unwrap()
+                .unwrap();
         assert_eq!(r[..5], ["POST", "/a b", "x=1", "text", "ip"]);
         assert_eq!(body, b"hi");
+        assert!(modern);
         assert_eq!(r[9..], ["cookie", "a=1; b=2"]);
         assert_eq!(try_read(""), Ok(None));
         let bad = |head: &str, want: u16| assert_eq!(try_read(&format!("{head}\r\n\r\n")), Err(want), "{head}");

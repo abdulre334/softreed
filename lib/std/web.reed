@@ -48,6 +48,7 @@ enum Attr[M] {
     Submit(M)
     Key(fn(Str, Bool) -> M)
     Point(fn(Int, Int, Bool) -> M)
+    File(fn(Str, Bool, Str) -> M)
 }
 
 pub enum Look {
@@ -100,6 +101,8 @@ pub enum Job[M] {
     Go(Str)
     Back
     Copy(Str, fn(Int, Str) -> M)
+    Stream(Str, Str, fn(Str) -> M, fn(Int, Str) -> M)
+    Save(Str, Str)
 }
 
 pub fn step[S, M](state: S) -> Step[S, M] { Step { state: state, jobs: [] } }
@@ -131,6 +134,18 @@ pub fn send[M](method: Str, address: Str, headers: Map[Str, Str], body: Str, on_
         on_done(if status == 0 { fail(text) } else { ok(Answer { status: status, body: text }) })
     })
 }
+
+/// Sends JSON and gets the answer while it comes, for example from an AI service through your
+/// server (`server.stream`). `on_part` gets each new piece of text, then `on_done` an answer with
+/// an empty body. If the status is not 200 to 299 there are no parts, and the body says why.
+pub fn stream[M](address: Str, value: json.Json, on_part: fn(Str) -> M, on_done: fn(Result[Answer]) -> M) -> Job[M] {
+    Job.Stream(address, value.encode(), on_part, fn(status, text) {
+        on_done(if status == 0 { fail(text) } else { ok(Answer { status: status, body: text }) })
+    })
+}
+
+/// Gives the person a text file, as a download.
+pub fn save_file[M](name: Str, text: Str) -> Job[M] { Job.Save(name, text) }
 
 /// Sends a message after some time.
 pub fn after[M](ms: Int, message: M) -> Job[M] { Job.Wait(ms, message) }
@@ -253,6 +268,13 @@ pub fn number_field[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[
 }
 pub fn text_area[M](label: Str, value: Str, on_change: fn(Str) -> M) -> Node[M] {
     labelled(label, element("textarea", [Attr.Set("value", value), Attr.Change(on_change)], []))
+}
+/// Lets people open a text file from their computer. `kinds` limits what they can choose, for
+/// example `".json,.csv"`; still check what comes. The message gets the name and the text, or an
+/// error if it is not text or larger than 20 MB. The file stays on their computer.
+pub fn file_field[M](label: Str, kinds: Str, on_file: fn(Str, Result[Str]) -> M) -> Node[M] {
+    let take = fn(name: Str, good: Bool, text: Str) { on_file(name, if good { ok(text) } else { fail(text) }) }
+    labelled(label, element("input", [Attr.Set("type", "file"), Attr.Set("accept", kinds), Attr.File(take)], []))
 }
 pub fn checkbox[M](label: Str, on: Bool, on_change: fn(Bool) -> M) -> Node[M] {
     let checked = if on { "true" } else { "false" }

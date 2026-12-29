@@ -198,3 +198,40 @@ web.launch(web.step("start"), view, update, Msg.Path)
         assert!(!running && r.contains("not a place"), "{r}");
     });
 }
+
+#[test]
+fn answers_in_pieces_and_files() {
+    let app = r#"
+import std.json
+import std.web
+enum Msg { Path(Str), Go, Part(Str), Done(Result[web.Answer]), File(Str, Result[Str]) }
+fn view(s: Str) -> web.Node[Msg] { web.column([web.text(s), web.file_field("f", ".txt", Msg.File)]) }
+fn update(s: Str, m: Msg) -> web.Step[Str, Msg] {
+    match m {
+        Msg.Path(p) => if p == "/a" { web.step_with("", [web.stream("/a", json.of([1]), Msg.Part, Msg.Done), web.save_file("n", "t")]) } else { web.step(s) }
+        Msg.Go => web.step(s)
+        Msg.Part(t) => web.step("{s}[{t}]")
+        Msg.Done(ok(a)) => web.step("{s} end {a.status} {a.body}")
+        Msg.Done(err(e)) => web.step("{s} failed {e.message}")
+        Msg.File(name, text) => web.step("{name} {text}")
+    }
+}
+web.launch(web.step("start"), view, update, Msg.Path)
+"#;
+    big(move || {
+        let (s, r) = open(app, &[], "/");
+        let mut s = s.unwrap();
+        assert!(r.contains(r#"{"do":"stream","url":"/a","body":"[1]","id":1},{"do":"save","name":"n","text":"t"}"#), "{r}");
+        let mut ev = |e| s.event(e, 1.0).1;
+        assert!(ev(Event::Part(1, "a\n")).contains("[a"));
+        assert!(ev(Event::Part(1, "b")).contains("[b]"));
+        assert!(!ev(Event::Part(9, "c")).contains("[c]"));
+        assert!(ev(Event::Done(1, 200, "")).contains("[b] end 200"));
+        // Nothing comes after the end.
+        assert!(!ev(Event::Part(1, "late")).contains("late"));
+        assert!(ev(Event::Handler(0, "1a.txt\nx\ny")).contains(r"a.txt ok(\"));
+        assert!(ev(Event::Handler(0, "0a.txt\ntoo large")).contains("a.txt err("));
+        let (running, r) = s.event(Event::Handler(0, "damaged"), 1.0);
+        assert!(!running && r.contains("not a file"), "{r}");
+    });
+}

@@ -21,13 +21,16 @@ def folder(system, program):
     shutil.rmtree(to, ignore_errors=True)
     shutil.copytree(root / "packaging" / system, to)
     shutil.copy(program, to)
+    start = to / "START-HERE.txt"
+    start.write_text(start.read_text(encoding="utf-8").replace("VERSION", version), encoding="utf-8")
     shutil.copy(vsix, to / "softreed.vsix")
     for f in filter(None, known):
         (to / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(root / f, to / f)
     pages.make(to, root)
     subprocess.run([reed, "playground"], cwd=to, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([reed, "build", "web/app.reed", "--allow-net=self", "--out=public/index.html"], cwd=to / "examples/notes", check=True, stdout=subprocess.DEVNULL)
+    for app in ("notes", "chat"):
+        subprocess.run([reed, "build", "web/app.reed", "--allow-net=self", "--out=public/index.html"], cwd=to / "examples" / app, check=True, stdout=subprocess.DEVNULL)
     sums = "".join(f"{hashlib.sha256((to / f).read_bytes()).hexdigest()}  {f}\n" for f in (program.name, "softreed.vsix", "playground.html"))
     (to / "SHA256SUMS.txt").write_text(sums, newline="\n")
     return to

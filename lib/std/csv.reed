@@ -1,0 +1,40 @@
+// Tables as text (RFC 4180), as spreadsheets read and write them.
+native fn split(text: Str, between: Str) -> Result[List[List[Str]]]
+
+/// The rows with their cells. Empty lines are left out.
+pub fn parse(text: Str) -> Result[List[List[Str]]] { split(text, ",") }
+/// The same for another character between the cells, for example `;` or a tab.
+pub fn parse_with(text: Str, between: Str) -> Result[List[List[Str]]] {
+    if between.len() != 1 or "\"\r\n".contains(between) { panic("one character stands between the cells") }
+    split(text, between)
+}
+
+/// Each row by the names in the first one: `row["price"]`. Every row needs as many cells.
+pub fn records(text: Str) -> Result[List[Map[Str, Str]]] { named(parse(text)?) }
+
+/// The same for rows that were read already, for example with `parse_with`.
+pub fn named(rows: List[List[Str]]) -> Result[List[Map[Str, Str]]] {
+    let names = rows.first() ?? []
+    if Set.from(names).len() != names.len() { return fail("two columns have the same name") }
+    var out: List[Map[Str, Str]] = []
+    for n, row in rows {
+        if n == 0 { continue }
+        if row.len() != names.len() { return fail("row {n + 1} has {row.len()} cell(s), but there are {names.len()} columns") }
+        var record: Map[Str, Str] = [:]
+        for i, name in names { record[name] = row[i] }
+        out.push(record)
+    }
+    ok(out)
+}
+
+/// Text for a file. Spreadsheets run cells that start with `=`, `+`, `-` or `@`: put `'`
+/// before such text if it comes from strangers.
+pub fn write(rows: List[List[Str]]) -> Str {
+    let lines = rows.map(fn(row) { ",".join(row.map(quoted)) })
+    if lines.is_empty() { "" } else { "\r\n".join(lines) + "\r\n" }
+}
+
+fn quoted(cell: Str) -> Str {
+    let plain = cell != "" and cell.trim() == cell and not cell.contains(",") and not cell.contains(";") and not cell.contains("\"") and not cell.contains("\n") and not cell.contains("\r")
+    if plain { cell } else { "\"" + cell.replace("\"", "\"\"") + "\"" }
+}

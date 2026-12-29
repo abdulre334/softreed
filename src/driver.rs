@@ -12,6 +12,7 @@ pub const CORE: &str = include_str!("../lib/core.reed");
 pub const STD: &[(&str, &str)] = &[
     ("std.bytes", include_str!("../lib/std/bytes.reed")),
     ("std.crypto", include_str!("../lib/std/crypto.reed")),
+    ("std.csv", include_str!("../lib/std/csv.reed")),
     ("std.env", include_str!("../lib/std/env.reed")),
     ("std.fs", include_str!("../lib/std/fs.reed")),
     ("std.http", include_str!("../lib/std/http.reed")),
@@ -154,7 +155,8 @@ fn front(src: &mut Sources, unit: &Unit) -> Result<(Checked, Texts), Vec<Diag>> 
     }
     // Files are added in the same order as modules.
     let own = mods.iter().zip(&src.files).skip(2).filter(|(m, _)| !m.trusted).map(|(m, f)| (m.name.clone(), f.text.clone()));
-    Ok((check(&mods, 1, unit.mode), own.collect()))
+    let shared = packages.shared.iter().map(|(path, at)| (format!("={path}"), at.clone()));
+    Ok((check(&mods, 1, unit.mode), own.chain(shared).collect()))
 }
 
 enum Loaded {
@@ -167,13 +169,15 @@ struct Packages<'a> {
     root: Root<'a>,
     open: &'a [(PathBuf, String)],
     dirs: Vec<(String, PathBuf)>,
+    /// Package paths that lead to a package that is known under another one.
+    shared: Vec<(String, String)>,
 }
 
 impl<'a> Packages<'a> {
     fn new(root: Root<'a>) -> Packages<'a> {
         let (root, open) = if let Root::Open(d, open) = root { (Root::Dir(d), open) } else { (root, &[][..]) };
         let dirs = if let Root::Dir(d) = root { vec![(String::new(), d.to_path_buf())] } else { vec![] };
-        Packages { root, open, dirs }
+        Packages { root, open, dirs, shared: vec![] }
     }
 
     /// Text of a module, or `Ok(None)` if there is no such file.
@@ -198,10 +202,17 @@ impl<'a> Packages<'a> {
     fn dependency(&mut self, from: &str, name: &str) -> Result<Option<String>, String> {
         let path = if from.is_empty() { name.to_string() } else { format!("{from}/{name}") };
         if let Root::Memory(m) = self.root {
+            // Written by `compile_with`.
+            if let Some((_, at)) = m.iter().find(|x| x.0.strip_prefix('=') == Some(&path)) {
+                return Ok(Some(at.clone()));
+            }
             return Ok(m.iter().any(|x| x.0.split(':').next() == Some(&path) && x.0.contains(':')).then_some(path));
         }
         if self.dirs.iter().any(|d| d.0 == path) {
             return Ok(Some(path));
+        }
+        if let Some((_, at)) = self.shared.iter().find(|s| s.0 == path) {
+            return Ok(Some(at.clone()));
         }
         let Some((_, src)) = self.dirs.iter().find(|d| d.0 == from) else { return Ok(None) };
         // The manifest is next to `src`; a loose file has none.
@@ -217,7 +228,7 @@ impl<'a> Packages<'a> {
             Source::Folder(f) => base.join(f),
             // All downloaded packages belong to the program, also those of its packages.
             #[cfg(feature = "native")]
-            Source::Git { url, rev } => {
+            Source::Git { url, rev, version } => {
                 let home = self.dirs.first().and_then(|d| d.1.parent()).map_or(Path::new("."), |p| {
                     if p.as_os_str().is_empty() {
                         Path::new(".")
@@ -225,7 +236,14 @@ impl<'a> Packages<'a> {
                         p
                     }
                 });
-                crate::package::find(home, name, url, rev)?
+                let dir = crate::package::find(home, name, url, rev, *version)?;
+                // One copy for everybody who needs it, so that its types are the same types.
+                if let Some((at, _)) = self.dirs.iter().find(|d| d.1.parent() == Some(&dir)) {
+                    let at = at.clone();
+                    self.shared.push((path, at.clone()));
+                    return Ok(Some(at));
+                }
+                dir
             }
             #[cfg(not(feature = "native"))]
             Source::Git { .. } => return Ok(None),
@@ -358,10 +376,38 @@ pub struct Manifest {
 pub enum Source {
     Folder(String),
     /// Always a full commit: names like `main` can mean something else tomorrow.
+    /// The version says which other commits may take its place.
     Git {
         url: String,
         rev: String,
+        version: Option<Version>,
     },
+}
+
+/// `1.4.0`: the first number changes when old programs may break; before 1.0 the second does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version(pub u32, pub u32, pub u32);
+
+impl Version {
+    pub fn read(s: &str) -> Option<Version> {
+        let p: Vec<&str> = s.split('.').collect();
+        let [a, b, c] = p[..] else { return None };
+        let n = |s: &str| s.parse::<u32>().ok().filter(|n| n.to_string() == s);
+        Some(Version(n(a)?, n(b)?, n(c)?))
+    }
+    /// Versions of one line can replace each other, the newer the older.
+    pub fn line(self) -> (u32, u32) {
+        if self.0 == 0 {
+            (0, self.1)
+        } else {
+            (self.0, 0)
+        }
+    }
+}
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+    }
 }
 
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
@@ -436,16 +482,21 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
 fn git_source(v: &str, text: &dyn Fn(&str) -> Option<String>) -> Result<Source, &'static str> {
     const FORM: &str = "expected a folder like \"../shapes\", or { git = \"https://...\", rev = \"<full commit>\" }";
     let inner = v.trim().strip_prefix('{').and_then(|v| v.strip_suffix('}')).ok_or(FORM)?;
-    let (mut url, mut rev) = (None, None);
+    let (mut url, mut rev, mut version) = (None, None, None);
     for part in inner.split(',') {
         let (k, v) = part.split_once('=').ok_or(FORM)?;
         *(match k.trim() {
             "git" => &mut url,
             "rev" => &mut rev,
+            "version" => &mut version,
             _ => return Err(FORM),
         }) = Some(text(v).ok_or(FORM)?);
     }
     let (Some(url), Some(rev)) = (url, rev) else { return Err(FORM) };
+    let version = match version.map(|v| Version::read(&v)) {
+        Some(None) => return Err("`version` must look like \"1.4.0\""),
+        v => v.flatten(),
+    };
     #[cfg(feature = "native")]
     {
         if let Some(why) = crate::package::bad_address(&url) {
@@ -455,7 +506,7 @@ fn git_source(v: &str, text: &dyn Fn(&str) -> Option<String>) -> Result<Source, 
             return Err("`rev` must be a full commit of 40 letters and digits; `reed add ADDRESS` finds it for you");
         }
     }
-    Ok(Source::Git { url, rev })
+    Ok(Source::Git { url, rev, version })
 }
 
 /// Adds one permission, for example `read` or `read=folder`.

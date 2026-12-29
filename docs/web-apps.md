@@ -98,12 +98,12 @@ web.run(State { name: "", loud: false }, view, update)
 | Text | `heading subheading text note alert link link_to stat nothing cell list` |
 | Pictures | `image` |
 | Layout | `page column row grid card`, and for your own design `screen header navigation content footer box` |
-| Controls | `button button_as field number_field date_field secret_field text_area checkbox choice form tabs` |
+| Controls | `button button_as field number_field date_field secret_field text_area checkbox choice form tabs file_field` |
 | Data | `table bars line_chart` |
 | Drawing | `canvas` with `Shape.Rect Shape.Line Shape.Circle` |
 | On any part | `.class(name)`, `.error(message)`, `.described(text)`, `.on_key(message)`; on a canvas also `.on_point(message)` |
 | Keeping data | `save load` |
-| Addresses, servers, time | `launch step step_with go back segments fetch post_json send after copy` |
+| Addresses, servers, time | `launch step step_with go back segments fetch post_json send stream after copy save_file` |
 
 Details are in the [library reference](library.md#stdweb). Screens are functions, so your own components are just functions that return a `web.Node`.
 
@@ -231,6 +231,65 @@ fn main() { web.launch(web.step(State { path: "/", quote: "" }), view, update, M
 
 `examples/portfolio` shows addresses and design, `examples/weather` a public service, `examples/notes` a page with its own server.
 
+## Answers piece by piece, files
+
+```reed web
+import std.json
+import std.web
+
+struct State {
+    text: Str
+    note: Str
+}
+
+enum Msg {
+    Path(Str)
+    Ask
+    Part(Str)
+    Done(Result[web.Answer])
+    Open(Str, Result[Str])
+    Save
+}
+
+fn update(old: State, msg: Msg) -> web.Step[State, Msg] {
+    var s = old
+    match msg {
+        Msg.Path(_) => ()
+        Msg.Ask => {
+            s.text = ""
+            return web.step_with(s, [web.stream("/api/ask", json.of(["question": "Why?"]), Msg.Part, Msg.Done)])
+        }
+        // Each new piece of the answer, as soon as it is there.
+        Msg.Part(more) => s.text += more
+        Msg.Done(ok(answer)) => s.note = if answer.is_ok() { "Finished." } else { answer.body }
+        Msg.Done(err(e)) => s.note = e.message
+        Msg.Open(name, ok(text)) => {
+            s.text = text
+            s.note = name
+        }
+        Msg.Open(name, err(e)) => s.note = "{name}: {e.message}"
+        Msg.Save => return web.step_with(s, [web.save_file("text.txt", s.text)])
+    }
+    web.step(s)
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    web.page("Text", [
+        web.button("Ask", Msg.Ask),
+        web.file_field("Open a file", ".txt,.md", Msg.Open),
+        web.button("Save", Msg.Save),
+        web.text(s.text),
+        web.note(s.note)
+    ])
+}
+
+fn main() { web.launch(web.step(State { text: "", note: "" }), view, update, Msg.Path) }
+```
+
+- `web.stream` needs the same permission as `web.fetch`. The [backend guide](backend.md#answers-that-come-piece-by-piece) has the other side.
+- `web.file_field` reads text files up to 20 MB. The file goes to your program, not to a server. `".txt,.md"` only helps to choose; check what comes.
+- `web.save_file` makes a download. Characters that file names cannot have are replaced.
+
 ## Logins and passwords
 
 `secret_field` hides what is typed. **That does not make a login safe.** Everything in a browser app can be read and changed by the person using it, including a check like "is the password right". Real accounts need a server that keeps password hashes and makes the decision. SoftReed can write that server too: see the [backend guide](backend.md#accounts) and `examples/notes`.
@@ -239,7 +298,7 @@ fn main() { web.launch(web.step(State { path: "/", quote: "" }), view, update, M
 
 ## Limits
 
-- A page is about 1.4 MB, because it contains the SoftReed compiler and VM. Your source code is inside the page and can be read.
+- A page is about 1.7 MB, because it contains the SoftReed compiler and VM. Your source code is inside the page and can be read.
 - Saved data: 2 MB for each app. In pages opened by double click, Chrome decides how long it keeps it; clearing browser data deletes it.
 - A screen can have 50,000 parts and 100 levels.
 - Programs run about half as fast as in the terminal.

@@ -104,7 +104,8 @@ impl Editor {
             for (k, v) in a["env"].as_object().unwrap() {
                 c.env(k, v.as_str().unwrap());
             }
-            c.spawn().unwrap();
+            let mut child = c.spawn().unwrap();
+            std::thread::spawn(move || child.wait());
             self.send(json!({"type": "response", "request_seq": r["seq"], "command": "runInTerminal", "success": true, "body": {}}));
         }
         self.event("initialized");

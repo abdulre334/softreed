@@ -5,6 +5,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 to="${XDG_BIN_HOME:-$HOME/.local/bin}"
 if [ "${1:-}" = remove ]; then
   rm -f "$to/reed"
+  # The cache of packages, the only other thing that reed keeps.
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/softreed"
+  rm -rf "$cache/packages"
+  rmdir "$cache" 2>/dev/null || true
   echo "Removed $to/reed"
   exit 0
 fi

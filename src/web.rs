@@ -29,6 +29,8 @@ enum Waiting {
     Message(Value),
     /// A request: makes the message from the status and the text; status 0 means no answer.
     Answer(Value),
+    /// The same, and before it messages from the parts of the text.
+    Stream(Value, Value),
 }
 
 /// What the page reports.
@@ -37,6 +39,8 @@ pub enum Event<'a> {
     Path(&'a str),
     /// A job is done: number, status, text.
     Done(u64, i64, &'a str),
+    /// A piece of an answer that is still coming: number, text.
+    Part(u64, &'a str),
 }
 
 enum Handler {
@@ -50,6 +54,8 @@ enum Handler {
     Key(Value),
     /// Makes the message from a place on a drawing and whether it is the first: `12 40 1`.
     Point(Value),
+    /// Makes the message from a chosen file: `1name`, a line break, the text; or `0name` and what is wrong.
+    File(Value),
 }
 
 /// Splits `5:hello2:hi` into its parts; lengths are in bytes.
@@ -227,6 +233,12 @@ impl Session {
                     let name = value.strip_prefix(['0', '1']).ok_or("internal error: not a key")?;
                     self.call(&f, vec![Value::str(name), Value::Bool(value.starts_with('1'))])?
                 }
+                Some(Handler::File(f)) => {
+                    let f = f.clone();
+                    let (name, text) = value.split_once('\n').ok_or("internal error: not a file")?;
+                    let good = name.starts_with('1');
+                    self.call(&f, vec![Value::str(name.get(1..).unwrap_or("")), Value::Bool(good), Value::str(text)])?
+                }
                 Some(Handler::Point(f)) => {
                     let f = f.clone();
                     let n: Vec<i64> = value.split(' ').filter_map(|n| n.parse().ok()).collect();
@@ -238,10 +250,17 @@ impl Session {
                 Some(m) => m,
                 None => return Ok(None),
             },
+            Event::Part(id, text) => match self.waiting.get(&id) {
+                Some(Waiting::Stream(f, _)) => {
+                    let f = f.clone();
+                    self.call(&f, vec![Value::str(text)])?
+                }
+                _ => return Ok(None),
+            },
             Event::Done(id, status, text) => match self.waiting.remove(&id) {
                 None => return Ok(None),
                 Some(Waiting::Message(m)) => m,
-                Some(Waiting::Answer(f)) => self.call(&f, vec![Value::Int(status), Value::str(text)])?,
+                Some(Waiting::Answer(f) | Waiting::Stream(_, f)) => self.call(&f, vec![Value::Int(status), Value::str(text)])?,
             },
         };
         self.update(message, jobs)
@@ -301,6 +320,18 @@ impl Session {
                     r.text("do", "copy");
                     r.text("text", text);
                     Some(Waiting::Answer(f.clone()))
+                }
+                (5, [Value::Str(url), Value::Str(body), part, end]) => {
+                    r.text("do", "stream");
+                    r.text("url", url);
+                    r.text("body", body);
+                    Some(Waiting::Stream(part.clone(), end.clone()))
+                }
+                (6, [Value::Str(name), Value::Str(text)]) => {
+                    r.text("do", "save");
+                    r.text("name", name);
+                    r.text("text", text);
+                    None
                 }
                 _ => return Err(wrong()),
             };
@@ -398,6 +429,7 @@ fn node(v: &Value, handlers: &mut Vec<Handler>, out: &mut String, left: &mut usi
             (4, [m]) => ("submit", Handler::Message(m.clone())),
             (5, [f]) => ("key", Handler::Key(f.clone())),
             (6, [f]) => ("point", Handler::Point(f.clone())),
+            (7, [f]) => ("file", Handler::File(f.clone())),
             _ => return Err(wrong()),
         };
         on.raw(event, &handlers.len().to_string());

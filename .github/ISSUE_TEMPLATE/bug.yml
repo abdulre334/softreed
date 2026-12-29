@@ -21,5 +21,5 @@ body:
     id: version
     attributes:
       label: Output of `reed version`, and your system
-      placeholder: SoftReed 1.0.0-rc.5, Windows 11
+      placeholder: SoftReed 1.0.0-rc.6, Windows 11
     validations: { required: true }

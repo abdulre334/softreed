@@ -177,6 +177,23 @@ fn values_do_not_share_changes() {
 }
 
 #[test]
+fn writing_into_lists_and_adding() {
+    // The short instructions for `list[i] = x`, `a += b` and `a += 1` keep every rule.
+    prints(
+        "fn f() -> List[Int] {\n    var a = [1, 2, 3]\n    let old = a\n    var i = 0\n    while i < a.len() { a[i] = a[i] * 10\n i += 1 }\n    a[1] += i\n    old.concat(a)\n}\nprint(f())",
+        "[1, 2, 3, 10, 23, 30]",
+    );
+    prints("var a = [[1], [2]]\nlet b = a\na[0][0] = 9\na[1] = a[0]\na[1][0] += 1\nprint(\"{a} {b}\")", "[[9], [10]] [[1], [2]]");
+    prints("fn f() {\n    var x = 1.5\n    let y = 2.0\n    x += y\n    x += 1.0\n    var s = \"a\"\n    s += \"b\"\n    print(\"{x} {s}\")\n}\nf()", "4.5 ab");
+    panics("fn f() {\n    var x = 9223372036854775807\n    x += 1\n}\nf()", "does not fit in an Int");
+    panics("fn f() {\n    var x = 9223372036854775807\n    let y = 1\n    x += y\n}\nf()", "does not fit in an Int");
+    panics("fn f() {\n    var x = -9223372036854775807\n    x -= 2\n}\nf()", "does not fit in an Int");
+    for i in ["-1", "3", "9223372036854775807"] {
+        panics(&format!("fn f(i: Int) {{\n    var a = [1, 2, 3]\n    a[i] = 0\n}}\nf({i})"), "out of range for a list of 3 item(s)");
+    }
+}
+
+#[test]
 fn mutability_is_visible() {
     rejects("let x = 1\nx = 2", "declare it with `var x = ...`");
     rejects("let x = [1]\nx.push(2)", "cannot call `push` on `x`");

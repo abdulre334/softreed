@@ -29,6 +29,8 @@ impl Drop for Dir {
 fn reed(dir: &Path, args: &[&str], input: &str) -> (i32, String, String) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_reed"))
         .args(args)
+        // Not the cache of the person who runs the tests.
+        .env("REED_CACHE", std::env::temp_dir().join(format!("reed-test-cache-{}", std::process::id())))
         .current_dir(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -408,6 +410,9 @@ fn a_typing_mistake_gets_a_short_answer() {
 
 /// A Git repository with these files; returns its address and commit.
 fn repository(d: &Dir, name: &str, files: &[(&str, &str)]) -> (String, String) {
+    tagged(d, name, files, None)
+}
+fn tagged(d: &Dir, name: &str, files: &[(&str, &str)], tag: Option<&str>) -> (String, String) {
     for (f, text) in files {
         d.write(&format!("{name}/{f}"), text);
     }
@@ -421,7 +426,10 @@ fn repository(d: &Dir, name: &str, files: &[(&str, &str)]) -> (String, String) {
     };
     git(&["init", "--quiet"]);
     git(&["add", "-A"]);
-    git(&["commit", "--quiet", "-m", "x"]);
+    git(&["commit", "--quiet", "--allow-empty", "-m", "x"]);
+    if let Some(t) = tag {
+        git(&["tag", "-a", t, "-m", t]);
+    }
     let path = dir.canonicalize().unwrap().display().to_string().replace('\\', "/").replace("//?/", "");
     (format!("file://{}{path}", if path.starts_with('/') { "" } else { "/" }), git(&["rev-parse", "HEAD"]))
 }
@@ -463,7 +471,7 @@ fn packages_from_git() {
     assert!(code == 1 && err.contains("run `reed fetch`"), "{err}");
     let (code, out, err) = reed(&app, &["fetch"], "");
     assert_eq!((code, err.as_str()), (0, ""));
-    assert!(out.contains("downloaded shapes"), "{out}");
+    assert!(out.contains("shapes  ") && out.contains("base  "), "{out}");
     assert_eq!(d.read("app/reed.lock"), lock);
     assert_eq!(reed(&app, &["run"], "").1, "42\n");
     assert_eq!(reed(&app, &["fetch"], "").1, "all packages are here\n");
@@ -484,7 +492,7 @@ fn packages_from_git() {
     let toml = d.read("app/reed.toml");
     for (args, want) in [
         (vec!["add", "ext::sh -c id"], "neither a folder"),
-        (vec!["add", &shapes, "--at=v9"], "no tag or branch `v9`"),
+        (vec!["add", &shapes, "--at=v9"], "no version, tag or branch `v9`"),
         (vec!["add", "file:///no/such/place"], "cannot reach"),
         (vec!["remove", "nothing"], "no package `nothing`"),
         (vec!["add", &shapes, "--as=Bad Name"], "is not a package name"),
@@ -598,4 +606,107 @@ fn build_makes_the_folder() {
     let (code, _, err) = reed(&d.0, &["build", "a.reed", "--out=new/folder/index.html"], "");
     assert_eq!((code, err.as_str()), (0, ""));
     assert!(d.0.join("new/folder/index.html").is_file());
+}
+
+#[test]
+fn package_versions_conflicts_and_the_cache() {
+    let d = Dir::new("versions");
+    let color = |v: &str, more: &str| {
+        let text = format!("pub struct Color {{ pub name: Str }}\npub fn version() -> Str {{ \"{v}\" }}\npub fn red() -> Color {{ Color {{ name: \"red\" }} }}\n{more}");
+        tagged(&d, "color", &[("reed.toml", "name = \"color\"\n"), ("src/lib.reed", &text)], Some(&format!("v{v}")))
+    };
+    let (url, old) = color("1.2.0", "");
+    let (_, new) = color("1.10.0", "pub fn blue() -> Color { Color { name: \"blue\" } }\n");
+    color("2.0.0", "");
+    let package = |name: &str, version: &str, body: &str| {
+        let rev = if version == "1.2.0" { &old } else { &new };
+        let toml = format!("name = \"{name}\"\n[dependencies]\ncolor = {{ git = \"{url}\", version = \"{version}\", rev = \"{rev}\" }}\n");
+        tagged(&d, name, &[("reed.toml", &toml), ("src/lib.reed", &format!("import color\n{body}\n"))], Some("0.1.0")).0
+    };
+    let paint = package("paint", "1.2.0", "pub fn used() -> Str { color.version() }\npub fn show(c: color.Color) -> Str { c.name }");
+    let sky = package("sky", "1.10.0", "pub fn top() -> color.Color { color.blue() }");
+
+    assert_eq!(reed(&d.0, &["new", "app"], "").0, 0);
+    let app = d.0.join("app");
+    // Without a wish: the newest version. `1.2` and `1` choose inside of a line.
+    assert_eq!(reed(&app, &["add", &url], "").0, 0);
+    assert!(d.read("app/reed.toml").contains("version = \"2.0.0\""));
+    assert_eq!(reed(&app, &["add", &url, "--at=1.2"], "").0, 0);
+    assert!(d.read("app/reed.toml").contains(&format!("version = \"1.2.0\", rev = \"{old}\"")), "{}", d.read("app/reed.toml"));
+
+    // `paint` was made with 1.2, `sky` needs 1.10: all get 1.10, and its types fit together.
+    assert_eq!(reed(&app, &["add", &paint], "").0, 0);
+    d.write("app/src/main.reed", "import color\nimport paint\nprint(\"{color.version()} {paint.used()} {paint.show(color.red())}\")\n");
+    assert_eq!(reed(&app, &["run"], "").1, "1.2.0 1.2.0 red\n");
+    assert_eq!(reed(&app, &["add", &sky], "").0, 0);
+    d.write(
+        "app/src/main.reed",
+        "import color\nimport paint\nimport sky\nprint(\"{color.version()} {paint.used()} {paint.show(sky.top())}\")\n",
+    );
+    let (code, out, err) = reed(&app, &["run"], "");
+    assert_eq!((code, out.as_str()), (0, "1.10.0 1.10.0 blue\n"), "{err}");
+    assert_eq!(d.read("app/reed.lock").matches(&url).count(), 1);
+    // The same in a program that is packed into one file, which has no folders to look at.
+    let exe = if cfg!(windows) { "one.exe" } else { "one" };
+    assert_eq!(reed(&app, &["build", "--exe", &format!("--out={exe}")], "").0, 0);
+    let o = Command::new(app.join(exe)).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "1.10.0 1.10.0 blue");
+
+    // Another line lives next to it, and is mentioned.
+    let (code, out, _) = reed(&app, &["add", &url, "--at=2.0.0", "--as=color2"], "");
+    assert_eq!(code, 0);
+    assert_eq!(d.read("app/reed.lock").matches(&url).count(), 2);
+    let (_, more, _) = reed(&app, &["fetch"], "");
+    assert!(more.contains("2 times (1.10.0, 2.0.0)") || more.contains("2 times (2.0.0, 1.10.0)"), "{out}{more}");
+    assert_eq!(reed(&app, &["remove", "color2"], "").0, 0);
+
+    // `update` stays inside of the line and tells about the next one.
+    let (code, out, err) = reed(&app, &["update"], "");
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(
+        out.contains("color  1.2.0 -> 1.10.0") && out.contains("2.0.0 exists too") && out.contains("paint  0.1.0 is the newest"),
+        "{out}"
+    );
+    assert!(d.read("app/reed.toml").contains(&format!("version = \"1.10.0\", rev = \"{new}\"")));
+    assert_eq!(reed(&app, &["update", "nothing"], "").0, 1);
+
+    // Everything was downloaded before, so it works without the servers.
+    assert_eq!(reed(&app, &["clean"], "").0, 0);
+    assert!(!app.join(".reed").exists());
+    for n in ["color", "paint", "sky"] {
+        std::fs::rename(d.0.join(n), d.0.join(format!("{n}-gone"))).unwrap();
+    }
+    let (code, out, err) = reed(&app, &["fetch"], "");
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert_eq!(out.matches("from the cache").count(), 3, "{out}");
+    assert_eq!(reed(&app, &["run"], "").1, "1.10.0 1.10.0 blue\n");
+    // A cache that somebody changed is not used.
+    let cache = std::env::temp_dir().join(format!("reed-test-cache-{}", std::process::id())).join("packages");
+    let kept = std::fs::read_dir(&cache).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with(&new)).unwrap().path();
+    std::fs::write(kept.join("src/lib.reed"), "pub fn version() -> Str { \"evil\" }\n").unwrap();
+    assert_eq!(reed(&app, &["clean"], "").0, 0);
+    let (code, _, err) = reed(&app, &["fetch"], "");
+    assert!(code == 1 && err.contains("cannot download"), "{err}");
+    std::fs::remove_dir_all(cache).ok();
+}
+
+#[test]
+fn packages_that_cannot_work() {
+    let d = Dir::new("bad-packages");
+    let (near, _) =
+        repository(&d, "near", &[("reed.toml", "name = \"near\"\n[dependencies]\nx = \"../../../..\"\n"), ("src/lib.reed", "")]);
+    assert_eq!(reed(&d.0, &["new", "app"], "").0, 0);
+    let (code, _, err) = reed(&d.0.join("app"), &["add", &near], "");
+    assert!(code == 1 && err.contains("only its author has that folder"), "{err}");
+    // Two packages whose newer versions need each other.
+    let (a, a1) = tagged(&d, "a", &[("reed.toml", "name = \"a\"\n"), ("src/lib.reed", "")], Some("1.0.0"));
+    let needs = |n: &str, url: &str, v: &str, rev: &str| {
+        format!("name = \"{n}\"\n[dependencies]\nother = {{ git = \"{url}\", version = \"{v}\", rev = \"{rev}\" }}\n")
+    };
+    let (b, b1) = tagged(&d, "b", &[("reed.toml", &needs("b", &a, "1.0.0", &a1)), ("src/lib.reed", "")], Some("1.0.0"));
+    tagged(&d, "a", &[("reed.toml", &needs("a", &b, "1.0.0", &b1))], Some("1.1.0"));
+    assert_eq!(reed(&d.0, &["new", "app2"], "").0, 0);
+    let (code, _, err) = reed(&d.0.join("app2"), &["add", &a], "");
+    assert!(code == 1 && err.contains("in a circle"), "{err}");
+    assert!(!d.read("app2/reed.toml").contains("[dependencies]"));
 }

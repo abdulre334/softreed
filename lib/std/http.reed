@@ -6,6 +6,47 @@ import std.json
 native fn exchange(method: Str, url: Str, headers: List[Str], body: Str, timeout_ms: Int, redirects: Int) -> Result[List[Str]]
 native fn exchange_bytes(method: Str, url: Str, headers: List[Str], body: bytes.Bytes, timeout_ms: Int, redirects: Int) -> Result[List[bytes.Bytes]]
 
+native fn begin(method: Str, url: Str, headers: List[Str], body: Str, timeout_ms: Int, redirects: Int) -> Result[Stream]
+
+/// An answer that is still coming, for example from an AI service: read it with
+/// `while let some(text) = stream.next()? \{ ... \}`.
+pub struct Stream {
+    native fn head(self) -> List[Str]
+    native fn part(self, kind: Int) -> Result[Str?]
+
+    pub fn status(self) -> Int { self.head()[0].to_int() ?? 0 }
+    /// Is the status 200 to 299?
+    pub fn is_ok(self) -> Bool { self.status() >= 200 and self.status() < 300 }
+    /// Names are in lower case.
+    pub fn headers(self) -> Map[Str, Str] { read_headers(self.head()) }
+    /// Waits for more text; `none` at the end.
+    pub fn next(self) -> Result[Str?] { self.part(0) }
+    /// The next line, without its end.
+    pub fn next_line(self) -> Result[Str?] { self.part(1) }
+    /// The data of the next event of a `text/event-stream`, the form that most AI services use.
+    pub fn next_event(self) -> Result[Str?] {
+        var data: List[Str] = []
+        while let some(line) = self.next_line()? {
+            if line == "" {
+                if not data.is_empty() { return ok(some("\n".join(data))) }
+            } else if line.starts_with("data:") {
+                let text = line.slice(5, line.len())
+                data.push(if text.starts_with(" ") { text.slice(1, text.len()) } else { text })
+            }
+        }
+        ok(if data.is_empty() { none } else { some("\n".join(data)) })
+    }
+    /// All that is left, for example the reason of an error.
+    pub fn rest(self) -> Result[Str] {
+        var out = ""
+        while let some(text) = self.next()? {
+            out += text
+            if out.len() > 10000000 { return fail("the answer is too long") }
+        }
+        ok(out)
+    }
+}
+
 pub struct Response {
     pub status: Int
     /// Names are in lower case.
@@ -31,6 +72,11 @@ pub struct Request {
     pub fn send(self) -> Result[Response] {
         let parts = exchange(self.method, self.url, pairs(self.headers), self.body, self.timeout_ms, self.redirects)?
         ok(Response { status: parts[0].to_int() ?? 0, headers: read_headers(parts), body: parts[1] })
+    }
+    /// Like `send`, but does not wait for the end: gives a `Stream` when the answer begins.
+    /// `timeout_ms` counts until then; the whole may take ten minutes.
+    pub fn open(self) -> Result[Stream] {
+        begin(self.method, self.url, pairs(self.headers), self.body, self.timeout_ms, self.redirects)
     }
     /// Like `send`, for pictures and other data: sends `body` instead of the text, and the
     /// answer may hold anything.
