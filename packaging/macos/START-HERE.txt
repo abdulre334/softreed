@@ -1,0 +1,10 @@
+SoftReed VERSION for macOS
+
+NOBODY HAS TRIED THIS ON A MAC BY HAND YET. It was built and tested by a machine only.
+
+1. Open Terminal in this folder and type:   ./install.sh --add-path
+   Then open a new Terminal:                reed version
+2. If macOS says that the developer cannot be verified: the program is not signed by Apple's
+   rules. Compare its SHA-256 first (shasum -a 256 reed), then:
+                                             xattr -d com.apple.quarantine reed
+3. README.html        all documents

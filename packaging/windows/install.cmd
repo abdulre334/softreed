@@ -8,16 +8,10 @@ if not exist "%~dp0reed.exe" (
   echo reed.exe is not next to this file. Unpack the whole zip first.
   goto failed
 )
-if not exist "%SOFTREED_DIR%" mkdir "%SOFTREED_DIR%"
-copy /y "%~dp0reed.exe" "%SOFTREED_DIR%\reed.exe" >nul
+rem The new program tries itself out, keeps the old one, and puts itself in place, or changes nothing.
+"%~dp0reed.exe" upgrade "%~dp0." "--into=%SOFTREED_DIR%"
 if errorlevel 1 (
-  echo reed.exe could not be copied to "%SOFTREED_DIR%"
-  echo If SoftReed is already installed, it may be running: close VS Code and every program made with it, and try again.
-  goto failed
-)
-"%SOFTREED_DIR%\reed.exe" version
-if errorlevel 1 (
-  echo Windows did not let reed.exe start. A virus scanner may have stopped it.
+  echo If there is no message above, Windows did not let reed.exe start. See docs\install.html, Troubleshooting.
   goto failed
 )
 copy /y "%~dp0file-icon.ico" "%SOFTREED_DIR%\file-icon.ico" >nul
@@ -43,11 +37,21 @@ pause
 exit /b 0
 
 :remove
+if exist "%SOFTREED_DIR%\uninstall.exe" (
+  echo SoftReed came with the installer. Remove it under Settings, Apps.
+  goto failed
+)
 powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $d=$env:SOFTREED_DIR; $k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true); $p=[string]$k.GetValue('Path','','DoNotExpandEnvironmentNames'); $k.SetValue('Path',(@($p -split ';' | Where-Object { $_ -and $_ -ne $d }) -join ';'),'ExpandString'); [Environment]::SetEnvironmentVariable('SOFTREED_SETUP',$null,'User')"
 reg delete "HKCU\Software\Classes\.reed" /f >nul 2>nul
 reg delete "HKCU\Software\Classes\SoftReed.File" /f >nul 2>nul
 if exist "%SOFTREED_DIR%\reed.exe" del "%SOFTREED_DIR%\reed.exe"
+if exist "%SOFTREED_DIR%\reed.exe" (
+  echo reed.exe is in use. Close VS Code and every program made with it, and try again.
+  goto failed
+)
 if exist "%SOFTREED_DIR%\file-icon.ico" del "%SOFTREED_DIR%\file-icon.ico"
+if exist "%SOFTREED_DIR%\versions" rmdir /s /q "%SOFTREED_DIR%\versions"
+del /q "%SOFTREED_DIR%\reed.old-*" "%SOFTREED_DIR%\reed.new-*" 2>nul
 if exist "%SOFTREED_DIR%" rmdir "%SOFTREED_DIR%"
 rem The cache of packages, the only other thing that reed keeps.
 if exist "%LOCALAPPDATA%\SoftReed\cache\packages" rmdir /s /q "%LOCALAPPDATA%\SoftReed\cache\packages"
@@ -58,6 +62,6 @@ pause
 exit /b 0
 
 :failed
-echo Not installed.
+echo Nothing has changed.
 pause
 exit /b 1

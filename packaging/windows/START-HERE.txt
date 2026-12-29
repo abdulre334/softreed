@@ -1,9 +1,15 @@
-SoftReed VERSION
+SoftReed VERSION, portable
 
-1. install.cmd      double-click. Then open a NEW terminal and type:  reed version
-2. self-check.cmd   double-click. It tries everything on your computer and writes self-check.txt
-3. playground.html  double-click. Write and run SoftReed in Chrome, without installing
-4. README.html      double-click. All documents: first steps, three small projects, every function
-5. examples\        eight complete programs, also a chat with an AI
+This folder works as it is, also from a USB stick, and changes nothing on the computer:
+open a terminal here and type   .\reed version
 
-For VS Code:  code --install-extension softreed.vsix --force
+1. README.html        double-click. All documents: first steps, three small projects, every function
+2. self-check.cmd     double-click. It tries everything on your computer and writes self-check.txt
+3. playground.html    double-click. Write and run SoftReed in Chrome
+4. examples\          eight complete programs, also a chat with an AI
+
+To install it: use softreed-VERSION-windows-x86_64-setup.exe. If you cannot,
+install.cmd in this folder does the same without a window ("install.cmd remove" undoes it).
+
+VS Code:              reed vscode
+Something is wrong:   reed doctor

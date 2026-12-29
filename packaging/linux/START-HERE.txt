@@ -1,8 +1,11 @@
 SoftReed VERSION
 
 1. ./install.sh       then type:  reed version
-2. playground.html    write and run SoftReed in a browser, without installing
-3. README.html        all documents
-4. examples/          complete programs
+2. reed new myapp     your first project: cd myapp, reed run
+3. reed vscode        the extension for VS Code
+4. reed doctor        if something does not work
+5. README.html        all documents, without the internet
+6. examples/          complete programs
 
-For VS Code:  code --install-extension softreed.vsix --force
+Without installing: ./reed works from this folder. playground.html runs SoftReed in a browser.
+"./install.sh remove" removes it.
