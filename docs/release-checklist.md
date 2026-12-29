@@ -8,7 +8,7 @@ These must be done before anything is called 1.0.0.
 
 | | What | Who | State |
 |---|---|---|---|
-| B1 | All steps of the [Windows check](windows-check.html) on a real Windows | owner | waiting |
+| B1 | All steps of the Windows check (`packaging/windows/check.html` in the sources) on a real Windows | owner | waiting |
 | B2 | CI green on Windows and Linux at GitHub: compiler, library, examples, extension, Chrome | needs a private repository and the owner's yes | never run |
 | B3 | The *Release files* workflow: installer on a fresh Windows, packages on Ubuntu, Debian, Fedora, Rocky | the same | never run |
 | B4 | The name: a search in trademark registers, and a decision | owner | never done |

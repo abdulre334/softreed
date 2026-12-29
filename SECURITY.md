@@ -2,7 +2,7 @@
 
 Please read [what is and is not protected](docs/security-model.md) first.
 
-**Report privately:** use *Report a vulnerability* on the Security tab of the GitHub repository. Please do not open a public issue for it.
+**Report privately.** There is no public repository and no reporting address yet. Both are [conditions for 1.0.0](docs/release-checklist.md). Once the repository is public, *Report a vulnerability* on its Security tab reaches the owner alone. Until then, tell the person who gave you SoftReed. Please do not write about a problem in public before it is corrected.
 
 Counts as a vulnerability: getting around a permission; one request to a server seeing data of another, or stopping the server; a header or path from outside doing more than it should; a page made by `reed build` reaching a server that was not named; memory corruption; `reed check`, `reed fmt` or `reed new` running code or writing where they should not; a crash of the compiler or the language server caused by a source file; `reed` using the network when no program was allowed to.
 
