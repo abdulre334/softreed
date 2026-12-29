@@ -24,3 +24,7 @@ self-check-files/
 *.tmp
 .DS_Store
 .vscode/
+# Answers of AI assistants, and what grading them leaves
+/tools/ai-test/answers/
+/tools/ai-test/run/
+/tools/ai-test/RESULTS.md

@@ -1,0 +1,24 @@
+import std.json
+import std.server
+import std.sqlite
+
+struct New { text: Str }
+
+fn add(db: sqlite.Db, r: server.Request) -> Result[server.Response] {
+    let new: New = json.to(r.json()?)?
+    if new.text.trim() == "" { return ok(server.problem(422, "the text is empty")) }
+    _ = db.execute("INSERT INTO note (text) VALUES (?)", [sqlite.text(new.text)])?
+    ok(server.text("stored").with_status(201))
+}
+
+fn all(db: sqlite.Db) -> Result[server.Response] {
+    let rows = db.query("SELECT text FROM note ORDER BY id", [])?
+    ok(server.reply(json.of(rows.map(fn(r) { r.text("text") ?? "" }))))
+}
+
+pub fn routes(path: Str) -> Result[List[server.Route]] {
+    let db = sqlite.open(path)?
+    _ = db.migrate(["CREATE TABLE note (id INTEGER PRIMARY KEY, text TEXT NOT NULL)"])?
+    let answer = fn(r: Result[server.Response]) { match r { ok(a) => a, err(e) => server.problem(400, e.message) } }
+    ok([server.post("/notes", fn(r) { answer(add(db, r)) }), server.get("/notes", fn(_) { answer(all(db)) })])
+}

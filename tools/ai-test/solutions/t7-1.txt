@@ -1,0 +1,10 @@
+1. Name of its command: reed
+2. Ending of its files: .reed
+3. Are types checked before the program runs (yes or no): yes
+4. x: `Result[T]`
+5. y: none
+6. z: 0..=4
+7. o: unknown
+8. m: std.server
+9. m: std.web
+10. c: reed test

@@ -7,7 +7,8 @@ cd site
 reed run                               the site, in the folder out
 reed run local                         the same, for looking at it at home
 reed run base=https://example.org      with another address in previews and the sitemap
-reed run release=../../rc8             also offers the files of a release
+reed run preview                       for a test address: tells search engines to leave it out
+reed run release=../dist/rc8             also offers the files of a release; put them into this repository first
 reed test                              tests of the generator
 ```
 
@@ -27,8 +28,4 @@ A link that leads nowhere stops the build and is named.
 
 ## Put it online
 
-**Netlify, by hand.** Open your site, *Deploys*, and drop the folder `out` on the page. The file `_headers` inside it sets the security headers. An older deploy can be brought back there with *Publish deploy*.
-
-**Vercel.** Install its command once with `npm i -g vercel`, then in the folder `out`: `vercel` for a preview, `vercel --prod` for everybody. When it asks for a framework choose *Other*; there is no build step. `vercel.json` sets the headers. Give the new address to the generator first: `reed run base=https://NAME.vercel.app`.
-
-Look at a preview before you replace a site that others use.
+First on a test address, then for everybody: [step by step](DEPLOY.md). What protects it, and what does not: [security](SECURITY.md).

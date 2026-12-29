@@ -61,18 +61,35 @@ jobs:
           python packaging/make.py /tmp/release $args
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: release, path: /tmp/release, retention-days: 7 }
-  install-windows:
+  verify:
     needs: package
-    runs-on: windows-latest
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: release, path: release }
+      # Sums, nothing unlisted, whole archives, the extension, the source without keys, the history.
+      - run: python3 packaging/verify.py release
+  install-windows:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env: { OLDER: v1.0.0-rc.7 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false } # with the tag of the version before
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: release }
+      # The version before, so that upgrading, going back and forward are tried too.
+      - shell: bash
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+          git worktree add ../older "$OLDER" && cargo build --locked --release --manifest-path ../older/Cargo.toml
       - shell: bash
         env: { PYTHONIOENCODING: utf-8 }
-        run: python packaging/windows/test_setup.py release/*-setup.exe
+        run: python packaging/windows/test_setup.py release/*-setup.exe ../older/target/release/reed.exe
       - shell: bash
         run: |
           mkdir portable && cd portable && unzip -q ../release/*-portable.zip && cd */

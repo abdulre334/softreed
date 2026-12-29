@@ -8,7 +8,7 @@ These must be done before anything is called 1.0.0.
 
 | | What | Who | State |
 |---|---|---|---|
-| B1 | All steps of the Windows check (`packaging/windows/check.html` in the sources) on a real Windows | owner | waiting |
+| B1 | The Windows check (`START-HERE.cmd`, made by `packaging/windows/verify/make.py`) on a real Windows, without FAILED or BLOCKED | owner | waiting |
 | B2 | CI green on Windows and Linux at GitHub: compiler, library, examples, extension, Chrome | needs a private repository and the owner's yes | never run |
 | B3 | The *Release files* workflow: installer on a fresh Windows, packages on Ubuntu, Debian, Fedora, Rocky | the same | never run |
 | B4 | The name: a search in trademark registers, and a decision | owner | never done |
@@ -25,13 +25,18 @@ These must be done before anything is called 1.0.0.
 | D3 | macOS | 1.0.0 without a macOS package |
 | D4 | Real ARM | The ARM packages stay *tested under emulation* |
 
+## What does not hold back 1.0.0
+
+Results of AI assistants (none yet), a real domain, more examples. They are worth doing, but nothing breaks without them.
+
 ## Everything, one by one
 
 | | Check | rc.8 |
 |---|---|---|
 | **Windows** | Self-check on a real computer | rc.3 passed; **rc.7 and rc.8 not run** |
-| | All tests | 105 of 108 under Wine, which proves nothing about Windows |
-| | Debugger, VS Code, Ctrl+C, PowerShell | **not run** |
+| | All tests | 118 of 121 under Wine; three need Git there. Wine proves nothing about Windows |
+| | The new Windows check itself | under Wine: everything but the three parts that need the internet and Chrome there. Its questions for a person were not tried |
+| | Debugger in VS Code, Ctrl+C, PowerShell | **not run** |
 | **Linux** | All tests | passed |
 | | `.deb`, archive on clean Ubuntu 20.04 and 24.04, offline | passed |
 | | Debian, Fedora, RHEL | **not run** |
@@ -53,6 +58,10 @@ These must be done before anything is called 1.0.0.
 | | One visitor cannot stop a server: queries, memory, connections | passed on Linux, with several addresses |
 | | [Package for reviewers](security-review/README.md) | ready |
 | | Review from outside | **not done** |
+| **Website** | Every page in Chrome: links, 360 px, light and dark, accessibility rules, nothing foreign | passed |
+| | On Netlify and Vercel | their own programs read the settings; **not put online** |
+| **AI assistants** | Kit grades right and wrong answers of our own | passed |
+| | ChatGPT, Gemini, Claude | **not tested** |
 | **Older programs** | 103 files of all versions since 0.2, the chat app, the contrast extension | passed |
 | **Upgrade, going back** | rc.7 to rc.8 and back | Linux passed; Windows only under Wine |
 | **Limitations** | [Written down](known-limitations.md) | yes |

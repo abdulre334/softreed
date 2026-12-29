@@ -1,0 +1,10 @@
+pub struct Money { pub cents: Int }
+
+pub fn read_money(text: Str) -> Result[Money] {
+    let parts = text.split(".")
+    let digits = fn(s: Str) { s != "" and s.chars().all(fn(c) { "0123456789".contains(c) }) }
+    if parts.len() > 2 or not parts.all(digits) { return fail("not an amount: {text}") }
+    if parts.len() == 2 and parts[1].len() != 2 { return fail("two digits after the point, please") }
+    let cents = if parts.len() == 2 { parts[1].to_int() ?? 0 } else { 0 }
+    ok(Money { cents: parts[0].to_int().or_fail("too large")? * 100 + cents })
+}

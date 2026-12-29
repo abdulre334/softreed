@@ -1,0 +1,20 @@
+import answer
+
+test "the packing list" {
+    var s = answer.start()
+    assert_eq(s.items.len(), 0)
+    s = answer.update(s, answer.Msg.Draft("  tent "))
+    s = answer.update(s, answer.Msg.Add)
+    assert_eq(s.items.map(fn(i) { i.name }), ["tent"])
+    assert_eq(s.draft, "")
+    s = answer.update(s, answer.Msg.Draft("   "))
+    s = answer.update(s, answer.Msg.Add)
+    assert_eq(s.items.len(), 1)
+    s = answer.update(s, answer.Msg.Draft("rope"))
+    s = answer.update(s, answer.Msg.Add)
+    s = answer.update(s, answer.Msg.Toggle(1))
+    assert_eq(s.items.map(fn(i) { i.done }), [false, true])
+    assert_eq(answer.left(s), 1)
+    s = answer.update(s, answer.Msg.Remove(0))
+    assert_eq(s.items.map(fn(i) { i.name }), ["rope"])
+}

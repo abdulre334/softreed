@@ -1,0 +1,45 @@
+import std.web
+
+pub struct Item {
+    pub name: Str
+    pub done: Bool
+}
+
+pub struct State {
+    pub items: List[Item]
+    pub draft: Str
+}
+
+pub enum Msg {
+    Draft(Str)
+    Add
+    Toggle(Int)
+    Remove(Int)
+}
+
+pub fn start() -> State { State { items: [], draft: "" } }
+pub fn left(s: State) -> Int { s.items.count(fn(i) { not i.done }) }
+
+pub fn update(old: State, msg: Msg) -> State {
+    var s = old
+    match msg {
+        Msg.Draft(text) => s.draft = text
+        Msg.Add => if s.draft.trim() != "" {
+            s.items.push(Item { name: s.draft.trim(), done: false })
+            s.draft = ""
+        }
+        Msg.Toggle(i) => s.items[i].done = not s.items[i].done
+        Msg.Remove(i) => { _ = s.items.remove(i) }
+    }
+    s
+}
+
+pub fn view(s: State) -> web.Node[Msg] {
+    var rows: List[web.Node[Msg]] = []
+    for i, item in s.items {
+        rows.push(web.row([web.button(if item.done { "{item.name}, packed" } else { item.name }, Msg.Toggle(i)), web.button("Remove {item.name}", Msg.Remove(i))]))
+    }
+    web.page("Packing list", [web.field("What to pack", s.draft, Msg.Draft), web.button("Add", Msg.Add), web.list(rows), web.text("{left(s)} left")])
+}
+
+fn main() { web.run(start(), view, update) }

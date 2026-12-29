@@ -1,0 +1,1 @@
+pub fn initials(name: Str) -> Str { "".join(name.words().map(fn(w) { w.slice(0, 1).upper() })) }

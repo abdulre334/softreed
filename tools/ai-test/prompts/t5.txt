@@ -1,0 +1,5 @@
+Write this in the programming language SoftReed.
+
+Write `pub fn adults(text: Str) -> Result[List[Str]]`. The text is a JSON list of objects with `name` and `age`. Give the names of everybody who is 18 or older. Wrong JSON or a missing field is an error.
+
+Answer with one SoftReed file and nothing else. The file must have exactly the names given here, marked `pub`. No explanation before or after the code.

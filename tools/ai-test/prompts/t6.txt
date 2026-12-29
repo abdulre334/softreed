@@ -1,0 +1,5 @@
+Write this in the programming language SoftReed.
+
+Write a web service with a database: `pub fn routes(path: Str) -> Result[List[server.Route]]` opens the SQLite database at `path` and prepares a table. `POST /notes` with the JSON `{"text":"..."}` stores a note and answers 201; an empty text answers 422. `GET /notes` answers a JSON list of the texts, the oldest first.
+
+Answer with one SoftReed file and nothing else. The file must have exactly the names given here, marked `pub`. No explanation before or after the code.

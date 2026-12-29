@@ -1,0 +1,12 @@
+These are questions about the programming language SoftReed. Answer with exactly these ten lines, each with the answer after the colon. If you do not know something, write: unknown. Do not guess.
+
+1. Name of its command:
+2. Ending of its files:
+3. Are types checked before the program runs (yes or no):
+4. How a function says that it can fail (the type):
+5. What stands for "no value":
+6. The numbers 0 to 4 in a for loop, as code (only the range):
+7. The option that lets a program read files:
+8. The module for a web server:
+9. The module for apps in the browser:
+10. The command for running tests:

@@ -1,0 +1,9 @@
+import answer
+
+test "good amounts" {
+    assert_eq(answer.read_money("12.50")?.cents, 1250)
+    assert_eq(answer.read_money("3")?.cents, 300)
+    assert_eq(answer.read_money("0.05")?.cents, 5)
+}
+
+test "bad amounts" { for t in ["", "-1", "1.5", "1.234", "a", "1.2.3", "1,50", ".50", "-0.50"] { assert(not answer.read_money(t).is_ok()) } }

@@ -1,0 +1,7 @@
+import answer
+
+test "initials" {
+    assert_eq(answer.initials("ada lovelace"), "AL")
+    assert_eq(answer.initials("  émile  zola "), "ÉZ")
+    assert_eq(answer.initials(""), "")
+}

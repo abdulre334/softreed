@@ -1,0 +1,14 @@
+Write this in the programming language SoftReed.
+
+Write a complete app for the browser: a packing list.
+
+pub struct Item { pub name: Str  pub done: Bool }
+pub struct State { pub items: List[Item]  pub draft: Str }
+pub enum Msg { Draft(Str)  Add  Toggle(Int)  Remove(Int) }
+pub fn start() -> State                         an empty list
+pub fn update(old: State, msg: Msg) -> State    Add takes the draft without spaces around it, ignores an empty one, and empties the draft; Toggle and Remove take the position in the list
+pub fn left(s: State) -> Int                    how many are not done yet
+pub fn view(s: State) -> web.Node[Msg]          a field, a button to add, the list with a way to mark and remove each, and how many are left
+fn main()                                       starts the app
+
+Answer with one SoftReed file and nothing else. The file must have exactly the names given here, marked `pub`. No explanation before or after the code.

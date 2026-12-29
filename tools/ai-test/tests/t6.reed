@@ -1,0 +1,19 @@
+import answer
+import std.fs
+import std.server
+
+fn post(body: Str) -> server.Request {
+    var r = server.request("POST", "/notes", body)
+    r.headers = ["content-type": "application/json"]
+    r
+}
+
+test "notes" {
+    let file = "run/t6-test.db"
+    if fs.exists(file) { _ = fs.remove_file(file) }
+    let routes = answer.routes(file)?
+    assert_eq(server.dispatch(routes, post(r#"{"text":"it's; DROP TABLE"}"#)).status, 201)
+    assert_eq(server.dispatch(routes, post(r#"{"text":"two"}"#)).status, 201)
+    assert_eq(server.dispatch(routes, post(r#"{"text":""}"#)).status, 422)
+    assert_eq(server.dispatch(routes, server.request("GET", "/notes", "")).body(), r#"["it's; DROP TABLE","two"]"#)
+}

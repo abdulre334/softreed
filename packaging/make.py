@@ -204,6 +204,7 @@ run("git", "bundle", "create", "--quiet", out / f"{base}-history.bundle", "--all
 finished(f"{base}-history.bundle")
 for f in ("CHANGELOG.md", "THIRD-PARTY.txt"):
     shutil.copy(root / f, out)
+    made.append(f)
 (out / "SHA256SUMS.txt").write_text("".join(f"{sha(out / f)}  {f}\n" for f in sorted(made)), newline="\n")
 shutil.rmtree(work)
 print(version, "is complete" if not missing else "is missing: " + "; ".join(missing))

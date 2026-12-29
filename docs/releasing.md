@@ -34,7 +34,9 @@ Installation guide, migration guide, limitations and security notes are inside e
 
 **The website** is a SoftReed program: `cd site`, then `reed run` makes it from these documents ([guide](../site/README.md), [decision 37](adr/0037-website.md)). `reed run release=FOLDER` also offers the files of a release; without it the site says that there is nothing to download yet. Test it with `tests/browser/site.py` before it goes online.
 
-**The first push** goes to a private repository that the owner has made, and only after a clear yes: check that it is private and empty, push `main` and the tags, run *CI*, then *Release files*. A run of *CI* takes about 90 of the 2,000 free minutes a month, because Windows counts double; with macOS, which counts ten times, about 250; *Release files* about 170. These are estimates.
+**The first push** goes to a private repository that the owner has made, and only after a clear yes: step by step in `.github/SETUP.md`. `python3 packaging/verify.py FOLDER` looks at finished files without changing them: sums, whole archives, the extension, nothing that looks like a key.
+
+**A real Windows:** `packaging/windows/verify/make.py NEW OLDER OUT.zip` puts the check together from released files: one file to start, one report.
 
 **What may be called stable?** The [checklist](release-checklist.md) has the state and the blockers. A version without `-rc`. That needs, for this very version: all tests green on real Windows and Linux, the installer and `self-check.cmd` on real Windows, the installation tests, and no open problem that loses data or opens a permission. macOS is not a condition; without its test there is simply no macOS package.
 

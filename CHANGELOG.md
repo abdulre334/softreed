@@ -7,6 +7,11 @@ The programs are those of rc.8.
 - **The website is a SoftReed program now** ([decision 37](docs/adr/0037-website.md)), with search, examples to open, and a menu of all documents on every page. No script on any document.
 - New guides: [syntax on one page](docs/syntax.md), [programs for the terminal](docs/cli.md), [apps with an AI service](docs/ai-apps.md), [errors explained](docs/errors.md), [VS Code](docs/vscode.md), and [one file for AI assistants](docs/ai-context.md). Their code runs in the tests.
 
+- **A second look for the website**: the reeds of the start page are the modules of the library, one panel for all documents, four programs to choose from, a page of [what works today](docs/features.md), better search. Files offered for download are compared with their sums first.
+- **One check for a real Windows** with one report (`packaging/windows/verify`). It replaces `check.html`; the copy inside the rc.8 portable zip shows two places where sums are missing, and is not needed.
+- **For GitHub**, still not run there: finished files are verified, the installer is also tried over rc.7, the website's search is tested. [How to push](.github/SETUP.md).
+- **A kit for testing AI assistants** that grades by itself (`tools/ai-test`). No assistant has been tested yet.
+
 ## 1.0.0-rc.8 (not released)
 
 Corrects what the assessment of rc.7 found. No new area; two expressions are refused that rc.7 accepted ([what to do](docs/migrating.md)).

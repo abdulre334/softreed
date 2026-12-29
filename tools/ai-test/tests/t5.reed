@@ -1,0 +1,7 @@
+import answer
+
+test "adults" {
+    assert_eq(answer.adults(r#"[{"name":"A","age":18},{"name":"B","age":17},{"name":"C","age":40}]"#)?, ["A", "C"])
+    assert_eq(answer.adults("[]")?, [])
+    for bad in ["", "x", r#"[{"name":"A"}]"#, r#"[{"name":"A","age":"18"}]"#] { assert(not answer.adults(bad).is_ok()) }
+}

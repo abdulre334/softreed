@@ -1,6 +1,7 @@
 // Makes the website of SoftReed. In this folder: reed run
 //   reed run base=https://example.org   its address, for search engines and previews
 //   reed run local                      for looking at it with a plain http server at home
+//   reed run preview                    a test address: search engines are told to leave it out
 //   reed run release=FOLDER             also offers the files of a release, with their SHA-256
 import examples
 import highlight
@@ -21,20 +22,23 @@ const root = ".."
 struct Options {
     base: Str
     local: Bool
+    preview: Bool
     release: Str
 }
 fn read(args: List[Str]) -> Result[Options] {
-    var o = Options { base: "https://endearing-biscuit-a8727f.netlify.app", local: false, release: "" }
+    var o = Options { base: "https://endearing-biscuit-a8727f.netlify.app", local: false, preview: false, release: "" }
     for a in args {
         if a == "local" {
             o.local = true
+        } else if a == "preview" {
+            o.preview = true
         } else if a.starts_with("base=https://") {
             o.base = a.slice(5, a.len())
             if o.base.ends_with("/") { o.base = o.base.slice(0, o.base.len() - 1) }
         } else if a.starts_with("release=") {
             o.release = a.slice(8, a.len())
         } else {
-            return fail("unknown option {a}; there are base=https://..., local and release=FOLDER")
+            return fail("unknown option {a}; there are base=https://..., local, preview and release=FOLDER")
         }
     }
     ok(o)
@@ -198,12 +202,15 @@ fn download(o: Options, version: Str) -> Result[Str] {
             "-vscode.vsix": "The extension for VS Code alone",
             "-source.zip": "The sources with their whole history",
         ]
+        let sums = fs.read_text("{o.release}/SHA256SUMS.txt")?.lines()
         for name in fs.list_dir(o.release)? {
             for end, text in kinds {
                 if name.ends_with(end) {
                     let data = fs.read_bytes("{o.release}/{name}")?
+                    let sum = crypto.sha256_bytes(data).hex()
+                    if not sums.contains("{sum}  {name}") { return fail("{name} is not the file that SHA256SUMS.txt names") }
                     copy("{o.release}/{name}", "files/{name}")?
-                    rows.push("<li><a href='files/{name}' download><strong>{text}</strong><span>{name}</span><em>{(data.len().to_float() / 1000000.0).fixed(1)} MB</em></a><code class='hash'>{crypto.sha256_bytes(data).hex()}</code></li>")
+                    rows.push("<li><a href='files/{name}' download><strong>{text}</strong><span>{name}</span><em>{(data.len().to_float() / 1000000.0).fixed(1)} MB</em></a><code class='hash'>{sum}</code></li>")
                 }
             }
         }
@@ -364,7 +371,7 @@ fn main() -> Result[()] {
     save("sitemap.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n{"\n".join(names.map(fn(f) { "<url><loc>{o.base}/{f}</loc></url>" }))}\n</urlset>\n")?
     save("robots.txt", "User-agent: *\nAllow: /\nSitemap: {o.base}/sitemap.xml\n")?
     save("llms.txt", "# SoftReed\n\n> A small, statically typed programming language. Command `reed`, files `.reed`. Version {version}.\n\n- [For AI assistants]({o.base}/AI_CONTEXT.md): rules, common mistakes and tested examples in one file\n- [Specification]({o.base}/docs/spec.html)\n- [Standard library]({o.base}/docs/library.html)\n- [Syntax at a glance]({o.base}/docs/syntax.html)\n- [Errors explained]({o.base}/docs/errors.html)\n")?
-    let headers = [
+    var headers = [
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "SAMEORIGIN",
         "Referrer-Policy": "no-referrer",
@@ -372,6 +379,7 @@ fn main() -> Result[()] {
         "Cross-Origin-Opener-Policy": "same-origin",
         "Strict-Transport-Security": "max-age=31536000",
     ]
+    if o.preview { headers["X-Robots-Tag"] = "noindex" }
     var lines = ["/*"]
     var rules: List[json.Json] = []
     for name, value in headers {
@@ -425,5 +433,6 @@ test "a broken link is found" {
 }
 test "options" {
     assert(read(["local"])?.local)
+    assert(read(["base=https://x.org/", "preview"])?.preview)
     assert(not read(["base=http://x"]).is_ok())
 }

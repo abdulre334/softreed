@@ -1,0 +1,11 @@
+import std.json
+
+struct Person {
+    name: Str
+    age: Int
+}
+
+pub fn adults(text: Str) -> Result[List[Str]] {
+    let people: List[Person] = json.to(json.parse(text)?)?
+    ok(people.filter(fn(p) { p.age >= 18 }).map(fn(p) { p.name }))
+}

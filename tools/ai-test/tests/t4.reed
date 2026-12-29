@@ -1,0 +1,6 @@
+import answer
+
+test "areas" {
+    assert_eq(answer.total_area([answer.Shape.Circle(1.0), answer.Shape.Rect(2.0, 3.0)]).fixed(5), "9.14159")
+    assert_eq(answer.total_area([]), 0.0)
+}

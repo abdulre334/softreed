@@ -168,6 +168,8 @@ test "adding" {
 print("start it with server.serve(8080, routes(db)) and --allow-serve")
 ```
 
+Reading: `db.query("SELECT id, name FROM item WHERE id > ?", [sqlite.int(3)])?` is a `List[sqlite.Row]`; `row.text("name")` is a `Str?` and `row.int("id")` an `Int?`. `server.reply(json.of(list))` answers a list of texts or numbers.
+
 Always `?` and a list of values in SQL, never `"{value}"`. Never put a key or password into the source: `env.load(".env")`.
 
 ## An app in the browser

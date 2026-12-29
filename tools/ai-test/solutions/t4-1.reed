@@ -1,0 +1,13 @@
+pub enum Shape {
+    Circle(Float)
+    Rect(Float, Float)
+}
+
+pub fn total_area(shapes: List[Shape]) -> Float {
+    shapes.fold(0.0, fn(sum, s) {
+        match s {
+            Shape.Circle(r) => sum + 3.14159 * r * r
+            Shape.Rect(w, h) => sum + w * h
+        }
+    })
+}

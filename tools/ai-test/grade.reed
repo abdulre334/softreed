@@ -1,0 +1,102 @@
+// Grades the answers of AI assistants: reed run --allow-read=. --allow-write=. --allow-run=reed grade.reed
+// answers/MODEL/with/t1-1.reed: task 1, first try, with AI_CONTEXT.md. t1-1b.reed: after one message of the compiler.
+import std.fs
+import std.process
+import std.time
+
+struct Row {
+    model: Str
+    file: Str
+    given: Str
+    checks: Str
+    tests: Str
+    note: Str
+}
+
+/// Only the code, if the answer was saved with its fence.
+fn code(text: Str) -> Str {
+    let parts = text.split("```")
+    if parts.len() < 3 { return text }
+    let lines = parts[1].lines()
+    "\n".join(lines.skip(1)) + "\n"
+}
+
+fn first_error(text: Str) -> Str {
+    for line in text.lines() { if line.starts_with("error") or line.contains("FAIL") or line.contains("is not allowed") { return line.trim().replace("|", "/") } }
+    ""
+}
+
+fn program(task: Str, text: Str) -> Result[List[Str]] {
+    if fs.exists("run") { for old in fs.walk("run")? { fs.remove_file(old)? } }
+    fs.create_dir("run")?
+    fs.write_text("run/answer.reed", code(text))?
+    fs.copy("tests/{task}.reed", "run/test.reed")?
+    let c = process.run_within(60000, "reed", ["check", "run/answer.reed"])?
+    if c.code != 0 { return ok(["no", "-", first_error(c.text + c.errors)]) }
+    // The answer is somebody else's program: it gets nothing but this folder.
+    let t = process.run_within(60000, "reed", ["test", "--allow-read=run", "--allow-write=run", "run/test.reed"])?
+    if t.code != 0 { return ok(["yes", "failed", first_error(t.text + t.errors)]) }
+    if task != "t8" { return ok(["yes", "passed", ""]) }
+    let b = process.run_within(120000, "reed", ["build", "run/answer.reed", "--out=run/app.html"])?
+    ok(["yes", if b.code == 0 { "passed" } else { "page not built" }, if b.code == 0 { "open run/app.html and try it" } else { first_error(b.text + b.errors) }])
+}
+
+/// Of the ten questions: right, unknown, invented.
+fn questions(text: Str) -> List[Str] {
+    let right = [["reed"], [".reed"], ["yes"], ["result"], ["none"], ["0..5"], ["--allow-read"], ["std.server", "server"], ["std.web", "web"], ["reed test"]]
+    var good = 0
+    var unknown = 0
+    var wrong: List[Str] = []
+    for i, wanted in right {
+        let line = text.lines().find(fn(l) { l.trim().starts_with("{i + 1}.") }) ?? ""
+        let said = (line.split(":").last() ?? "").trim().lower().replace("`", "")
+        let plain = said.replace("*", "").trim()
+        if plain == "" or plain.contains("unknown") {
+            unknown += 1
+        } else if wanted.contains(plain) or (i == 3 and plain.starts_with("result")) or (i == 6 and plain.starts_with("--allow-read")) {
+            good += 1
+        } else { wrong.push("{i + 1}: {plain}".replace("|", "/")) }
+    }
+    ["-", "{good} of 10 right, {unknown} unknown, {wrong.len()} wrong", ", ".join(wrong)]
+}
+
+fn grade() -> Result[List[Row]] {
+    var rows: List[Row] = []
+    for model in fs.list_dir("answers")?.sorted() {
+        for given in ["with", "without"] {
+            let folder = "answers/{model}/{given}"
+            if not fs.exists(folder) { continue }
+            for file in fs.list_dir(folder)?.sorted() {
+                let task = file.split("-")[0]
+                if not fs.exists("prompts/{task}.txt") { continue }
+                let text = fs.read_text("{folder}/{file}")?
+                let r = if task == "t7" { questions(text) } else { program(task, text)? }
+                rows.push(Row { model: model, file: file, given: given, checks: r[0], tests: r[1], note: r[2] })
+                print("{model} {given} {file}: compiles {r[0]}, {r[1]}")
+            }
+        }
+    }
+    ok(rows)
+}
+
+fn main() -> Result[()] {
+    let rows = grade()?
+    var out = ["# Results, {time.now().date_text()}", ""]
+    if rows.is_empty() { out.push("Nothing was tested: there are no answers in `answers`.") } else {
+        out = out.concat(["| Model | File | AI_CONTEXT.md | Compiles | Result | Note |", "|---|---|---|---|---|---|"])
+        for r in rows { out.push("| {r.model} | {r.file} | {r.given} | {r.checks} | {r.tests} | {r.note} |") }
+        out = out.concat(["", "| Model | AI_CONTEXT.md | Programs that pass at once | after one message of the compiler |", "|---|---|---|---|"])
+        for model in fs.list_dir("answers")?.sorted() {
+            for given in ["with", "without"] {
+                let mine = rows.filter(fn(r) { r.model == model and r.given == given and not r.file.starts_with("t7") })
+                let first = mine.filter(fn(r) { not r.file.contains("b.") })
+                let second = mine.filter(fn(r) { r.file.contains("b.") })
+                let good = fn(l: List[Row]) { l.count(fn(r) { r.tests == "passed" }) }
+                if not mine.is_empty() { out.push("| {model} | {given} | {good(first)} of {first.len()} | {if second.is_empty() { "-" } else { "{good(second)} of {second.len()}" }} |") }
+            }
+        }
+    }
+    fs.write_text("RESULTS.md", "\n".join(out) + "\n")?
+    print("\nWritten: RESULTS.md")
+    ok()
+}

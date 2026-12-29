@@ -1,0 +1,8 @@
+import answer
+
+test "top words" {
+    assert_eq(answer.top_words("b a B c a b", 2), ["b", "a"])
+    assert_eq(answer.top_words("d c b a", 3), ["a", "b", "c"])
+    assert_eq(answer.top_words("", 3), [])
+    assert_eq(answer.top_words("x", 9), ["x"])
+}
