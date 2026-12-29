@@ -1,5 +1,34 @@
 # Test report
 
+## 1.0.0-rc.6, 29 December 2026
+
+| Linux, really run | Result |
+|---|---|
+| `cargo test --release` | 103 passed, 0 failed |
+| `reed test tests/reed`, `reed test examples` | 49 and 19 passed, 0 failed |
+| `cargo clippy --all-targets`, `cargo fmt --check`, `reed lint examples` | nothing reported |
+| Damaged programs, a new seed | 20,000 programs, no crash |
+| The tests of the debugger, servers and streams, 25 times in a row | no failure |
+| Chrome 159 | 84 checks passed. New: files, and the chat with a pretended AI service: growing answers, Stop, a refused question, an answer that breaks off, the key stays out of the page |
+| VS Code 1.117 in a browser (code-server) | errors, completion, hover, format, rename, references; breakpoint, steps, values, calls; the test panel with a failed test at its line |
+| Programs from the examples of 0.2.0 and rc.1 to rc.5 | 71 files, all accepted |
+| The owner's chat app and contrast extension | accepted, their 12 tests pass |
+| `cargo audit`, 119 crates | no known vulnerability |
+| `self-check` | 8 of 9. Refusing a wrong certificate could not be tried: this computer cannot reach `badssl.com` |
+
+| Wine, **not a proof for Windows** | Result |
+|---|---|
+| All tests as Windows programs | 99 of 102. The other three need `git`, which Wine does not have |
+
+| **Not run for rc.6** | |
+|---|---|
+| Real Windows | Nothing at all. New and only seen under Wine there: the debugger. Never seen in a Windows program: ending a server with Ctrl+C, packages with versions |
+| Real AI services | Groq and others could not be reached from here |
+| macOS, ARM, Firefox, Safari, Edge | |
+| The CI workflow, packages over a real https or ssh server, a public service for days | |
+
+Speed against rc.5 and other languages: [benchmarks](benchmarks.md).
+
 ## 1.0.0-rc.5, 26 December 2026
 
 | What was run for rc.5 | Result |

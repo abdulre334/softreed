@@ -20,6 +20,8 @@ jobs:
       - run: cargo test --locked --release
       - run: cargo run --locked --release -- fmt --check lib
       - run: cargo run --locked --release -- lint examples
+      - run: cargo run --locked --release -- test tests/reed
+      - run: cargo run --locked --release -- test examples
       - uses: actions/upload-artifact@v4
         with:
           name: reed-${{ matrix.os }}
@@ -47,6 +49,15 @@ jobs:
       - run: cargo build --locked -p softreed-web --profile wasm --target wasm32-unknown-unknown
       - run: cp target/wasm32-unknown-unknown/wasm/softreed_web.wasm web/reed.wasm
       - run: cargo test --locked --release --test web
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 packaging/vsix.py softreed.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vscode-extension
+          path: softreed.vsix
   advisories:
     runs-on: ubuntu-latest
     steps:
