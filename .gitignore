@@ -1,7 +1,26 @@
 /target
 /dist
+/out
 dist/
+.reed/
+__pycache__/
 *.pdb
 *.vsix
 examples/files/report.md
-__pycache__/
+# Never: settings with keys, keys, databases, logs
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.db
+*.db-*
+*.sqlite
+*.log
+# What tests and editors leave behind
+self-check.txt
+self-check-files/
+*.tmp
+.DS_Store
+.vscode/

@@ -17,9 +17,12 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 | Linter, programs in one file | works | |
 | Browser apps | works | Chrome on Linux tested |
 | Answers piece by piece, in client, server and page | works | |
-| Linux x86-64 | works | glibc 2.39 or newer |
-| Windows x86-64 | works | Self-check passed on one computer; the full suite ran only under Wine |
-| macOS, ARM | planned | Never tried |
+| Linux x86-64 | works | glibc 2.28 or newer; `.deb`, `.rpm`, archive |
+| Linux ARM64 | partial | Tested under emulation |
+| Windows x86-64 | works | Self-check of rc.3 passed on one computer; the full suite and the new installer ran only under Wine |
+| `reed doctor`, upgrades that can be taken back | works | |
+| Signed programs and lists | planned | [Needs the owner](adr/0034-trust.md) |
+| macOS | planned | Compiles; the workflow would link and test it |
 | Native code | planned | [What it would take](adr/0031-native-and-async.md) |
 | Desktop windows, phone apps | research | [What it would take](adr/0030-desktop-and-phones.md) |
 | Rights for each package, removing copies at compile time | research | |
@@ -28,7 +31,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 
 This release candidate becomes 1.0.0 when all of these are true:
 
-1. `self-check.cmd` passes on real Windows, with Chrome, for this candidate. **Passed on 25 December 2026** with 1.0.0-rc.3, 9 of 9. Not yet repeated for rc.4, rc.5 and rc.6.
+1. `self-check.cmd` passes on real Windows, with Chrome, for this candidate. **Passed on 25 December 2026** with 1.0.0-rc.3, 9 of 9. Not yet repeated for a later one. Now also: the installer, F5 in VS Code, `reed doctor`.
 2. The CI workflow has run on GitHub, on Windows and Linux.
 3. The owner has settled the name. Nobody has searched trademark registers for "SoftReed".
 

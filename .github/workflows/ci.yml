@@ -1,66 +1,70 @@
-# This file has not run yet: the repository was never on GitHub.
+# Tests every change. This file has not run yet: the repository was never on GitHub.
+# It publishes nothing and needs no secrets. The actions are pinned to commits; the names
+# behind them are for people.
 name: CI
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # In a private repository minutes are limited, and those of macOS count several times.
+        # So macOS runs by hand (Actions > CI > Run workflow) and in public repositories.
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || !github.event.repository.private) && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest","ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy && rustup default 1.100.1
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
+      # Compiler, command, packages, installing and going back, debugger, servers, documents, random programs.
       - run: cargo test --locked --release
-      - run: cargo run --locked --release -- fmt --check lib
-      - run: cargo run --locked --release -- lint examples
       - run: cargo run --locked --release -- test tests/reed
       - run: cargo run --locked --release -- test examples
-      - uses: actions/upload-artifact@v4
-        with:
-          name: reed-${{ matrix.os }}
-          path: |
-            target/release/reed
-            target/release/reed.exe
+      - run: cargo run --locked --release -- lint examples
+      - run: cargo run --locked --release -- fmt --check lib
+      - run: cargo run --locked --release -- doctor
+      - run: node tests/editor/extension.js target/release/reed
+        if: runner.os != 'Windows'
+      - run: node tests/editor/extension.js target/release/reed.exe
+        if: runner.os == 'Windows'
   browser:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - run: cargo build --locked --release
-      - run: pip install playwright
+      - run: pip install playwright==1.63.0
       # Google Chrome is part of the images of GitHub.
       - run: python tests/browser/chrome.py target/release/reed
   wasm:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown && rustup default 1.100.1
       - run: cargo build --locked -p softreed-web --profile wasm --target wasm32-unknown-unknown
       - run: cp target/wasm32-unknown-unknown/wasm/softreed_web.wasm web/reed.wasm
       - run: cargo test --locked --release --test web
-  extension:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 packaging/vsix.py softreed.vsix
-      - uses: actions/upload-artifact@v4
-        with:
-          name: vscode-extension
-          path: softreed.vsix
   advisories:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - run: cargo install cargo-audit --locked
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo install cargo-audit --locked --version 0.23.0
       - run: cargo audit

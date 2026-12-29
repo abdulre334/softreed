@@ -25,7 +25,8 @@ const folder = "self-check-files"
 const page = "self-check-files/page.html"
 
 fn reed() -> Str {
-    if fs.exists("reed.exe") { "./reed.exe" } else { env.get("REED") ?? "reed" }
+    if fs.exists("reed.exe") { return "./reed.exe" }
+    env.get("REED") ?? if fs.exists("reed") { "./reed" } else { "reed" }
 }
 
 /// Runs `reed` and wants success and some text in what it prints.
@@ -42,6 +43,9 @@ fn chrome() -> Str? {
             let full = "{dir}\\Google\\Chrome\\Application\\chrome.exe"
             if fs.exists(full) { return some(full) }
         }
+    }
+    for file in ["/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] {
+        if fs.exists(file) { return some(file) }
     }
     none
 }
@@ -89,10 +93,20 @@ fn server_and_page(address: Str) -> List[Check] {
     both[1]
 }
 
+/// The report is made to be shared, so the name of the account is taken out.
+fn private(text: Str) -> Str {
+    var out = text
+    for name in ["USERPROFILE", "HOME"] {
+        let home = env.get(name) ?? ""
+        if home.len() > 3 { out = out.replace(home, "~").replace(home.replace("\\", "/"), "~") }
+    }
+    out
+}
+
 fn main() -> Result[()] {
-    if fs.is_dir(folder) { return fail("start self-check.cmd, or delete the folder `{folder}` first") }
+    if fs.is_dir(folder) { return fail("start self-check.cmd or self-check.sh, or delete the folder `{folder}` first") }
     fs.create_dir(folder)?
-    let system = env.get("OS") ?? "not Windows"
+    let system = env.get("OS") ?? "Linux or macOS"
     let version = process.run(reed(), ["version"])?.text.trim()
     var checks = [
         check("reed new, run, test, fmt, check", fn() {
@@ -107,6 +121,11 @@ fn main() -> Result[()] {
             fs.remove_file("selfcheckplain/reed.toml")?
             fs.remove_file("selfcheckplain/.gitignore")?
             fs.remove_dir("selfcheckplain")
+        }),
+        check("reed doctor", fn() {
+            let o = process.run(reed(), ["doctor"])?
+            print(o.text.trim())
+            need(o.is_ok(), o.text)
         }),
         check("the tests of the library", fn() { runs(["test", "self-check/library"], "0 failed") }),
         check("files are closed without permission", fn() {
@@ -138,6 +157,7 @@ fn main() -> Result[()] {
     var report = "Self-check of {version}, {time.now().text()}, {system}\n"
     for c in checks { report += if c.problem == "" { "ok       {c.name}\n" } else { "PROBLEM  {c.name}\n         {c.problem}\n" } }
     report += "\n{checks.len() - bad.len()} of {checks.len()} checks passed\n"
+    report = private(report)
     fs.write_text("self-check.txt", report)?
     print("\n" + report)
     if bad.is_empty() { ok() } else { fail("{bad.len()} check(s) found a problem") }

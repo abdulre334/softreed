@@ -2,6 +2,12 @@
 
 First: `reed version`, then `reed check` and `reed test` in your project. The examples of every older version are checked again before each release ([test report](test-report.md)).
 
+## From 1.0.0-rc.6 to rc.7
+
+Nothing to change in your programs. Run the new installer over the old version, then `reed vscode` and `reed doctor`. If something is wrong: `reed upgrade --back`.
+
+If you installed an older version with `install.cmd`, the new `setup.exe` takes over the same folder.
+
 ## From 1.0.0-rc.5 to rc.6
 
 Programs without packages from Git: nothing to do. Otherwise:

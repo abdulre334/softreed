@@ -4,7 +4,7 @@ Everything is in the one program `reed`. `reed help` lists it.
 
 ## Projects
 
-`reed new NAME` makes a project; `--web` one for the browser, `--api` a web service with a database. Inside a project `reed run`, `test`, `check`, `fmt`, `build` and `doc` need no file name.
+`reed new NAME` makes a project; `--web` one for the browser, `--api` a web service with a database, and [five more](commands.md#kinds-of-projects). Inside a project `reed run`, `test`, `check`, `fmt`, `build` and `doc` need no file name.
 
 ```text
 my-app/

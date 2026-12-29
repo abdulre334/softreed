@@ -194,6 +194,12 @@ fn writing_into_lists_and_adding() {
 }
 
 #[test]
+fn a_method_of_the_value_inside() {
+    rejects("fn f(a: Str?) -> Str { a.upper() }", "this may be `none`; use `value ?? fallback`");
+    rejects("fn f(a: Result[Str]) -> Str { a.upper() }", "`?` to pass the error on");
+}
+
+#[test]
 fn mutability_is_visible() {
     rejects("let x = 1\nx = 2", "declare it with `var x = ...`");
     rejects("let x = [1]\nx.push(2)", "cannot call `push` on `x`");

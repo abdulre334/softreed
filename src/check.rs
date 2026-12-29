@@ -2200,7 +2200,19 @@ impl Checker<'_> {
                         let tn = self.show(&head);
                         let mut e = Diag::error(f.span, format!("{tn} has no method `{}`", f.name));
                         let known = d.methods.keys().map(|s| s.as_str());
-                        e.hint = other_language(&f.name, d).or_else(|| suggest(&f.name, known));
+                        // The value inside may well have it.
+                        let inside = match &head {
+                            Ty::Named(ids::OPTION | ids::RESULT, a) => a.first().map(|t| self.infer.head(t)),
+                            _ => None,
+                        };
+                        let has = matches!(&inside, Some(Ty::Named(i, _)) if self.types[*i as usize].methods.contains_key(&f.name));
+                        e.hint = if has && id == ids::OPTION {
+                            Some("this may be `none`; use `value ?? fallback`, `match`, or `if let some(x) = value`".into())
+                        } else if has {
+                            Some("this may be an error; use `match`, or `?` to pass the error on".into())
+                        } else {
+                            other_language(&f.name, d).or_else(|| suggest(&f.name, known))
+                        };
                         return self.fail(e);
                     }
                 }

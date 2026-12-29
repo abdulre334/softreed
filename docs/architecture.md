@@ -22,6 +22,7 @@ text --lexer--> tokens --parser--> syntax tree --check--> typed tree (HIR) --cod
 | `server.rs` | The HTTP server: one thread reads and writes each connection, a few workers with their own VM run the program |
 | `task.rs` | Threads, channels, shared values, stopping, and noticing that everybody waits. Copies values into a `Parcel` and back, because `Rc` cannot cross threads |
 | `dap.rs` | `reed dap`: the debugger for editors. Talks to the editor in one direction and to the running program in the other |
+| `setup.rs` | `reed doctor`, `reed upgrade`, `reed vscode`. The installers call it |
 | `debug.rs` | The debugger. With `--debug` the checker puts a `Pause` before each statement; without it nothing changes |
 | `doc.rs`, `lsp.rs` | `reed doc` and the language server |
 | `web.rs` | Runs a program for a page: text in, JSON out. Tested without a browser |

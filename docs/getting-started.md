@@ -2,7 +2,7 @@
 
 ## Install
 
-See [install](install.md) for Windows and Linux, and for building it yourself.
+See [install](install.md). Then `reed doctor` tells you whether everything is in place.
 
 ## First program
 
@@ -90,7 +90,7 @@ Then open http://127.0.0.1:8080/items. See the [backend guide](backend.md).
 ## Next
 
 - [Three small projects](tutorials.md), step by step.
-- [Editor, debugger and other tools](tools.md).
+- [Editor, debugger and other tools](tools.md), and [all commands](commands.md).
 - `examples/tour.reed` shows most of the language on one page.
 - The [specification](spec.md) has every rule, the [library reference](library.md) every function.
 - Coming from another language?

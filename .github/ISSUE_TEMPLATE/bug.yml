@@ -20,6 +20,6 @@ body:
   - type: input
     id: version
     attributes:
-      label: Output of `reed version`, and your system
-      placeholder: SoftReed 1.0.0-rc.6, Windows 11
+      label: Output of `reed doctor` (it has no names or keys in it)
+      placeholder: SoftReed 1.0.0-rc.7, Windows 11
     validations: { required: true }

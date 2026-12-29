@@ -14,6 +14,7 @@ cargo clippy --all-targets
 cargo test --release
 cargo run --release -- fmt --check lib
 cargo run --release -- doc --std > docs/library.md
+node tests/editor/extension.js target/release/reed
 ```
 
 - A bug fix comes with a test that fails without it.

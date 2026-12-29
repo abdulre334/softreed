@@ -1,35 +1,137 @@
 # Install
 
-SoftReed is one program, `reed`. It needs nothing else and sends nothing over the network by itself.
+SoftReed is one program, `reed`, with compiler, library, debugger, templates and the VS Code extension inside. You do not need Rust, Python or Node.js.
 
-## Windows 10 and 11 (64-bit)
+| System | State |
+|---|---|
+| Windows 10 and 11, 64-bit Intel or AMD | The self-check passed on one real computer with release candidate 3. **The new installer was tested under Wine only** |
+| Linux, 64-bit Intel or AMD, glibc 2.28 or newer | Tested on clean Ubuntu 20.04 and 24.04. Should run on Debian 10, Fedora 29, RHEL 8 and newer |
+| Linux, 64-bit ARM | The tests pass under emulation (QEMU). Never tried on a real one |
+| macOS | **No package yet.** [Build it yourself](#build-it-yourself); nobody has tried it |
+| 32-bit systems, Alpine Linux | No |
 
-1. Unpack `softreed-windows.zip`.
-2. Double-click `install.cmd`. If Windows shows a blue box, choose *More info*, then *Run anyway*.
+There is no official download address yet. Take the files that you got from the project, and compare them with [SHA256SUMS.txt](#is-it-the-right-file).
 
-It copies `reed.exe` to `%LOCALAPPDATA%\Programs\SoftReed`, adds that folder to the `Path` of your account, and gives `.reed` files their icon. It needs no administrator. `install.cmd remove` undoes all of it.
+## Windows
 
-3. Open a **new** terminal:
+1. Double-click `softreed-...-windows-x86_64-setup.exe`. It installs for your account, without an administrator.
+2. Open a **new** terminal (PowerShell or Command Prompt):
 
 ```text
 reed version
+reed new myapp
+cd myapp
+reed run
 ```
 
-By hand instead: put `reed.exe` in any folder, and add that folder under *Edit environment variables for your account* > `Path`.
+If VS Code is there, the installer offers its extension.
 
-**Windows warns about an unknown publisher?** The file is not signed; that costs money every year. *More info*, then *Run anyway* starts it. Compare its SHA-256 with `SHA256SUMS.txt` (`Get-FileHash reed.exe`), or build it yourself.
+**Windows shows a warning, because the file is not signed** ([why](adr/0034-trust.md)). Compare its SHA-256 first, then *More info*, *Run anyway*. If Windows says that a policy has *blocked* it, there is no such button: see [Troubleshooting](#troubleshooting).
 
-**Check it on your computer.** `self-check.cmd` in the same folder tries the commands, files, HTTPS, a server with a database, and Chrome, and writes `self-check.txt`. It is a SoftReed program itself; you can read it in `self-check/check.reed`. It asks `example.com` and `badssl.com` once each, to see that good certificates are accepted and wrong ones refused.
+**Portable:** unpack `...-portable.zip` anywhere, also on a USB stick, open a terminal in that folder and type `.\reed version`. It changes nothing on the computer. `install.cmd` in it installs without a window.
 
-## Linux (x86-64)
+## Linux
 
 ```text
-tar xf softreed-linux.tar.gz
-cd softreed-*-linux
+sudo apt install ./softreed-...-linux-x86_64.deb      Debian, Ubuntu, Mint
+sudo dnf install ./softreed-...-linux-x86_64.rpm      Fedora, RHEL (openSUSE: zypper)
+```
+
+Without root, on any of them:
+
+```text
+tar xf softreed-...-linux-x86_64.tar.gz
+cd softreed-...
 ./install.sh
 ```
 
-It copies `reed` to `~/.local/bin` and says so if that folder is not in your `PATH`. `./install.sh remove` undoes it. The program needs glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40. On older systems build it as below.
+It copies `reed` to `~/.local/bin`. Most systems have that folder in the `PATH` once it exists and you have logged in again; if not, `./install.sh --add-path` adds it in `~/.profile`. Or do not install at all: `./reed` works from its folder.
+
+For ARM take the files with `aarch64`.
+
+## VS Code
+
+```text
+reed vscode
+```
+
+installs the extension that belongs to your SoftReed, without the internet. By hand: `reed vscode --out=softreed.vsix`, then in VS Code *Extensions*, *...*, *Install from VSIX*. The extension finds `reed` in the `PATH` and where the installers put it. For another place set `softreed.path`. If extension and program do not fit, it says so. It is not in the Marketplace.
+
+## Does it work?
+
+```text
+reed doctor
+```
+
+checks the program, the `PATH`, the library, the project in this folder, the packages and VS Code, and says how to correct what is wrong. It uses no network. The report has no names, keys or settings in it, so you can share it.
+
+`self-check.cmd` (Linux: `self-check.sh`) in the portable package tries much more: HTTPS, a server with a database, and Chrome. It asks `example.com` and `badssl.com` once each, to see that good certificates are accepted and wrong ones refused.
+
+## A new version
+
+Run the new installer, or install the new `.deb` or `.rpm`. The new version tries itself out first; if it does not work on your computer, the old one stays. Your projects, packages and settings are not touched.
+
+```text
+reed upgrade                     which versions are here
+reed upgrade --back              return to the version before
+reed upgrade --to=1.0.0-rc.6     another version that is kept here
+reed upgrade D:\new-version      from an unpacked package or upgrade.zip
+```
+
+`--back` works for Windows and for `install.sh`. With `.deb` and `.rpm` install the older package again.
+
+SoftReed never looks for new versions by itself. `reed upgrade https://...` can take one from a server that has the files of `upgrade.zip`; you trust that server, because the list is not signed yet. `--check` only looks.
+
+After an upgrade: `reed vscode`, and read [moving to a new version](migrating.md).
+
+## Without the internet
+
+| Works offline | Needs the internet |
+|---|---|
+| installing, upgrading from a file, removing | downloading these files |
+| `reed new`, `run`, `check`, `test`, `lint`, `fmt`, `doc`, `build`, `build --exe`, `playground` | |
+| the VS Code extension, the debugger | VS Code itself |
+| all documents: `README.html` in every package; `reed doc --std` prints the library | |
+| `reed fetch` for packages that were downloaded once on this computer | `reed add` and `reed update`, which ask the Git server what is new, and packages for the first time |
+| servers and databases on your own computer | programs that ask other servers: AI services, web interfaces |
+| | two of the ten questions of the self-check |
+
+The offline tests ran on a Linux without any network.
+
+## Is it the right file?
+
+```text
+Get-FileHash softreed-...-setup.exe        PowerShell
+sha256sum -c SHA256SUMS.txt                Linux
+```
+
+The numbers must be the ones in `SHA256SUMS.txt`. Take that list from the project, not from the place where you found the file.
+
+## Remove it
+
+| Installed with | Remove with |
+|---|---|
+| `setup.exe` | Settings, Apps, SoftReed |
+| `install.cmd` | `install.cmd remove` |
+| `.deb`, `.rpm` | `sudo apt remove softreed`, `sudo dnf remove softreed` |
+| `install.sh` | `./install.sh remove` |
+
+This removes the program, the versions in reserve, its entry in the `PATH`, and the cache of packages. Your projects stay. The extension you remove in VS Code.
+
+## Troubleshooting
+
+Start with `reed doctor`.
+
+| What you see | Why, and what to do |
+|---|---|
+| *reed is not recognized*, *command not found* | The terminal was open before the installation. Open a new one; on Linux log out and in |
+| *An Application Control policy has blocked this file*, or *Smart App Control blocked an app* | Windows refuses unsigned programs here. On a computer of a company ask its administrator. On your own, *Windows Security*, *App & browser control* shows whether Smart App Control is on. Turning it off lowers the protection of the whole computer, and we do not advise it for one program; [the browser version](getting-started.md#an-app-in-chrome) `playground.html` runs without `reed.exe` |
+| A virus scanner deletes `reed.exe` | Compare the SHA-256. If it is right, report a false alarm to the maker of the scanner |
+| *nothing has changed* after the installer | The message says which step failed. The old version still works |
+| *reed.exe is in use* | Close VS Code and every program made with SoftReed |
+| `GLIBC_2.28 not found` | The Linux is older than 2018. Build it yourself |
+| VS Code shows no colors or errors | `reed vscode`, then start VS Code again. *Output*, *SoftReed* shows messages |
+| *a terminal starts another reed* | There are two. `reed doctor` names both; remove one |
 
 ## Build it yourself
 
@@ -37,25 +139,13 @@ You need Rust 1.89 or newer from https://rustup.rs and a C compiler, because SQL
 
 - **Linux:** `sudo apt install build-essential`, or the same for your system.
 - **Windows:** the installer of Rust offers the free Visual Studio Build Tools; take the C++ part.
-- **macOS:** `xcode-select --install`. There is no ready-made file, because nobody has tried SoftReed on macOS yet.
+- **macOS:** `xcode-select --install`.
 
 ```text
 cargo build --release
 cargo test --release
 ```
 
-Cargo downloads the crates that `Cargo.lock` names, once. The program is `target/release/reed`.
+Cargo downloads the crates that `Cargo.lock` names, once. The program is `target/release/reed`; `packaging/macos/install.sh` next to it installs it.
 
-**The same file again.** Built twice from the same sources, in the same folder and with the same version of Rust, the program is byte for byte the same (tested on Linux). Another folder or another Rust gives another file, because paths of the sources are inside.
-
-## VS Code
-
-```text
-code --install-extension softreed.vsix --force
-```
-
-If `reed` is not in your `Path`, set `softreed.path` in the settings. More in [tools](tools.md).
-
-## Remove it
-
-Windows: `install.cmd remove`. Linux: `./install.sh remove`. Both also delete the cache of packages, the only other thing that SoftReed keeps: `%LOCALAPPDATA%\SoftReed`, or `~/.cache/softreed`.
+**The same file again.** Built twice from the same sources, in the same folder and with the same version of Rust, the program is byte for byte the same (tested on Linux).

@@ -1,0 +1,100 @@
+# Builds every package and installs each on a fresh system. This file has not run yet.
+# It PUBLISHES NOTHING: the files appear under "Artifacts" of the run, for people who can see the repository.
+# Start it by hand: Actions > Release files > Run workflow.
+name: Release files
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, system: windows-x86_64, target: x86_64-pc-windows-msvc, file: reed.exe }
+          - { os: ubuntu-latest, system: linux-x86_64, target: x86_64-unknown-linux-gnu, file: reed }
+          - { os: ubuntu-latest, system: linux-aarch64, target: aarch64-unknown-linux-gnu, file: reed }
+          - { os: macos-latest, system: macos-aarch64, target: aarch64-apple-darwin, file: reed }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # Older macOS versions work too. Ignored elsewhere.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install 1.100.1 --profile minimal --target ${{ matrix.target }} && rustup default 1.100.1
+      - if: startsWith(matrix.system, 'linux')
+        # With an old glibc, so that it runs on systems since 2018.
+        run: |
+          pip install ziglang==0.17.1 cargo-zigbuild==0.25.1
+          RUSTFLAGS="--remap-path-prefix=$PWD=/softreed --remap-path-prefix=$HOME/.cargo=/cargo" cargo zigbuild --locked --release --target ${{ matrix.target }}.2.28
+      - if: startsWith(matrix.system, 'windows')
+        shell: bash
+        # Without the runtime of Visual C++, which not every Windows has.
+        run: RUSTFLAGS="-C target-feature=+crt-static" cargo build --locked --release --target ${{ matrix.target }}
+      - if: startsWith(matrix.system, 'macos')
+        run: cargo build --locked --release --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-${{ matrix.system }}
+          path: target/${{ matrix.target }}/release/${{ matrix.file }}
+          if-no-files-found: error
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 } # the whole history goes into the backup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: /tmp/programs }
+      - run: sudo apt-get update && sudo apt-get install -y nsis rpm && pip install markdown==3.11
+      - run: |
+          chmod +x /tmp/programs/*/reed*
+          args=""; for d in /tmp/programs/program-*; do args="$args ${d#*/program-}=$(ls $d/reed*)"; done
+          python packaging/make.py /tmp/release $args
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release, path: /tmp/release }
+  install-windows:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: release }
+      - shell: bash
+        env: { PYTHONIOENCODING: utf-8 }
+        run: python packaging/windows/test_setup.py release/*-setup.exe
+      - shell: bash
+        run: |
+          mkdir portable && cd portable && unzip -q ../release/*-portable.zip && cd */
+          cmd //c self-check.cmd < /dev/null; cat self-check.txt; grep -q "10 of 10" self-check.txt
+  install-linux:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Old, new, and both kinds of packages.
+        image: ["ubuntu:20.04", "ubuntu:24.04", "debian:12", "debian:13", "fedora:latest", "rockylinux:8"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: release }
+      # Without a network: installing and the first project must work offline.
+      - run: docker pull ${{ matrix.image }} && docker run --rm --network none -v "$PWD:/work:ro" ${{ matrix.image }} sh /work/packaging/linux/test_install.sh /work/release
+  install-macos:
+    needs: package
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: release }
+      - run: |
+          mkdir new && tar xzf release/*-macos-aarch64.tar.gz -C new --strip-components=1 && cd new
+          ./install.sh --add-path
+          zsh -lc 'reed version && cd /tmp && reed new app && cd app && reed run && reed test && reed doctor'
+          ./install.sh remove && ! test -e ~/.local/bin/reed

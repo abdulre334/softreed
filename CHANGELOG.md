@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0-rc.7 (not released)
+
+Getting SoftReed onto a computer, keeping it healthy, and taking it back. The language did not change; programs for rc.6 run unchanged.
+
+**New**
+- **An installer for Windows**, for your account only: Path, documents, list of programs, VS Code. And a portable `.zip` that changes nothing.
+- **Packages for Linux:** `.deb` and `.rpm`, also for ARM. **The programs start on systems since 2018** (glibc 2.28); before, they needed one from 2024.
+- **`reed doctor`** says what is wrong with an installation or a project, and how to correct it. Its report can be shared.
+- **`reed upgrade`:** the new version must first work on your computer; the old one stays in reserve, `--back` returns to it ([decision 33](docs/adr/0033-upgrade.md)).
+- **`reed vscode`** installs the extension that belongs to this version, without the internet.
+- **Five more kinds of projects:** `reed new x --cli`, `--lib`, `--full`, `--ai`, `--files` ([list](docs/commands.md#kinds-of-projects)).
+- The compiler helps when you call a method on a value that may be missing or an error.
+- VS Code finds `reed` right after installing, and says when extension and program do not fit.
+- Documents: [all commands](docs/commands.md), [security of releases](docs/security-assessment.md), [making a release](docs/releasing.md), and a much longer [installation guide](docs/install.md).
+
+**Changed**
+- `install.cmd` and `install.sh` try the new version out before they replace the old one.
+- The self-check asks ten questions instead of nine, runs on Linux too, and leaves the name of your account out of its report.
+
+
 ## 1.0.0-rc.6 (not released)
 
 Tools for daily work, answers that come piece by piece, and packages that fit together. Programs for rc.5 run unchanged; projects with packages from Git: see [moving to a new version](docs/migrating.md).

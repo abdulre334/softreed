@@ -58,6 +58,15 @@ for app in ("notes", "chat"):
 # From the program itself, so that a release cannot carry an old one.
 run(reed, "vscode", f"--out={common / 'softreed.vsix'}", stdout=subprocess.DEVNULL)
 
+def private(to):
+    """Stops the release if something private lies in a package."""
+    for f in to.rglob("*"):
+        if f.name.startswith(".env") or f.suffix in (".db", ".sqlite", ".pem", ".key", ".pfx", ".log"):
+            sys.exit(f"{f.relative_to(to)} does not belong into a release")
+        if f.is_file() and re.search(rb"gsk_[A-Za-z0-9]{30}|sk-[A-Za-z0-9_-]{30}|ghp_[A-Za-z0-9]{30}|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----\n", f.read_bytes()):
+            sys.exit(f"{f.relative_to(to)} contains something like a key")
+private(common)
+
 def folder(system, extra):
     """An unpacked package for one system."""
     to = work / f"{base}-{system}"
@@ -165,7 +174,10 @@ Description: programming language for programs, web apps and services
         else:
             missing.append("the .deb package (dpkg-deb)")
     else:
-        tar(f"{base}-{system}.tar.gz", folder(system, "macos"))
+        to = folder(system, "macos")
+        shutil.copytree(root / "packaging/windows/self-check", to / "self-check")
+        shutil.copytree(root / "tests/reed/std", to / "self-check/library")
+        tar(f"{base}-{system}.tar.gz", to)
 
 # ---- for everybody ----
 shutil.copy(common / "softreed.vsix", out / f"{base}-vscode.vsix")
