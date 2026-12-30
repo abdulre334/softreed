@@ -1,5 +1,7 @@
 # Getting started
 
+In a quarter of an hour you write a program, make a project with tests, and build an app with a button. If you have never programmed before, begin with [your first programming language](beginners.md).
+
 ## Install
 
 See [install](install.md). Then `reed doctor` tells you whether everything is in place.

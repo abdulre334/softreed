@@ -15,6 +15,8 @@ const FONTS: &[(&str, u32, &[u8])] = &[
 ];
 const FONT_LICENSE: &str = include_str!("../web/fonts/LICENSE.txt");
 const APP: &str = include_str!("../web/app.html");
+const PART: &str = include_str!("../web/part.js");
+const PART_CODE: &str = include_str!("../web/part-code.js");
 const PLAYGROUND: &str = include_str!("../web/playground.html");
 const EXAMPLES: &[(&str, &str)] = &[
     ("Hello", include_str!("../examples/hello.reed")),
@@ -91,7 +93,8 @@ fn host(n: &str) -> bool {
     !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b))
 }
 
-pub fn app(a: App) -> Result<String, String> {
+/// The program with all it needs, as JSON, and the rule for its connections.
+fn program(a: App) -> Result<(String, String), String> {
     let App { title, name, text, modules, mut css, assets, net } = a;
     let keep = title;
     let (net, connect) = match &net {
@@ -127,10 +130,35 @@ pub fn app(a: App) -> Result<String, String> {
         ("assets", object(&pictures)),
         ("net", format!("[{}]", net.join(","))),
     ]);
-    Ok(shell(&connect)
-        .replace("@@TITLE@@", &escape_html(title))
-        .replace("@@WASM@@", &base64(WASM))
-        .replace("@@APP@@", &base64(data.as_bytes())))
+    Ok((data, connect))
+}
+
+pub fn app(a: App) -> Result<String, String> {
+    let title = escape_html(a.title);
+    let (data, connect) = program(a)?;
+    Ok(shell(&connect).replace("@@TITLE@@", &title).replace("@@WASM@@", &base64(WASM)).replace("@@APP@@", &base64(data.as_bytes())))
+}
+
+/// An app for a place inside a page that is there already: the file that the page names, the
+/// program, and the machine. The last two carry a sum in their names, so a browser may keep
+/// them for ever.
+pub fn part(a: App) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let name = a.title.to_string();
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) {
+        return Err(format!("`{name}` cannot be the name of a part; use letters, digits, `-` and `_`"));
+    }
+    let (data, _) = program(a)?;
+    let mark = |d: &[u8]| {
+        use sha2::Digest;
+        sha2::Sha256::digest(d).iter().take(6).map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    // JSON is JavaScript, except for two signs that end a line in old browsers.
+    let data = data.replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
+    // Closed off, because a page may have several parts, and each brings these names.
+    let code = format!("(() => {{\n{RUNTIME}{}}})();\n", PART_CODE.replace("@@NAME@@", &name).replace("@@APP@@", &data));
+    let (code_file, engine) = (format!("{name}-{}.js", mark(code.as_bytes())), format!("reed-{}.wasm", mark(WASM)));
+    let start = PART.replace("@@NAME@@", &name).replace("@@CODE@@", &code_file).replace("@@ENGINE@@", &engine);
+    Ok(vec![(format!("{name}.js"), start.into_bytes()), (code_file, code.into_bytes()), (engine, WASM.to_vec())])
 }
 
 /// The style of every page. The licence of the fonts asks to travel with them.

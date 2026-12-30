@@ -1,8 +1,8 @@
-# What SoftReed is, and why
+# What SoftReed is, and why there is a new language
 
-SoftReed is a programming language with its tools in one program called `reed`. You write a text file with the ending `.reed`. `reed` checks it, runs it, tests it, formats it, turns it into a page for the browser, or serves it to others.
+SoftReed is a new, statically typed programming language for the terminal, the browser and the server, with all its tools in one program called `reed`. You write a text file with the ending `.reed`. `reed` checks it, runs it, tests it, formats it, turns it into a page for the browser, or serves it to others.
 
-It is made by one developer, Abdulrehman of ARSoft Labs, and is free under MIT or Apache-2.0. It is a **release candidate**: complete enough to build real things, too young to trust with things that matter to other people.
+It is made by one developer, Abdulrehman of ARSoft Labs, and is free under MIT or Apache-2.0. Its first public version, [0.1.0](versions.md), is being prepared. It is complete enough to build real things, and too young to trust with things that matter to other people.
 
 ## Why another one
 
@@ -46,7 +46,8 @@ An honest look at the others is in the [comparison](comparison.md), and all that
 | You want to | Read |
 |---|---|
 | try it now | [Playground](../playground.html), in the browser |
-| learn it | [Getting started](getting-started.md), then [three small projects](tutorials.md) |
+| learn to program | [Your first programming language](beginners.md) |
+| learn SoftReed | [Getting started](getting-started.md), then [three small projects](tutorials.md) |
 | see the whole syntax | [Syntax at a glance](syntax.md) |
 | know what holds | [Types](types.md), [when something fails](failures.md), [memory and resources](memory.md), [security model](security-model.md) |
 | know how it works inside | [How it is built](architecture.md) |

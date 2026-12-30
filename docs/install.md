@@ -1,16 +1,16 @@
-# Install
+# Install SoftReed
 
 SoftReed is one program, `reed`, with compiler, library, debugger, templates and the VS Code extension inside. You do not need Rust, Python or Node.js.
 
 | System | State |
 |---|---|
-| Windows 10 and 11, 64-bit Intel or AMD | The self-check passed on one real computer with release candidate 3. **The new installer was tested under Wine only** |
+| Windows 10 and 11, 64-bit Intel or AMD | An earlier internal build passed its self-check on one real computer. **This installer was tested under Wine only** |
 | Linux, 64-bit Intel or AMD, glibc 2.28 or newer | Tested on clean Ubuntu 20.04 and 24.04. Should run on Debian 10, Fedora 29, RHEL 8 and newer |
 | Linux, 64-bit ARM | The tests pass under emulation (QEMU). Never tried on a real one |
 | macOS | **No package yet.** [Build it yourself](#build-it-yourself); nobody has tried it |
 | 32-bit systems, Alpine Linux | No |
 
-There is no official download address yet. Take the files that you got from the project, and compare them with [SHA256SUMS.txt](#is-it-the-right-file).
+**Version 0.1.0 is being prepared and is not released yet.** When it is, its files are on the [download page](../download.html). This page describes how they are installed. Until then you can write and run SoftReed in the [Playground](../playground.html).
 
 ## Windows
 
@@ -74,17 +74,15 @@ Run the new installer, or install the new `.deb` or `.rpm`. The new version trie
 ```text
 reed upgrade                     which versions are here
 reed upgrade --back              return to the version before
-reed upgrade --to=1.0.0-rc.6     another version that is kept here
+reed upgrade --to=0.1.0          another version that is kept here
 reed upgrade D:\new-version      from an unpacked package or upgrade.zip
 ```
-
-A version before rc.7 does not know `reed upgrade`. If you went back to one, run the new installer again to go forward.
 
 `--back` works for Windows and for `install.sh`. With `.deb` and `.rpm` install the older package again.
 
 SoftReed never looks for new versions by itself. `reed upgrade https://...` can take one from a server that has the files of `upgrade.zip`; you trust that server, because the list is not signed yet. `--check` only looks.
 
-After an upgrade: `reed vscode`, and read [moving to a new version](migrating.md).
+After an upgrade: `reed vscode`, and read the [release notes](release-notes.md). [What may change between versions](versions.md).
 
 ## Without the internet
 

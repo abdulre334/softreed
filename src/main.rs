@@ -38,6 +38,8 @@ Usage: reed <command> [options]
   repl                   try code line by line
   build [file]           make a web page (.html) from a program (--out=FILE,
                          --allow-net=HOST for servers that the page may ask)
+  build --part [file]    make an app for a place inside a page that you have
+                         (--out=FOLDER)
   build --exe [file]     make one program file that runs without reed; it keeps
                          the permissions that you give here or in reed.toml
   playground             make a page to write and run code in the browser
@@ -427,10 +429,11 @@ fn build_page(args: &[String]) -> i32 {
         return build_program(&args.iter().filter(|a| *a != "--exe").cloned().collect::<Vec<_>>());
     }
     let mut perms = Perms::default();
+    let part = args.iter().any(|a| a == "--part");
     let to = args.iter().find_map(|a| a.strip_prefix("--out=")).map(PathBuf::from);
     // Options may stand before or after the file.
     let (mut options, file): (Vec<String>, Vec<String>) =
-        args.iter().filter(|a| !a.starts_with("--out=")).cloned().partition(|a| a.starts_with("--"));
+        args.iter().filter(|a| !a.starts_with("--out=") && *a != "--part").cloned().partition(|a| a.starts_with("--"));
     options.extend(file);
     let args = options;
     let file = match permissions(&args, &mut perms) {
@@ -487,12 +490,43 @@ fn build_page(args: &[String]) -> i32 {
         Ok((code, _, _)) if code.entry.is_none() => fail(&format!("`{shown}` has no `fn main()` and no statements to run")),
         Ok((_, warnings, modules)) => {
             show(&src, &warnings);
-            match page::app(page::App { title: &title, name: &name, text: &text, modules: &modules, css, assets, net: perms.net }) {
+            let app = page::App { title: &title, name: &name, text: &text, modules: &modules, css, assets, net: perms.net };
+            if part {
+                if !app.css.is_empty() {
+                    eprintln!("note: the style beside the program is not used; a part looks as the page around it says");
+                }
+                let folder = to.unwrap_or_else(|| out.parent().map(Path::to_path_buf).unwrap_or_default());
+                return match page::part(app).and_then(|files| write_part(&folder, &files)) {
+                    Ok(()) => 0,
+                    Err(e) => fail(&e),
+                };
+            }
+            match page::app(app) {
                 Ok(page) => write_page(&to.unwrap_or(out), &page),
                 Err(e) => fail(&e),
             }
         }
     }
+}
+
+/// Writes the files of `reed build --part`.
+fn write_part(folder: &Path, files: &[(String, Vec<u8>)]) -> Result<(), String> {
+    let bad = |p: &Path, e: std::io::Error| format!("cannot write `{}`: {e}", p.display());
+    if !folder.as_os_str().is_empty() {
+        std::fs::create_dir_all(folder).map_err(|e| bad(folder, e))?;
+    }
+    let first = folder.join(&files[0].0);
+    // As with pages: a script that somebody wrote by hand is not ours to replace.
+    if first.exists() && !std::fs::read_to_string(&first).is_ok_and(|t| t.starts_with("// Starts a SoftReed app inside a page")) {
+        return Err(format!("`{}` exists and was not made by reed; choose another folder with --out=FOLDER", first.display()));
+    }
+    for (name, data) in files {
+        std::fs::write(folder.join(name), data).map_err(|e| bad(&folder.join(name), e))?;
+    }
+    let name = files[0].0.trim_end_matches(".js");
+    println!("made {}, and beside it {} and {}\n", first.display(), files[1].0, files[2].0);
+    println!("In your page:\n  <div data-reed-part=\"{name}\"></div>\n  <script src=\"{name}.js\" defer></script>\nThe page must come from a server: `reed build` makes files that open with a double click.");
+    Ok(())
 }
 
 /// Marks the end of a program made by `reed build --exe`.

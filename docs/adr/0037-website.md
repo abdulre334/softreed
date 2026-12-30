@@ -1,5 +1,5 @@
 # 37. The website is written in SoftReed
-**Status:** accepted. Replaces the generator in Python that made the site of rc.7
+**Status:** accepted. Replaces the generator in Python that made the first site
 
 **Decision.** `site/` is a SoftReed project of its own. `reed run` in it reads the documents of this repository and writes `site/out`: finished pages for any web server.
 
@@ -8,12 +8,17 @@
 | `src/markdown.reed` | reads Markdown; HTML inside a document is dropped, never passed on |
 | `src/highlight.reed` | colors SoftReed code and messages of the compiler |
 | `src/layout.reed` | head, menu, list of documents, foot |
-| `src/home.reed`, `src/examples.reed` | start page, gallery |
-| `src/main.reed` | puts it together and checks every link inside the site; a broken one ends the build |
-| `search/app.reed` | the search, an app made with `std.web` |
+| `src/home.reed`, `src/learn.reed`, `src/download.reed`, `src/examples.reed` | start page, the way into learning, download, gallery |
+| `src/main.reed` | puts it together and checks every link, title, description and heading; a mistake ends the build |
+| `search/search.reed` | the search, an app made with `std.web` |
+| `serve.reed` | shows the finished site on your own computer, with the same addresses |
 | `assets/site.css` | the look |
 
-**Why finished pages, not one large app.** A document should open at once, on a slow phone, for a search engine, and with scripts switched off. An app of `std.web` is one file of about 2 MB. So the documents have **no script at all**, and only the search, the playground and three examples are apps.
+**Why finished pages, not one large app.** A document should open at once, on a slow phone, for a search engine, and with scripts switched off. An app of `std.web` is one file of about 2 MB. So the documents are finished text that needs no script to be read. Only the search, the playground and three examples are apps.
+
+**Addresses without an ending.** `/docs/types`, not `/docs/types.html`. The file is `docs/types.html`; both hosting services find it. The address with the ending leads to the one without, and so do the addresses of older versions of this site, each in one step (`_redirects` for Netlify, `vercel.json` for Vercel). Every page names its own address (`canonical`), so that search engines keep one. Every link inside begins at the start of the site and leads directly to its page.
+
+**The search opens on the page where you are.** At first it was a page of its own, because `reed build` could only make whole pages: every search left the document. Now `reed build --part` makes an app for a place inside a page. A page loads 3 KB for it. The machine of SoftReed (1.2 MB, about 450 KB on the way) is only loaded when somebody opens the search, once for all pages. The page *Search* is the same app; without JavaScript it is the list of all documents.
 
 **What is not SoftReed.** HTML and CSS are what a browser reads. The apps bring the machine of SoftReed as WebAssembly and 400 lines of JavaScript that connect it to the page; both belong to `reed build` and are the same for everybody. Tests of the finished site, and the pictures of the three apps, use Python and Chrome, like the tests of `reed build`.
 
@@ -21,7 +26,7 @@
 
 ## The look
 
-This is the third one. The first two were rejected by the owner: too much picture, too little language, and bars for scrolling in most blocks of code.
+This is the third one. The first two were rejected: too much picture, too little language, and bars for scrolling in most blocks of code.
 
 Studied in December 2026: rust-lang.org, go.dev, swift.org, ziglang.org, kotlinlang.org. What they do well, and what became of it here:
 
@@ -45,13 +50,14 @@ What they have and we do not show, because we do not have it: companies, stories
 
 **Four words for the state of things**, the same everywhere: available, experimental, planned, not supported ([list](../features.md)).
 
-**Without a script:** the menu of small screens is `popover`, the lists of documents are `details`, the choice on the start page is a group of radio buttons, and the search field is a form that opens `search.html?q=...`. All of these are parts of HTML. Colors follow the setting of the system. A switch on the page would need a script to remember it, so there is none.
+**Without a script:** the menu of small screens and the frame of the search are `popover`, the lists of documents are `details`, the choice on the start page is a group of radio buttons, and the search field is a form that opens `/search?q=...`. All of these are parts of HTML. Colors follow the setting of the system.
 
-**What SoftReed could not do for it.** Three wishes of the second website are part of rc.9 now: links to pages of the same site, reading `?q=...`, and the cursor in a field. Still open, and not hidden by another language:
+**What the site made SoftReed learn.** Links to pages of the same site, reading `?q=...`, the cursor in a field, and now: apps inside a page, one machine for several apps, arrow keys in a list of results, text that is read aloud when it changes, a link around several things.
 
-- Documents have no button to copy code. A button needs a script, and std.web makes whole pages, not parts of one.
+**What SoftReed still cannot do for it:**
+
+- Documents have no button to copy code. It would be possible now, but each block would be an app of its own.
 - `reed run` in a project takes no arguments that begin with `--`, so the options of the generator are words like `preview`.
-- `reed playground` cannot be given a program to begin with, so the examples cannot be opened in it, and it always writes `playground.html` into the present folder.
-- Each app brings its own copy of the machine, about 2 MB. They cannot share one.
+- `reed playground` cannot be given a program to begin with, so the examples cannot be opened in it.
 
-**Security.** Every document has the rule `default-src 'none'` and allows only its own style, pictures and letters: no script, one form that leads to our own search, nothing from elsewhere. One page, the playground, may show another page of this site in a frame. `_headers` (Netlify) and `vercel.json` (Vercel) add `nosniff`, no frames on other sites, no referrer, no camera or microphone. The apps need `'unsafe-inline'` for their one file ([why](../security-model.md#in-a-browser)). There are no visitors' texts, no cookies and no counting on the site.
+**Security.** Every page has the rule `default-src 'none'`. It allows files of this site and the machine of SoftReed, no script written inside a page, one form that leads to our own search, and nothing from elsewhere. One page, the playground, may show another page of this site in a frame. `_headers` and `vercel.json` add `nosniff`, no frames on other sites, no referrer, no camera or microphone. The playground and the examples need `'unsafe-inline'` for their one file ([why](../security-model.md#in-a-browser)). There are no visitors' texts, no cookies and no counting on the site.

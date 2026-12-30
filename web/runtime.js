@@ -56,7 +56,7 @@ function reedWorker() {
 // ---- drawing ----
 // Only these can appear, whatever a program says. Nothing is ever parsed as HTML.
 const REED_TAGS = new Set("a button canvas div footer form h1 h2 header img input label li main nav option p polyline progress section select span strong svg table tbody td textarea th thead tr ul".split(" "));
-const REED_ATTRS = new Set("accept alt aria-current aria-label checked class cursor href inputmode max page-title points preserveAspectRatio role src type value viewBox".split(" "));
+const REED_ATTRS = new Set("accept alt arrows aria-current aria-label checked class cursor href inputmode max page-title points preserveAspectRatio role src type value viewBox".split(" "));
 
 const REED_SVG = new Set(["svg", "polyline"]);
 
@@ -91,7 +91,8 @@ function reedUpdate(el, node, send, fresh) {
       if (el.value !== (v || "") && (fresh || document.activeElement !== el || !send.behind())) el.value = v || "";
     } else if (k === "cursor") {
       if (fresh) queueMicrotask(() => { const f = el.matches("input,textarea,select,button") ? el : el.querySelector("input,textarea,select,button"); if (f) f.focus(); });
-    } else if (k === "checked") el.checked = v === "true";
+    } else if (k === "arrows") el.onkeydown = v === undefined ? null : (e) => reedArrows(el, e, send);
+    else if (k === "checked") el.checked = v === "true";
     else if (k === "href") {
       if (/^(https?:|mailto:)/i.test(v || "")) {
         el.setAttribute("href", v);
@@ -123,6 +124,24 @@ function reedUpdate(el, node, send, fresh) {
   send.keys(el, node.on.key !== undefined);
   if (node.t === "canvas") reedPoints(el, node.on.point !== undefined ? send : null);
   if (node.t === "form") el.onsubmit = (e) => { e.preventDefault(); if (el.reed.on.submit !== undefined) send(el, "submit", ""); };
+}
+
+// `.with_arrows()`: up and down go through the field and the links; Enter in the field opens the
+// first link. This happens here, because it must not wait for the program.
+function reedArrows(el, e, send) {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const at = document.activeElement, field = el.querySelector("input,textarea"), links = [...el.querySelectorAll("a[href]")];
+  if (at && at !== field && !links.includes(at)) return;
+  const i = links.indexOf(at);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const to = e.key === "ArrowDown" ? links[i + 1] : i > 0 ? links[i - 1] : field;
+    if (to) { to.focus(); to.scrollIntoView({ block: "nearest" }); }
+  } else if (e.key === "Enter" && at === field && at !== null) {
+    e.preventDefault();
+    // The answer to the last letter may still be on its way.
+    send.settled(() => { const first = el.querySelector("a[href]"); if (first) first.click(); });
+  } else if (i >= 0 && field && e.key.length === 1 && e.key !== " ") field.focus(); // the letter goes there
 }
 
 // `web.canvas`: one shape for each line, a letter, whole numbers, and the rest is the color.
@@ -220,6 +239,7 @@ class Reed {
     this.worker.onerror = (e) => { this.stop(); this.o.onProblem("cannot start SoftReed in this browser: " + e.message + "\n"); };
     const send = (el, event, value) => this.post({ kind: "event", el, event, value });
     send.behind = () => this.answered < this.sent;
+    send.settled = (f) => { if (send.behind()) this.then = f; else f(); };
     send.title = (t) => this.o.onTitle && this.o.onTitle(t);
     send.asset = (p) => Object.hasOwn(this.o.assets || {}, p) ? this.o.assets[p] : "";
     this.send = send;
@@ -281,7 +301,14 @@ class Reed {
     if (r.out) this.o.onOutput(r.out);
     if (r.warnings) this.o.onProblem(r.warnings, true);
     if (r.tree) {
-      if (!this.root) { this.root = reedCreate(r.tree, this.send); this.o.place.replaceChildren(this.root); }
+      if (!this.root) {
+        // Somebody may have begun to type into the field that stood here before.
+        const was = this.o.carry ? this.o.place.querySelector("input") : null, text = was ? was.value : "", here = !!was && document.activeElement === was;
+        this.root = reedCreate(r.tree, this.send); this.o.place.replaceChildren(this.root);
+        const field = this.o.carry && this.o.place.querySelector("input");
+        if (field && here) field.focus();
+        if (field && text) { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); }
+      }
       else if (this.root.nodeType === 1 && typeof r.tree === "object" && this.root.reed.t === r.tree.t) reedUpdate(this.root, r.tree, this.send, false);
       else { const now = reedCreate(r.tree, this.send); this.root.replaceWith(now); this.root = now; }
     }
@@ -291,6 +318,7 @@ class Reed {
     if (r.kind === "start" && this.o.onDone) this.o.onDone(!!r.tree);
     if (r.kind === "start" && !r.tree) return this.stop();
     this.next();
+    if (this.then && this.answered === this.sent) { const f = this.then; this.then = null; f(); }
   }
   // What a step asks for: requests, timers, addresses.
   work(j) {

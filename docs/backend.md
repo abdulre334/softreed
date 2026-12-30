@@ -1,6 +1,6 @@
-# Web services
+# Build backend applications
 
-`std.server` answers HTTP requests, `std.sqlite` keeps data, `std.crypto` guards passwords. `reed new NAME --api` makes a project with all of it; `examples/notes` is a complete one with accounts and a page in the browser.
+A backend answers the requests of pages, apps and other programs, and keeps the data. In SoftReed it is one program without a framework: `std.server` answers HTTP requests, `std.sqlite` keeps data, `std.crypto` guards passwords. `reed new NAME --api` makes a project with all of it; `examples/notes` is a complete one with accounts and a page in the browser.
 
 ## A first service
 

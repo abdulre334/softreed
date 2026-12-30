@@ -1,6 +1,6 @@
 # Project audit and browser plan
 
-> **Historical.** Written for an earlier version and kept for its reasons. What works today is in the [specification](spec.md), the [guides](../README.md#documents) and the [limitations](known-limitations.md).
+> **Historical.** Written for an earlier version and kept for its reasons. What works today is in the [specification](../spec.md), the [guides](../../README.md#documents) and the [limitations](../known-limitations.md).
 
 25 December 2026, before and during the first browser phase. The original brief, the real Windows results reported by the owner, all documents and the whole source were reviewed. Evidence is marked: **[W]** real Windows (reported by the owner), **[Wine]**, **[L]** Linux, **[C]** Google Chrome 159 on Linux.
 
@@ -50,7 +50,7 @@ The core was sound. What it lacked was a reason to use it. That decided the next
 | Checking always covers the whole program | Editor support on large projects | Open. Half a second for 90,000 lines, so not urgent |
 | Reference counts are not thread-safe | Tasks | Open, planned with tasks |
 | Core types are found by their position in `core.reed` | Nothing yet; fragile | Open, guarded by a check |
-| A ready-made `reed.wasm` in the repository | Trust, reproducibility | Accepted, with a test that it matches the sources ([ADR 14](adr/0014-prebuilt-wasm.md)) |
+| A ready-made `reed.wasm` in the repository | Trust, reproducibility | Accepted, with a test that it matches the sources ([ADR 14](../adr/0014-prebuilt-wasm.md)) |
 
 Nothing required a redesign. The typed tree and VM carried over unchanged, and value semantics turned out to be an advantage (section D).
 
@@ -103,7 +103,7 @@ Nothing required a redesign. The typed tree and VM carried over unchanged, and v
 
 ## F. Roadmap
 
-The full plan with criteria, risks and hours is in [roadmap.md](roadmap.md). Changed order: **browser first**, before traits and the editor, because it is what the owner wants to use, and use is what finds mistakes.
+The full plan with criteria, risks and hours is in [roadmap.md](../roadmap.md). Changed order: **browser first**, before traits and the editor, because it is what the owner wants to use, and use is what finds mistakes.
 
 1. Browser foundation - this phase
 2. Traits, dates, several syntax errors at once

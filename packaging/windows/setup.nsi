@@ -1,5 +1,5 @@
 ; The installer for Windows, for one person and without an administrator.
-;   makensis -DVERSION=1.0.0-rc.8 -DFILES=folder-with-reed.exe -DOUT=setup.exe setup.nsi
+;   makensis -DVERSION=0.1.0 -DFILES=folder-with-reed.exe -DOUT=setup.exe setup.nsi
 ; Why NSIS: docs/adr/0032-distribution.md. The new reed.exe checks itself and puts itself in
 ; place (`reed upgrade --into`), so installer, install.cmd and `reed upgrade` do the same.
 Unicode true

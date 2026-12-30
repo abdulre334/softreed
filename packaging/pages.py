@@ -5,10 +5,10 @@ Used by packaging/make.py. Needs: pip install markdown
 import base64, html, os, pathlib, re
 import markdown
 
-NAV = [("README", "Overview"), ("docs/install", "Install"), ("docs/getting-started", "Getting started"), ("docs/tutorials", "Three small projects"),
-       ("docs/web-apps", "Browser apps"), ("docs/backend", "Web services"), ("docs/concurrency", "Several things at once"), ("docs/tools", "Tools"), ("docs/commands", "All commands"), ("docs/packages", "Packages"),
-       ("docs/spec", "Language reference"), ("docs/library", "Standard library"), ("docs/known-limitations", "Known limitations"),
-       ("docs/security-model", "Security"), ("docs/security-assessment", "Security of releases"), ("docs/test-report", "Test report"), ("docs/migrating", "Moving to a new version"), ("CHANGELOG", "Changelog")]
+NAV = [("README", "Overview"), ("docs/beginners", "Your first language"), ("docs/install", "Install"), ("docs/getting-started", "Getting started"), ("docs/tutorials", "Three small projects"), ("docs/syntax", "Syntax"),
+       ("docs/web-apps", "Browser applications"), ("docs/backend", "Backend applications"), ("docs/testing", "Testing"), ("docs/concurrency", "Several things at once"), ("docs/tools", "Debugger and tools"), ("docs/commands", "All commands"), ("docs/packages", "Packages"),
+       ("docs/spec", "Specification"), ("docs/library", "Standard library"), ("docs/errors", "Messages explained"), ("docs/known-limitations", "Known limitations"),
+       ("SECURITY", "Security"), ("docs/quality", "How it is tested"), ("docs/versions", "Versions"), ("docs/release-notes", "What is in it")]
 
 def slug(text, _separator="-"):
     """The names that GitHub gives to headings, which the links use."""

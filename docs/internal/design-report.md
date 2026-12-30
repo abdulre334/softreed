@@ -1,8 +1,8 @@
 # SoftReed: research and design report
 
-> **Historical.** Written for an earlier version and kept for its reasons. What works today is in the [specification](spec.md), the [guides](../README.md#documents) and the [limitations](known-limitations.md).
+> **Historical.** Written for an earlier version and kept for its reasons. What works today is in the [specification](../spec.md), the [guides](../../README.md#documents) and the [limitations](../known-limitations.md).
 
-Stage 0 report, 25 December 2026, describing version 0.1. The browser work that followed is in the [audit](audit.md). It explains what was decided and why. Decisions in short form are in [`adr/`](adr); what works today is in the [specification](spec.md).
+Stage 0 report, 25 December 2026, describing version 0.1. The browser work that followed is in the [audit](audit.md). It explains what was decided and why. Decisions in short form are in [`adr/`](../adr); what works today is in the [specification](../spec.md).
 
 How to read the evidence: **[n]** points to a source at the end that was read for this report. Statements without a number are general engineering knowledge or my own judgement, not something I verified for this report. Numbers about SoftReed were measured and can be repeated.
 
@@ -166,7 +166,7 @@ source -> tokens -> syntax tree -> checker -> typed tree (HIR) -> bytecode -> VM
                                                  \-> later: native code, WebAssembly
 ```
 
-The typed tree is the important joint. In it every name is resolved, every operator has one meaning and no question is open. A native back end replaces the last two boxes and nothing before them. More in [architecture](architecture.md).
+The typed tree is the important joint. In it every name is resolved, every operator has one meaning and no question is open. A native back end replaces the last two boxes and nothing before them. More in [architecture](../architecture.md).
 
 ## 9. Technology
 
@@ -191,7 +191,7 @@ An academic comparison found Cranelift only 20-35% faster at compiling than LLVM
 
 A stack machine with specialised instructions, chosen by the checker (`AddI` never asks for types). Calls use heap memory, so endless recursion is an error message, not a crash; the limit is 100,000 calls. Output is buffered. A step counter lets a host stop a program that never ends.
 
-Measured speed is in [benchmarks](benchmarks.md). In short: start-up is quicker than Python's; on four compute programs it is about equal once and roughly 1.5 to 2.5 times slower three times. It is **not** a fast language yet and must not be advertised as one.
+Measured speed is in [benchmarks](../benchmarks.md). In short: start-up is quicker than Python's; on four compute programs it is about equal once and roughly 1.5 to 2.5 times slower three times. It is **not** a fast language yet and must not be advertised as one.
 
 ## 11. Standard library
 
@@ -231,7 +231,7 @@ The threat is real: in September 2025 a self-copying worm infected over 500 npm 
 
 ## 14. Security and reliability risks
 
-See the [security model](security-model.md) and [known limitations](known-limitations.md). The main ones:
+See the [security model](../security-model.md) and [known limitations](../known-limitations.md). The main ones:
 
 | Risk | Level | Answer |
 |---|---|---|
@@ -243,7 +243,7 @@ See the [security model](security-model.md) and [known limitations](known-limita
 
 ## 15. Testing
 
-Tests of accepted programs, rejected programs (with the message), run-time failures, the command line, the library (in SoftReed), the examples and every code block in the documentation. Random damage to real programs looks for crashes and holes. Numbers for this version are in the [changelog](../CHANGELOG.md). The same suite runs on Linux and on the Windows build.
+Tests of accepted programs, rejected programs (with the message), run-time failures, the command line, the library (in SoftReed), the examples and every code block in the documentation. Random damage to real programs looks for crashes and holes. Numbers for this version are in the [changelog](candidate-changelog.md). The same suite runs on Linux and on the Windows build.
 
 ## 16. Repository
 
@@ -261,7 +261,7 @@ One crate, on purpose. Splitting it helps when a second program (the language se
 
 ## 17 and 18. Roadmap and time
 
-The stages, their acceptance criteria and the time estimates are in the [roadmap](roadmap.md). In short: a trustworthy 0.1 is months of part-time work, native code about a year, and a production-ready ecosystem is many person-years, whatever tools are used.
+The stages, their acceptance criteria and the time estimates are in the [roadmap](../roadmap.md). In short: a trustworthy 0.1 is months of part-time work, native code about a year, and a production-ready ecosystem is many person-years, whatever tools are used.
 
 ## 19. The trade-offs that matter
 

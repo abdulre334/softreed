@@ -1,151 +1,179 @@
-// What every page has: head, menu, foot, and the list of documents.
+// What every page has: head, menu, search, foot, and the list of documents.
 import markdown
+import std.json
 
 pub struct Entry {
-    /// Without the ending: `docs/spec`.
+    /// The address without the first `/`: `docs/spec`.
     pub file: Str
     pub label: Str
     pub about: Str
+    /// For search engines and the tab: title and description. Every page has its own.
+    pub title: Str
+    pub description: Str
 }
 pub struct Group {
     pub name: Str
+    /// Where its pages belong in the search.
+    pub kind: Str
     pub entries: List[Entry]
 }
 
-fn group(name: Str, entries: List[List[Str]]) -> Group {
-    Group { name: name, entries: entries.map(fn(e) { Entry { file: e[0], label: e[1], about: e[2] } }) }
+fn group(name: Str, kind: Str, entries: List[List[Str]]) -> Group {
+    Group { name: name, kind: kind, entries: entries.map(fn(e) { Entry { file: e[0], label: e[1], about: e[2], title: e[3], description: e[4] } }) }
 }
 
 /// The order here is the order of the menu and of the links at the end of each page.
 pub fn groups() -> List[Group] {
     [
-        group("Learn", [
-            ["docs/about", "What it is, and why", "What is different, who it is for, and who should wait"],
-            ["docs/install", "Install", "Windows and Linux, step by step, and how to remove it again"],
-            ["docs/getting-started", "Getting started", "The first program, a project, an app. A quarter of an hour"],
-            ["docs/tutorials", "Three small projects", "A word counter, a shopping list, the same list for a family"],
-            ["docs/syntax", "Syntax at a glance", "The whole language on one page"],
-            ["docs/errors", "Messages explained", "What the compiler means, and what is different from other languages"],
+        group("Learn", "Guides", [
+            ["docs/beginners", "First language", "For people who have never programmed: values, names, decisions, functions", "Your first programming language, step by step", "New to programming? Learn values, types, decisions, loops and functions with short SoftReed programs that you can run in the browser. No installation."],
+            ["docs/getting-started", "Getting started", "The first program, a project, an app. A quarter of an hour", "Getting started with SoftReed", "Write your first SoftReed program, make a project with tests and build a browser app with a button, in about a quarter of an hour."],
+            ["docs/tutorials", "Three small projects", "A word counter, a shopping list, the same list for a family", "Three SoftReed projects for practice", "Build a word counter for the terminal, a shopping list in the browser, and the same list with a server and a database. Complete code for each."],
+            ["docs/syntax", "Syntax at a glance", "The whole language on one page", "SoftReed syntax on one page", "Variables, types, loops, functions, structs, enums, traits, errors and tests: the complete SoftReed syntax on one page, with examples that run."],
+            ["docs/errors", "Messages explained", "What the compiler means, and what is different from other languages", "SoftReed error messages explained", "What the most common messages of the SoftReed compiler mean and how to fix them, plus a table for people who come from Python, JavaScript, Rust or Go."],
         ]),
-        group("Language", [
-            ["docs/types", "Types", "What they are, and what the compiler proves with them"],
-            ["docs/failures", "When something fails", "Missing values, errors, and mistakes in the program"],
-            ["docs/memory", "Memory and resources", "Copies, freeing, limits, files"],
-            ["docs/concurrency", "Several things at once", "Tasks, channels, time limits"],
-            ["docs/library", "Standard library", "Every module and every function"],
-            ["docs/spec", "Specification", "The exact rules"],
-            ["docs/architecture", "Compiler and machine", "From text to a running program"],
+        group("Language", "Reference", [
+            ["docs/types", "Static types", "What they are, and what the compiler proves with them", "Static types in SoftReed", "How a statically typed language finds mistakes before the program starts: the types of SoftReed, your own structs and enums, optional values, generics."],
+            ["docs/failures", "When something fails", "Missing values, errors, and mistakes in the program", "Error handling without exceptions or null", "SoftReed has no null and no exceptions. Learn optional values, Result, the question mark and match, and when a program should simply stop."],
+            ["docs/memory", "Memory and resources", "Copies, freeing, limits, files", "Memory, copies and limits in SoftReed", "Values are copies, nothing is freed by hand, and no garbage collector pauses the program. How that works in SoftReed, what it costs, and the limits."],
+            ["docs/concurrency", "Several things at once", "Tasks, channels, time limits", "Concurrency with tasks and channels", "Run SoftReed code on several processor cores with tasks, channels and time limits: no async, no locks to forget, and no data races."],
+            ["docs/library", "Standard library", "Every module and every function", "SoftReed standard library reference", "Every module and function of the SoftReed standard library: text, collections, files, JSON, dates, HTTP, SQLite, web apps, testing and more."],
+            ["docs/spec", "Specification", "The exact rules", "SoftReed language specification", "The exact rules of the SoftReed programming language: lexical structure, types, expressions, patterns, functions, traits, modules and tests."],
         ]),
-        group("Build", [
-            ["docs/cli", "Programs for the terminal", "Arguments, files, questions, one file for others"],
-            ["docs/web-apps", "Apps in the browser", "State, view, messages; your own design"],
-            ["docs/backend", "Services and databases", "Routes, SQLite, accounts, limits, going public"],
-            ["docs/ai-apps", "Apps with an AI service", "The key stays on the server"],
-            ["examples/index", "Examples", "Eleven programs with all their code"],
+        group("Build", "Guides", [
+            ["docs/cli", "Terminal programs", "Arguments, files, questions, one file for others", "Build command-line programs", "Write terminal tools in SoftReed: arguments, files, questions, other programs, and one executable file for people who do not have SoftReed."],
+            ["docs/web-apps", "Browser applications", "State, view, messages; your own design", "Build browser applications in SoftReed", "Build browser apps without JavaScript or a framework: state, view and messages in SoftReed, your own CSS, and one HTML file for any web host."],
+            ["docs/backend", "Backend applications", "Routes, SQLite, accounts, limits, going public", "Build backend applications in SoftReed", "Build a backend with SoftReed: HTTP routes, a SQLite database, accounts with hashed passwords, limits for each visitor, and going public behind a proxy."],
+            ["docs/ai-apps", "Apps with an AI service", "The key stays on the server", "Build apps that use an AI service", "Connect a SoftReed app to an AI service: the key stays on your server, and the answer appears in the browser while it is written."],
+            ["examples", "Examples", "Eleven programs with all their code", "SoftReed example programs with code", "Eleven complete SoftReed programs to read, copy and run: from hello world to browser apps, a notes service with accounts, and a chat with an AI service."],
         ]),
-        group("Tools", [
-            ["docs/commands", "All commands", "Everything that <code>reed</code> can do"],
-            ["docs/tools", "Testing and debugging", "Tests, lint, debugger, documentation"],
-            ["docs/vscode", "VS Code", "Errors while you type, F5, all tests"],
-            ["docs/packages", "Packages", "From folders and Git, with versions"],
-            ["docs/ai-context", "For AI assistants", "One file to give to an assistant"],
+        group("Tools", "Guides", [
+            ["docs/install", "Install", "Windows and Linux, step by step, and how to remove it again", "Install SoftReed on Windows and Linux", "Install, check, upgrade and remove SoftReed on Windows and Linux, use it without the internet, or build it from its sources. With troubleshooting."],
+            ["docs/commands", "All commands", "Everything that <code>reed</code> can do", "All commands of reed", "Every command of the SoftReed program reed: run, check, test, fmt, lint, build, new, add, doc, doctor, upgrade and more, with their options."],
+            ["docs/testing", "Built-in testing", "Test blocks in the language, one command to run them", "Built-in testing in SoftReed", "SoftReed has testing in the language: write test blocks beside your code and run them with reed test. No library, no configuration, no second tool."],
+            ["docs/tools", "Debugger and linter", "Find a mistake, find a risk, one file for everybody", "Debugger, linter and tools of SoftReed", "Stop a SoftReed program at any line, look at its values, find risks with the linter, and turn a project into one executable file."],
+            ["docs/vscode", "VS Code", "Errors while you type, F5, all tests", "SoftReed in VS Code", "The SoftReed extension for VS Code: colors, errors while you type, completion, rename, formatting, the debugger with F5, and a panel for tests."],
+            ["docs/packages", "Packages", "From folders and Git, with versions", "Packages and versions in SoftReed", "Use and publish SoftReed packages from Git or a folder. Versions, the lock file with a commit and a SHA-256, and what a package may do."],
+            ["docs/ai-context", "For AI assistants", "One file to give to an assistant", "SoftReed for AI assistants", "One document that teaches an AI assistant to write correct SoftReed: the rules it gets wrong, the library in short, and tested examples."],
         ]),
-        group("Trust", [
-            ["docs/features", "What works today", "Available, experimental, planned, not supported"],
-            ["SECURITY", "Security policy", "What counts, and where to report it"],
-            ["docs/security-model", "Security model", "What a program may do, and who might attack"],
-            ["docs/security-assessment", "Security of releases", "What was looked at, and what is open"],
-            ["docs/known-limitations", "Known limitations", "What is missing, all of it"],
-            ["docs/test-report", "Test report", "What was really run, and where"],
-            ["docs/benchmarks", "Benchmarks", "Against Python, Lua, Go, Rust and TypeScript"],
+        group("Trust", "Project", [
+            ["docs/features", "What works today", "Available, experimental, planned, not supported", "What works in SoftReed today", "Every feature of SoftReed with an honest state: available, experimental, planned or not supported, for the language, for apps and for each system."],
+            ["docs/known-limitations", "Known limitations", "What is missing, all of it", "Known limitations of SoftReed", "Everything that SoftReed cannot do yet, or does badly: in the language, the library, the tools, the browser, speed, and what nobody has tested."],
+            ["security", "Security", "What was checked, what is open, where to report", "Security of SoftReed", "What was checked in SoftReed, which risks are open, what counts as a vulnerability, and how to report one. No independent review has happened yet."],
+            ["docs/security-model", "Security model", "What a program may do, and who might attack", "Security model: permissions and limits", "Files, network and other programs are closed until you allow them. What SoftReed protects, against whom, and what it does not protect."],
+            ["docs/quality", "How it is tested", "Tests, attacks, and what nobody has tried", "How SoftReed is tested", "The tests and attacks that SoftReed goes through before a release, how to repeat them, and a plain list of what has never been tested."],
+            ["docs/benchmarks", "Benchmarks", "Against Python, Lua, Go, Rust and TypeScript", "SoftReed benchmarks against other languages", "How fast SoftReed is next to Python, Lua, Go, Rust and TypeScript, with the programs, the computer, the method and the results that look bad."],
         ]),
-        group("Project", [
-            ["docs/comparison", "Next to other languages", "What others do better, and what not"],
-            ["docs/roadmap", "Roadmap", "What comes next, and what may never"],
-            ["docs/release-notes", "Release notes", "This candidate in short"],
-            ["CHANGELOG", "Changelog", "Every change"],
-            ["docs/migrating", "Moving to a new version", "What to change in your programs"],
-            ["docs/compatibility", "Compatibility", "What stays the same, and for how long"],
-            ["CONTRIBUTING", "Contributing", "How to help"],
-            ["docs/adr/index", "Decisions", "Why it is as it is"],
-            ["licence", "Licences", "MIT or Apache-2.0"],
+        group("Project", "Project", [
+            ["docs/about", "What it is, and why", "What is different, who it is for, and who should wait", "What is SoftReed? A new programming language", "SoftReed is a new, statically typed programming language for the terminal, the browser and the server. What is different, who it is for, who should wait."],
+            ["docs/comparison", "Next to other languages", "What others do better, and what not", "SoftReed compared with other languages", "SoftReed next to Rust, Go, Python, TypeScript, Kotlin, Swift and C#: what each does better, what people struggle with, and what SoftReed took from it."],
+            ["docs/architecture", "How it works inside", "From text to a running program, in Rust", "How SoftReed works inside: written in Rust", "SoftReed is a programming language written in Rust. How its compiler, bytecode machine and WebAssembly build turn a text file into a running program."],
+            ["docs/decisions", "Design decisions", "Why it is as it is", "Design decisions behind SoftReed", "Why SoftReed has no null, no async and no garbage collector, why it is an interpreter, and what was rejected: every design decision with its reasons."],
+            ["docs/roadmap", "Roadmap", "What comes next, and what may never", "SoftReed roadmap", "What must happen before SoftReed 0.1.0 and before 1.0, what comes later, and what is not planned."],
+            ["docs/release-notes", "What is in 0.1.0", "The first public version, not released yet", "What is in SoftReed 0.1.0", "What the first public version of SoftReed contains, and what to know before using it. Version 0.1.0 is being prepared and not released yet."],
+            ["docs/versions", "Versions", "What may change, and on which systems it was tried", "Versions and compatibility of SoftReed", "How SoftReed counts versions, why the first public one is 0.1.0, what may change between two of them, and what is promised from 1.0 on."],
+            ["contributing", "Contributing", "How to help", "Contribute to SoftReed", "How to report a mistake, suggest an idea or send code to SoftReed: the checks to run first, and what every change needs."],
+            ["docs/brand", "Name and sign", "The logo, the colors, the letters", "SoftReed logo and colors", "The SoftReed sign, its colors and typefaces, how to use them, and where the files are."],
+            ["licence", "Licences", "MIT or Apache-2.0", "Licences of SoftReed", "SoftReed is free under MIT or Apache-2.0, your choice. The full texts, and the licences of the software it contains."],
         ]),
     ]
 }
 
+/// The pages that are not documents: address, title, description.
+pub fn places() -> List[Entry] {
+    group("", "", [
+        ["index", "", "", "SoftReed: a typed language for terminal, web and server", "SoftReed is a small, statically typed programming language. One program checks, runs, tests and builds terminal tools, browser apps and web services."],
+        ["learn", "Learn", "", "Learn SoftReed: where to begin", "Learn SoftReed at your own level: a course for a first programming language, a quick start for people who already code, and guides for what you want to build."],
+        ["docs", "Documents", "", "SoftReed language documentation", "The complete documentation of the SoftReed programming language: tutorials, guides, the specification, the standard library, tools and security."],
+        ["download", "Download", "", "Download SoftReed for Windows and Linux", "What SoftReed 0.1.0 contains, which systems it supports, how it is installed, checked and updated, and the first program. The release is being prepared."],
+        ["playground", "Playground", "", "SoftReed Playground: try it in the browser", "Write and run SoftReed in your browser. Nothing is installed and nothing is sent to a server. With examples to change."],
+        ["search", "Search", "", "Search the SoftReed documentation", "Search all guides, the reference, the examples and the project pages of SoftReed. The search runs in your browser."],
+        ["404", "Not found", "", "Page not found", "There is no page at this address. The search and the list of all documents lead further."],
+    ]).entries
+}
+
 pub struct Site {
     pub version: Str
-    /// The address of the site, for search engines only.
+    /// Is that version published? Then the pages offer its files.
+    pub released: Bool
+    /// `https://...`, without a `/` at the end.
     pub base: Str
     /// A changed style must not meet an old one that a browser kept.
     pub mark: Str
+    /// Tells search engines to leave a test address out.
+    pub preview: Bool
 }
 
-/// `../` as often as needed to come from `file` to the start.
-pub fn up(file: Str) -> Str { "../".repeat(file.split("/").len() - 1) }
+/// The address of a page: `/docs/types`. No ending, on any server.
+pub fn url(file: Str) -> Str { if file == "index" { "/" } else { "/{file}" } }
+
+fn link(file: Str, target: Str, label: Str, current: Str) -> Str { "<a href='{url(target)}'{if target == file { " aria-current='page'" } else { current }}>{label}</a>" }
+
+fn group_of(file: Str) -> Group? { groups().find(fn(g) { g.entries.any(fn(e) { e.file == file }) }) }
 
 /// The few places that everybody needs.
-fn main_links(file: Str, u: Str) -> Str {
-    let entry = fn(target: Str, label: Str, on: Bool) { "<a href='{u}{target}.html'{if on { " aria-current='true'" } else { "" }}>{label}</a>" }
-    let learning = ["docs/getting-started", "docs/tutorials", "docs/syntax", "docs/about"].contains(file)
+fn main_links(file: Str) -> Str {
+    let inside = fn(name: Str) { match group_of(file) { some(g) => g.name == name, none => false } }
+    let learning = file == "learn" or inside("Learn")
+    let entry = fn(target: Str, label: Str, on: Bool) { link(file, target, label, if on { " aria-current='true'" } else { "" }) }
     "".join([
-        entry("docs/getting-started", "Learn", learning),
-        entry("docs/index", "Documents", file.starts_with("docs/") and not learning and file != "docs/library"),
-        entry("docs/library", "Library", file == "docs/library"),
-        entry("examples/index", "Examples", file.starts_with("examples/")),
-        entry("try", "Playground", file == "try"),
-        entry("download", "Download", file == "download"),
+        entry("learn", "Learn", learning),
+        entry("docs", "Docs", group_of(file).is_some() and not learning and file != "docs/library" and file != "examples"),
+        entry("docs/library", "Library", false),
+        entry("examples", "Examples", file.starts_with("examples/")),
+        entry("playground", "Playground", false),
+        entry("download", "Download", false),
     ])
 }
 
-fn columns(file: Str, u: Str) -> Str {
-    "".join(groups().map(fn(g) {
-        let links = "".join(g.entries.map(fn(e) { "<li><a href='{u}{e.file}.html'{if e.file == file { " aria-current='page'" } else { "" }}>{e.label}</a></li>" }))
-        "<div><h2>{g.name}</h2><ul>{links}</ul></div>"
-    }))
-}
-
-/// A form without a script: the browser opens `search.html?q=...`, and the app there reads it.
-fn find_form(u: Str, id: Str) -> Str {
-    "<form class='find' role='search' aria-label='{if id == "q" { "All documents" } else { "All documents, menu" }}' action='{u}search.html' method='get'><label class='sr' for='{id}'>Search all documents</label><input id='{id}' name='q' type='search' placeholder='Search' autocomplete='off' maxlength='200'></form>"
+fn columns() -> Str {
+    "".join(groups().map(fn(g) { "<div><h2>{g.name}</h2><ul>{"".join(g.entries.map(fn(e) { "<li>{link("", e.file, e.label, "")}</li>" }))}</ul></div>" }))
 }
 
 /// The groups of documents; the one with this page is open.
-fn folded(file: Str, u: Str) -> Str {
+fn folded(file: Str) -> Str {
     "".join(groups().map(fn(g) {
         let here = g.entries.any(fn(e) { e.file == file })
-        let links = "".join(g.entries.map(fn(e) { "<li><a href='{u}{e.file}.html'{if e.file == file { " aria-current='page'" } else { "" }}>{e.label}</a></li>" }))
+        let links = "".join(g.entries.map(fn(e) { "<li>{link(file, e.file, e.label, "")}</li>" }))
         "<details{if here { " open" } else { "" }}><summary>{g.name}</summary><ul>{links}</ul></details>"
     }))
 }
 
-/// The menu of small screens opens and closes without a script: `popover` is a part of HTML.
-fn header(file: Str, u: Str, light: Bool) -> Str {
-    let dark = "{u}brand/logo-dark.svg"
-    let logo = if light { "<picture><source srcset='{dark}' media='(prefers-color-scheme: dark)'><img src='{u}brand/logo.svg' width='152' height='37' alt='SoftReed, start page'></picture>" } else { "<img src='{dark}' width='152' height='37' alt='SoftReed, start page'>" }
+/// The place for the search app. Without JavaScript the form in it leads to `/search`.
+/// `use` waits with loading until somebody wants to search.
+pub fn search_place(id: Str, use: Bool) -> Str {
+    let how = if use { " data-start='use' data-keys" } else { "" }
+    "<div class='seeker' data-reed-part='search'{how}><form class='search' role='search' action='/search' method='get'><label class='field' for='{id}'><span>Search SoftReed</span><input id='{id}' name='q' type='search' autocomplete='off' maxlength='200'{if use { " autofocus" } else { "" }}></label><p class='note'>Press Enter to search.</p></form></div>"
+}
+
+/// The menu of small screens and the search open and close without a script: `popover` is a part of HTML.
+fn header(file: Str, light: Bool) -> Str {
+    let dark = "/brand/logo-dark.svg"
+    let logo = if light { "<picture><source srcset='{dark}' media='(prefers-color-scheme: dark)'><img src='/brand/logo.svg' width='152' height='37' alt='SoftReed, start page'></picture>" } else { "<img src='{dark}' width='152' height='37' alt='SoftReed, start page'>" }
     "\n".join([
         "<header class='top'><div class='wide'>",
-        "<a class='brand' href='{u}index.html'>{logo}</a>",
-        "<nav class='menu' aria-label='Main menu'>{main_links(file, u)}</nav>",
-        find_form(u, "q"),
+        "<a class='brand' href='/'>{logo}</a>",
+        "<nav class='menu' aria-label='Main menu'>{main_links(file)}</nav>",
+        "<button class='seek' type='button' popovertarget='find' aria-keyshortcuts='/ Control+K'>Search<kbd>/</kbd></button>",
         "<button class='burger' type='button' popovertarget='all'>Menu</button>",
         "</div></header>",
+        "<div id='find' class='finder' popover role='dialog' aria-label='Search'><button class='close' type='button' popovertarget='find' popovertargetaction='hide'>Close</button>{search_place("q", true)}</div>",
         "<div id='all' class='panel side' popover><div class='wide'>",
-        find_form(u, "q2"),
-        "<nav class='quick' aria-label='Main places'>{main_links(file, u)}</nav>",
-        "<nav aria-label='All documents'>{folded(file, u)}</nav>",
+        "<nav class='quick' aria-label='Main places'>{main_links(file)}</nav>",
+        "<nav aria-label='All documents, menu'>{folded(file)}</nav>",
         "</div></div>",
     ])
 }
 
-fn foot(site: Site, u: Str) -> Str {
+fn foot(site: Site) -> Str {
+    let state = if site.released { "Version {site.version}." } else { "Version {site.version} is being prepared and not released yet." }
     "\n".join([
         "<footer class='foot'><div class='wide'>",
-        "<div class='about'><img src='{u}brand/logo-dark.svg' width='176' height='43' alt='SoftReed' loading='lazy'>",
-        "<p>A small typed language and everything around it, in one program. Free under MIT or Apache-2.0.</p>",
-        "<p>Version {site.version}, a release candidate. <a href='{u}docs/features.html'>What works today</a></p></div>",
-        "<nav class='columns' aria-label='All pages'>{columns("", u)}</nav>",
-        "<p class='small-print'>This site is made by <a href='{u}docs/adr/0037-website.html'>a SoftReed program</a>. No cookies, nothing from other servers, nobody is counted.</p>",
+        "<div class='about'><img src='/brand/logo-dark.svg' width='176' height='43' alt='SoftReed' loading='lazy'>",
+        "<p>A small, statically typed programming language with all its tools in one program. Free under MIT or Apache-2.0.</p>",
+        "<p>{state} <a href='/docs/features'>What works today</a></p></div>",
+        "<nav class='columns' aria-label='All pages'>{columns()}</nav>",
+        "<p class='small-print'>This site is made by <a href='/docs/decisions#37-the-website-is-written-in-softreed'>a SoftReed program</a>, and so is its search. No cookies, nothing from other servers, nobody is counted.</p>",
         "</div></footer>",
     ])
 }
@@ -153,25 +181,64 @@ fn foot(site: Site, u: Str) -> Str {
 /// All documents, with a line about each.
 pub fn overview() -> markdown.Page {
     let parts = "".join(groups().map(fn(g) {
-        let rows = "".join(g.entries.map(fn(e) { "<li><a href='../{e.file}.html'>{e.label}</a><span>{e.about}</span></li>" }))
+        let rows = "".join(g.entries.map(fn(e) { "<li><a href='{url(e.file)}'>{e.label}</a><span>{e.about}</span></li>" }))
         "<h2 id='{g.name.lower()}'>{g.name}</h2><ul class='index'>{rows}</ul>"
     }))
     markdown.Page {
-        title: "Documents",
-        html: "<h1 id='documents'>Documents</h1><p>New here? <a href='getting-started.html'>Getting started</a>. In a hurry? <a href='syntax.html'>The syntax on one page</a>. Every document is also in each package and works offline.</p>{parts}",
+        title: "Documentation",
+        html: "<h1 id='documentation'>SoftReed documentation</h1><p>Everything about the SoftReed programming language: how to learn it, its exact rules, its library and tools, what you can build, and what it cannot do yet.</p><p>New here? Begin with <a href='/learn'>Learn SoftReed</a>. Looking for one thing? Press <kbd>/</kbd> to search. In a hurry? <a href='/docs/syntax'>The syntax on one page</a>. Every document is also in each package and works without the internet, and the code in them is run by our tests.</p>{parts}",
         headings: groups().map(fn(g) { markdown.Heading { level: 2, text: g.name, id: g.name.lower() } })
     }
 }
 
-/// A whole page. `file` is its place without the ending.
-pub fn page(site: Site, file: Str, title: Str, about: Str, class: Str, body: Str) -> Str {
-    let u = if file == "404" { "/" } else { up(file) }
-    // The strictest rule there is: no script at all, from nobody. Only the search, the
-    // playground and the example apps are programs, and they have a rule of their own.
-    // One page shows the playground, a page of this site, inside a frame.
-    let frames = if file == "try" { " frame-src 'self';" } else { "" }
-    let rule = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self';{frames} base-uri 'none'; form-action 'self'"
-    let name = if file == "index" { title } else { "{title} | SoftReed" }
+/// Facts for search engines. Only what the page says as well.
+fn facts(site: Site, file: Str, e: Entry, trail: List[Entry]) -> Str {
+    let language = json.of(["@type": "ComputerLanguage", "name": "SoftReed", "url": "{site.base}/"])
+    var parts: List[json.Json] = []
+    if file == "index" {
+        parts.push(json.of(["@context": "https://schema.org", "@type": "WebSite", "name": "SoftReed", "url": "{site.base}/", "description": e.description, "inLanguage": "en"]))
+        parts.push(json.of(["@context": "https://schema.org", "@type": "ComputerLanguage", "name": "SoftReed", "alternateName": "reed", "url": "{site.base}/", "description": e.description]))
+    } else if file.starts_with("docs/") or file.starts_with("examples/") {
+        parts.push(json.Json.Object([
+            "@context": json.of("https://schema.org"), "@type": json.of("TechArticle"), "headline": json.of(e.title), "description": json.of(e.description),
+            "url": json.of(site.base + url(file)), "inLanguage": json.of("en"), "about": language,
+            "author": json.of(["@type": "Organization", "name": "ARSoft Labs"])
+        ]))
+    }
+    if not trail.is_empty() {
+        var items: List[json.Json] = []
+        for i, t in trail { items.push(json.Json.Object(["@type": json.of("ListItem"), "position": json.of(i + 1), "name": json.of(t.label), "item": json.of(site.base + url(t.file))])) }
+        parts.push(json.Json.Object(["@context": json.of("https://schema.org"), "@type": json.of("BreadcrumbList"), "itemListElement": json.of(items)]))
+    }
+    // Text for machines, not a program: the browser does not run it, and the rule of the page allows it.
+    "\n".join(parts.map(fn(p) { "<script type='application/ld+json'>{p.encode().replace("<", "\\u003c")}</script>" }))
+}
+
+/// The way from the start to a document, as the page shows it.
+fn trail(file: Str, label: Str) -> List[Entry] {
+    let at = fn(f: Str, l: Str) { Entry { file: f, label: l, about: "", title: "", description: "" } }
+    let above = if file.starts_with("examples/") { [at("examples", "Examples")] } else {
+        match group_of(file) {
+            some(g) if g.name == "Learn" => [at("learn", "Learn")]
+            _ => [at("docs", "Docs")]
+        }
+    }
+    above.concat([at(file, label)])
+}
+
+/// Pages that only help to find others, or are programs, are not for search engines.
+fn hidden(file: Str) -> Bool { ["404", "search"].contains(file) }
+
+pub fn page(site: Site, e: Entry, class: Str, way: List[Entry], body: Str) -> Str {
+    let file = e.file
+    // The strictest rule that lets the search work: scripts only from files of this site, the
+    // machine of SoftReed, and nothing written inside a page. Nothing from anybody else.
+    let frames = if file == "playground" { " frame-src 'self';" } else { "" }
+    let rule = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self';{frames} base-uri 'none'; form-action 'self'"
+    let name = if e.title.contains("SoftReed") { e.title } else { "{e.title} | SoftReed" }
+    let title = markdown.escape(name)
+    let about = markdown.escape(e.description)
+    let robots = if site.preview or hidden(file) { ["<meta name='robots' content='noindex, follow'>"] } else { ["<link rel='canonical' href='{site.base}{url(file)}'>", "<meta property='og:url' content='{site.base}{url(file)}'>"] }
     "\n".join([
         "<!doctype html>",
         "<html lang='en'>",
@@ -179,44 +246,56 @@ pub fn page(site: Site, file: Str, title: Str, about: Str, class: Str, body: Str
         "<meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width, initial-scale=1'>",
         "<meta http-equiv='Content-Security-Policy' content=\"{rule}\">",
-        "<title>{markdown.escape(name)}</title>",
-        "<meta name='description' content='{markdown.escape(about)}'>",
-        "<meta property='og:title' content='{markdown.escape(name)}'>",
-        "<meta property='og:description' content='{markdown.escape(about)}'>",
+        "<title>{title}</title>",
+        "<meta name='description' content='{about}'>",
+    ].concat(robots).concat([
+        "<meta property='og:type' content='{if file.starts_with("docs/") { "article" } else { "website" }}'>",
+        "<meta property='og:site_name' content='SoftReed'>",
+        "<meta property='og:title' content='{title}'>",
+        "<meta property='og:description' content='{about}'>",
         "<meta property='og:image' content='{site.base}/brand/social-preview.png'>",
+        "<meta property='og:image:width' content='1280'>",
+        "<meta property='og:image:height' content='640'>",
+        "<meta property='og:image:alt' content='The SoftReed sign and name'>",
+        "<meta name='twitter:card' content='summary_large_image'>",
         "<meta name='theme-color' content='#00432e' media='(prefers-color-scheme: light)'>",
         "<meta name='theme-color' content='#00301f' media='(prefers-color-scheme: dark)'>",
-        "<link rel='icon' href='{u}brand/favicon.svg'>",
-        "<link rel='preload' href='{u}fonts/text.woff2' as='font' type='font/woff2' crossorigin>",
-        "<link rel='preload' href='{u}fonts/head.woff2' as='font' type='font/woff2' crossorigin>",
-        "<link rel='preload' href='{u}fonts/code.woff2' as='font' type='font/woff2' crossorigin>",
-        "<link rel='stylesheet' href='{u}site.css?{site.mark}'>",
+        "<link rel='icon' href='/favicon.ico' sizes='32x32'>",
+        "<link rel='icon' href='/brand/favicon.svg' type='image/svg+xml'>",
+        "<link rel='preload' href='/fonts/text.woff2' as='font' type='font/woff2' crossorigin>",
+        "<link rel='preload' href='/fonts/head.woff2' as='font' type='font/woff2' crossorigin>",
+        "<link rel='stylesheet' href='/site.css?{site.mark}'>",
+        "<script src='/parts/search.js?{site.mark}' defer></script>",
+        facts(site, file, e, way),
         "</head>",
         "<body class='{class}'>",
         "<a class='skip' href='#main'>Skip to the content</a>",
-        header(file, u, class != "home"),
+        header(file, class != "home"),
         body,
-        foot(site, u),
+        foot(site),
         "</body>",
         "</html>",
         "",
-    ])
+    ]))
 }
 
 /// A page of the documentation: the list of all documents, the text, and what is on this page.
-pub fn document(site: Site, file: Str, p: markdown.Page) -> Str {
-    let u = up(file)
+pub fn document(site: Site, e: Entry, p: markdown.Page) -> Str {
+    let file = e.file
     let all = groups().flat_map(fn(g) { g.entries })
     let at = place_of(all, file)
-    let own = fn(g: Group) { g.entries.any(fn(e) { e.file == file }) }
     // At most twenty, so that the list fits beside the text and needs no bar of its own.
     let parts = p.headings.filter(fn(h) { h.level == 2 }).take(20)
     let on_page = if parts.len() < 2 { "" } else {
         "<nav class='parts' aria-label='On this page'><h2>On this page</h2><ul>{"".join(parts.map(fn(h) { "<li><a href='#{h.id}'>{markdown.escape(h.text)}</a></li>" }))}</ul></nav>"
     }
-    let place = match groups().find(own) { some(g) => "<p class='place'>{g.name}</p>", none if file.starts_with("examples/") => "<p class='place'><a href='{u}examples/index.html'>Examples</a></p>", none if file == "docs/index" => "", none => "<p class='place'><a href='{u}docs/adr/index.html'>Project</a></p>" }
+    let hub = file == "docs" or file == "learn"
+    let way = if hub { [] } else { trail(file, e.label) }
+    let crumbs = if hub { "" } else {
+        "<nav class='place' aria-label='You are here'><ol>{"".join(way.map(fn(t) { "<li>{if t.file == file { "<span aria-current='page'>{t.label}</span>" } else { "<a href='{url(t.file)}'>{t.label}</a>" }}</li>" }))}</ol></nav>"
+    }
     let near = fn(e: Entry?, word: Str, class: Str) {
-        match e { some(e) => "<a class='{class}' href='{u}{e.file}.html'><span>{word}</span>{e.label}</a>", none => "<span></span>" }
+        match e { some(e) => "<a class='{class}' href='{url(e.file)}'><span>{word}</span>{e.label}</a>", none => "<span></span>" }
     }
     let around = match at {
         some(i) => "<nav class='near' aria-label='Neighbours'>{near(all.get(i - 1), "Before", "before")}{near(all.get(i + 1), "Next", "next")}</nav>"
@@ -225,11 +304,11 @@ pub fn document(site: Site, file: Str, p: markdown.Page) -> Str {
     let body = "\n".join([
         "<div class='wide docs'>",
         "<aside class='side'>",
-        "<div class='small'><details><summary>All documents</summary><nav aria-label='Documents, small screen'>{folded(file, u)}</nav></details></div>",
-        "<nav class='large' aria-label='Documents'>{folded(file, u)}</nav>",
+        "<div class='small'><details><summary>All documents</summary><nav aria-label='Documents, small screen'>{folded(file)}</nav></details></div>",
+        "<nav class='large' aria-label='Documents'>{folded(file)}</nav>",
         "</aside>",
         "<main id='main'><article>",
-        place,
+        crumbs,
         p.html,
         "</article>",
         around,
@@ -237,15 +316,7 @@ pub fn document(site: Site, file: Str, p: markdown.Page) -> Str {
         on_page,
         "</div>",
     ])
-    page(site, file, p.title, about(p.html), "docs-page", body)
-}
-
-/// The first paragraph, for search engines.
-pub fn about(html: Str) -> Str {
-    let start = html.find("<p>") ?? 0
-    let rest = html.slice(start, html.len().min(start + 900))
-    let text = markdown.plain(rest.slice(0, rest.find("</p>") ?? rest.len()))
-    if text.len() > 155 { "{text.slice(0, 152)}..." } else { text }
+    page(site, e, "docs-page", way, body)
 }
 
 fn place_of(all: List[Entry], file: Str) -> Int? {
@@ -253,11 +324,23 @@ fn place_of(all: List[Entry], file: Str) -> Int? {
     none
 }
 
-test "the way up" {
-    assert_eq(up("index"), "")
-    assert_eq(up("docs/adr/0001-rust"), "../../")
+test "addresses have no ending" {
+    assert_eq(url("index"), "/")
+    assert_eq(url("docs/types"), "/docs/types")
 }
-test "every document is in the menu once" {
-    let all = groups().flat_map(fn(g) { g.entries.map(fn(e) { e.file }) })
-    assert_eq(all.len(), all.unique().len())
+test "every document is in the menu once, with a title and a description of its own" {
+    let all = groups().flat_map(fn(g) { g.entries }).concat(places())
+    assert_eq(all.len(), all.map(fn(e) { e.file }).unique().len())
+    assert_eq(all.len(), all.map(fn(e) { e.title }).unique().len())
+    assert_eq(all.len(), all.map(fn(e) { e.description }).unique().len())
+    for e in all {
+        // What a search engine shows is cut off near 60 and 160 signs.
+        if e.title.len() < 10 or e.title.len() > 60 { panic("title of {e.file}: {e.title.len()}") }
+        if e.description.len() < 70 or e.description.len() > 160 { panic("description of {e.file}: {e.description.len()}") }
+    }
+}
+test "the way to a document" {
+    assert_eq(trail("docs/types", "Types").map(fn(e) { e.file }), ["docs", "docs/types"])
+    assert_eq(trail("docs/syntax", "Syntax").map(fn(e) { e.file }), ["learn", "docs/syntax"])
+    assert_eq(trail("examples/chat", "Chat").map(fn(e) { e.file }), ["examples", "examples/chat"])
 }

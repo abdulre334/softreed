@@ -36,6 +36,13 @@ pub struct Node[M] {
     /// on a page with something to read first it takes the reading place away.
     pub fn with_cursor(self) -> Node[M] { self.with(Attr.Set("cursor", "")) }
 
+    /// The arrow keys go up and down through the field and the links inside, and Enter in the field
+    /// opens the first link: for a search with a list of results.
+    pub fn with_arrows(self) -> Node[M] { self.with(Attr.Set("arrows", "")) }
+    /// When the text inside changes, it is read aloud to people who cannot see it: how many results
+    /// there are, that something was saved. Not for much text.
+    pub fn announced(self) -> Node[M] { self.with(Attr.Set("role", "status")) }
+
     fn with(self, attr: Attr[M]) -> Node[M] {
         if self.tag == "" { return self }
         var n = self
@@ -199,6 +206,8 @@ pub fn alert[M](text: Str) -> Node[M] {
 pub fn link[M](label: Str, address: Str) -> Node[M] {
     element("a", [Attr.Set("href", address)], [plain(label)])
 }
+/// A link around several things: a picture with its name, a result with a line about it.
+pub fn link_around[M](address: Str, items: List[Node[M]]) -> Node[M] { element("a", [Attr.Set("href", address)], items) }
 /// Leads to another address of this app, for example `/projects/3`. Needs `web.launch`.
 pub fn link_to[M](label: Str, path: Str) -> Node[M] {
     element("a", [Attr.Set("href", "#" + path)], [plain(label)])

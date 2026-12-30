@@ -1,0 +1,117 @@
+// The download page. Without a release it says what is coming and what can be done today.
+// Files are only offered with `release=FOLDER`, and only if their SHA-256 is the right one.
+import highlight
+import home
+import layout
+import std.crypto
+import std.fs
+
+pub struct File {
+    pub kind: Str
+    pub name: Str
+    pub size: Str
+    pub sum: Str
+}
+
+const kinds = [
+    "-windows-x86_64-setup.exe": "Windows, installer",
+    "-windows-x86_64-portable.zip": "Windows, portable: changes nothing on the computer",
+    "-linux-x86_64.deb": "Debian, Ubuntu, Mint",
+    "-linux-x86_64.rpm": "Fedora, RHEL",
+    "-linux-x86_64.tar.gz": "Linux, any",
+    "-linux-aarch64.tar.gz": "Linux on ARM, tested in an emulator only",
+    "-vscode.vsix": "The extension for VS Code alone",
+    "-source.zip": "The sources with their whole history",
+]
+
+/// The files of a release, compared with its list of sums.
+pub fn files(folder: Str, version: Str) -> Result[List[File]] {
+    var out: List[File] = []
+    let sums = fs.read_text("{folder}/SHA256SUMS.txt")?.lines()
+    for end, text in kinds {
+        let name = "softreed-{version}{end}"
+        if fs.exists("{folder}/{name}") {
+            let data = fs.read_bytes("{folder}/{name}")?
+            let sum = crypto.sha256_bytes(data).hex()
+            if not sums.contains("{sum}  {name}") { return fail("{name} is not the file that SHA256SUMS.txt names") }
+            out.push(File { kind: text, name: name, size: "{(data.len().to_float() / 1000000.0).fixed(1)} MB", sum: sum })
+        }
+    }
+    if out.is_empty() { return fail("{folder} has no files of version {version}") }
+    ok(out)
+}
+
+fn step(text: Str, code: Str) -> Str { "<li><p>{text}</p>{if code == "" { "" } else { highlight.block(code, "text") }}</li>" }
+
+/// How to install, for each system.
+fn systems(v: Str) -> Str {
+    let one = fn(name: Str, state: Str, about: Str, steps: List[Str]) {
+        "<section class='system'><div><h3>{name}</h3>{home.state(state)}</div><div><p>{about}</p><ol class='steps'>{"".join(steps)}</ol></div></section>"
+    }
+    "".join([
+        one("Windows", "Experimental", "The files are not signed, so Windows warns and may refuse them. Do not switch your protection off for it.", [
+            step("Compare the SHA-256 of the file with the one on this page.", "(Get-FileHash softreed-{v}-windows-x86_64-setup.exe).Hash.ToLower()"),
+            step("Start the installer with a double click. It needs no administrator and changes nothing for other accounts. If VS Code is there, it offers the extension.", ""),
+            step("Open a <strong>new</strong> terminal, and go on with <a href='#check'>the check</a>.", ""),
+        ]),
+        one("Linux", "Available", "The package for your system, or the archive if you have no administrator.", [
+            step("Compare the SHA-256.", "sha256sum softreed-{v}-linux-x86_64.deb"),
+            step("Debian, Ubuntu, Mint:", "sudo apt install ./softreed-{v}-linux-x86_64.deb"),
+            step("Fedora, RHEL:", "sudo dnf install ./softreed-{v}-linux-x86_64.rpm"),
+            step("Any other, without root:", "tar xf softreed-{v}-linux-x86_64.tar.gz\ncd softreed-{v}-linux-x86_64\n./install.sh"),
+        ]),
+        one("macOS", "Planned", "The sources compile, but nobody has run them on a Mac, so there is no package. <a href='/docs/install#build-it-yourself'>Build it yourself</a>, if you want to be the first.", []).replace("<ol class='steps'></ol>", ""),
+    ])
+}
+
+fn row(cells: List[Str]) -> Str {
+    let names = ["System", "What you need", "State"]
+    var out = ""
+    for i, c in cells { out += "<td data-name='{names[i]}'>{c}</td>" }
+    "<tr>{out}</tr>"
+}
+
+pub fn body(site: layout.Site, all: List[File]) -> Str {
+    let v = site.version
+    let top = if all.is_empty() {
+        "\n".join([
+            "<p class='lead'>SoftReed is a statically typed programming language with all its tools in one program. Its first public version, {v}, is being prepared.</p>",
+            "<div class='notice'><h2>Version {v} is not released yet</h2><p>The installers and packages are built and tested on Linux. Before anybody can download them, the installer must pass on a real Windows computer, and the project needs a public address for its files and for reports about security. <a href='/docs/roadmap#before-010'>What is missing</a></p><p>On the day of the release the files appear here, each with its SHA-256.</p></div>",
+            "<h2 class='today'>What you can do today</h2>",
+            "<ul class='index'><li><a href='/playground'>Write and run SoftReed in the browser</a><span>The real compiler, compiled to WebAssembly. Nothing to install, nothing is sent</span></li><li><a href='/learn'>Learn the language</a><span>From your first program to a service with a database</span></li><li><a href='/docs/release-notes'>Read what {v} contains</a><span>And what to know before you use it</span></li></ul>",
+        ])
+    } else {
+        "\n".join([
+            "<p class='lead'>SoftReed {v}: a statically typed programming language with all its tools in one program.</p>",
+            "<ul class='rows'>{"".join(all.map(fn(f) { "<li><a href='/files/{f.name}' download><strong>{f.kind}</strong><span>{f.name}</span><em>{f.size}</em></a><code class='hash'>{f.sum}</code></li>" }))}</ul>",
+            "<p class='after'>The long number is the SHA-256 of a file. Compare it before you start the file: <a href='/docs/install#is-it-the-right-file'>how</a>. All of them are in <a href='/files/SHA256SUMS.txt'>SHA256SUMS.txt</a>.</p>",
+        ])
+    }
+    let will = if all.is_empty() { "will contain" } else { "contains" }
+    let inside = [
+        ["Compiler and runner", "<code>reed</code>, one program of about 10 MB. It checks and runs your code"],
+        ["Standard library", "text, files, JSON, CSV, dates, HTTP, SQLite, cryptography, apps in the browser"],
+        ["Tools", "tests, formatter, linter, debugger, documentation, packages from Git"],
+        ["VS Code extension", "inside the program: <code>reed vscode</code> installs it"],
+        ["All documents", "as pages that open without the internet, and eleven examples"],
+    ]
+    "\n".join([
+        "<main id='main'><section class='band first'><div class='wide'><h1>Download SoftReed</h1>{top}</div></section>",
+        "<section class='band mist'><div class='wide pair'><div class='copy'><h2 id='inside'>What version {v} {will}</h2><p>One download brings all of it. You need no Rust, no Node.js, no database and no account.</p></div><dl class='facts'>{"".join(inside.map(fn(i) { "<div><dt>{i[0]}</dt><dd>{i[1]}</dd></div>" }))}</dl></div></section>",
+        "<section class='band'><div class='wide'><div class='head'><h2 id='systems'>Supported systems</h2><p>Four words for the state of things, the same everywhere on this site: <a href='/docs/features'>available, experimental, planned, not supported</a>.</p></div>",
+        "<div class='table'><table><thead><tr><th scope='col'>System</th><th scope='col'>What you need</th><th scope='col'>State</th></tr></thead><tbody>",
+        row(["Windows 10 and 11", "64-bit Intel or AMD, no administrator", "{home.state("Experimental")} An earlier internal build passed on one real computer; {v} ran under Wine only"]),
+        row(["Linux", "64-bit Intel or AMD, glibc 2.28 or newer: systems since 2018", "{home.state("Available")} Installed on clean Ubuntu 20.04 and 24.04"]),
+        row(["Linux on ARM", "64-bit, glibc 2.28 or newer", "{home.state("Experimental")} Tested in an emulator"]),
+        row(["macOS", "", "{home.state("Planned")} No package"]),
+        "</tbody></table></div><p class='after'>About 30 MB on the disk with all documents. Git is only needed for packages from others, Chrome only to open apps for the browser. Not supported: 32-bit systems and Alpine Linux.</p></div></section>",
+        "<section class='band mist'><div class='wide'><div class='head'><h2 id='install'>How it is installed</h2><p>{if all.is_empty() { "So that you know what to expect. " } else { "" }}Everything with its details is in <a href='/docs/install'>the installation guide</a>.</p></div>{systems(v)}</div></section>",
+        "<section class='band'><div class='wide'><div class='two'><div><h2 id='check'>Check that it works</h2><p>The first command shows the version, the second looks at the whole installation and says how to correct what is wrong. It sends nothing.</p>{highlight.block("$ reed version\nSoftReed {v}\n\n$ reed doctor\npassed   program: ...\npassed   PATH: a terminal starts ...\npassed   compiler, runtime and library: work\n...\nEverything is fine.", "text")}</div>",
+        "<div><h2 id='first'>Your first program</h2><p>This makes a small project with a test, runs it, and runs the test. Then open <code>src/main.reed</code> and change it.</p>{highlight.block("$ reed new hello\n$ cd hello\n$ reed run\nHello, world!\n\n$ reed test\nok    greets by name\n\n1 passed, 0 failed", "text")}<p><a href='/docs/getting-started'>Go on with Getting started</a></p></div></div></div></section>",
+        "<section class='band mist'><div class='wide'><div class='head'><h2 id='later'>Afterwards</h2></div><div class='ways'>",
+        "<div><h3>Updates</h3><p>SoftReed never looks for new versions by itself. You run the new installer, or <code>reed upgrade</code> with the new files. The new version tries itself out first, and <code>reed upgrade --back</code> returns to the old one. <a href='/docs/install#a-new-version'>More</a></p></div>",
+        "<div><h3>Something does not work</h3><p><code>reed doctor</code> names the reason. <a href='/docs/install#troubleshooting'>Troubleshooting</a> has the warnings of Windows, the Path, and VS Code.</p></div>",
+        "<div><h3>Remove it</h3><p>Everything goes, also from the Path. Your projects stay. <a href='/docs/install#remove-it'>How</a></p></div>",
+        "</div></div></section></main>",
+    ])
+}

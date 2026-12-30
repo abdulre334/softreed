@@ -11,6 +11,7 @@ pub struct Shown {
     /// Milliseconds of [SoftReed, Python, Go] for each program of the benchmarks.
     pub speed: List[Speed]
     pub version: Str
+    pub released: Bool
     /// Numbers about this site.
     pub pages: Int
     pub lines: Int
@@ -41,7 +42,7 @@ fn bench(s: Shown) -> Str {
         inputs += "<input type='radio' name='place' id='p{i}'{if i == 0 { " checked" } else { "" }}>"
         labels += "<label for='p{i}'>{p.name}</label>"
         let said = if p.output == "" {
-            "<figure><img src='shots/tea.png' width='760' height='340' alt='The page in Chrome: a field with the code REED, a button that says 4 cups, one more, and the answer 900 cents'></figure>"
+            "<figure><img src='/shots/tea.png' width='760' height='340' alt='The page in Chrome: a field with the code REED, a button that says 4 cups, one more, and the answer 900 cents'></figure>"
         } else { highlight.block(p.output, "text").replace("<pre>", "<pre class='said'>") }
         views += "<div class='place-view v{i}'><p class='file'>{p.name.lower()}.reed</p>{highlight.block(p.code, "reed")}{said}</div>"
     }
@@ -52,7 +53,7 @@ fn says(title: Str, text: Str, message: Str) -> Str { "<div class='says'><div><h
 
 fn facts(all: List[List[Str]]) -> Str { "<dl class='facts'>{"".join(all.map(fn(f) { "<div><dt>{f[0]}</dt><dd>{f[1]}</dd></div>" }))}</dl>" }
 
-fn kind(link: Str, name: Str, text: Str, word: Str) -> Str { "<li><a href='{link}.html'>{name}</a><p>{text}</p>{state(word)}</li>" }
+fn kind(link: Str, name: Str, text: Str, word: Str) -> Str { "<li><a href='/{link}'>{name}</a><p>{text}</p>{state(word)}</li>" }
 
 fn speed(s: Speed) -> Str {
     let most = s.ms.max() ?? 1
@@ -71,7 +72,7 @@ fn list(word: Str, text: Str, items: List[Str]) -> Str {
 }
 
 fn app(file: Str, name: Str, text: Str) -> Str {
-    "<li><a href='apps/{file}.html'><img src='shots/{file}.png' width='720' height='450' alt='' loading='lazy'><strong>{name}</strong></a><p>{text}</p></li>"
+    "<li><a href='/apps/{file}'><img src='/shots/{file}.png' width='720' height='450' alt='' loading='lazy'><strong>{name}</strong></a><p>{text}</p></li>"
 }
 
 pub fn body(s: Shown) -> Str {
@@ -80,21 +81,21 @@ pub fn body(s: Shown) -> Str {
         "<section class='hero on'><svg class='sign-large' viewBox='14 6 38 52' aria-hidden='true'><path d='M14 58V30A24 24 0 0 1 38 6H52L44 18H38A12 12 0 0 0 26 30V58Z'/><path d='M32 58V34A10 10 0 0 1 42 24H52L44 36V58Z'/></svg>",
         "<div class='wide'><div class='words'>",
         "<h1>One language for the terminal, the browser and the server</h1>",
-        "<div><p>SoftReed is small, typed and checked before it runs. One program brings the compiler, the tests, the debugger, the database and the web.</p>",
-        "<p class='do'><a class='main' href='docs/getting-started.html'>Get started</a><a class='second' href='try.html'>Try it in the browser</a></p>",
-        "<p class='version'>{s.version}, a release candidate. <a href='docs/features.html'>What works today</a></p></div></div>",
+        "<div><p>SoftReed is a new, statically typed programming language, checked before it runs. One program brings the compiler, the tests, the debugger, the database and the web.</p>",
+        "<p class='do'><a class='main' href='/learn'>Learn SoftReed</a><a class='second' href='/playground'>Try it in the browser</a></p>",
+        "<p class='version'>{if s.released { "Version {s.version}. <a href='/download'>Download</a>" } else { "Version {s.version} is being prepared. <a href='/download'>What it will contain</a>" }}</p></div></div>",
         bench(s),
         "</div></section>",
         "<p class='wide after-hero'>The function on the left is written once. Choose who uses it. The answers were made by these programs while this page was built.</p>",
         "<section class='band'><div class='wide pair'>",
         "<div class='copy'><h2>Quick as a script, checked like a large project</h2>",
         "<p>Small programs are usually written in a language that starts at once and finds its mistakes late. Languages that find them early ask for a build file, a test library and a formatter first.</p>",
-        "<p>SoftReed is one text file and one command, and still nothing starts that does not fit together. <a href='docs/about.html'>What it is, and who should wait</a></p></div>",
+        "<p>SoftReed is one text file and one command, and still nothing starts that does not fit together. <a href='/docs/about'>What it is, and who should wait</a></p></div>",
         facts([
-            ["No null", "A value that may be missing has another type, <code>Int?</code>. You say what happens then. <a href='docs/types.html'>Types</a>"],
-            ["No forgotten error", "A function that can fail says so, and ignoring it does not compile. <a href='docs/failures.html'>When something fails</a>"],
+            ["No null", "A value that may be missing has another type, <code>Int?</code>. You say what happens then. <a href='/docs/types'>Types</a>"],
+            ["No forgotten error", "A function that can fail says so, and ignoring it does not compile. <a href='/docs/failures'>When something fails</a>"],
             ["No forgotten case", "A <code>match</code> covers everything. Add a variant, and the compiler lists each place that must change."],
-            ["No surprise changes", "Two variables never share a list, not even between processor cores. <a href='docs/memory.html'>Memory</a>"],
+            ["No surprise changes", "Two variables never share a list, not even between processor cores. <a href='/docs/memory'>Memory</a>"],
             ["No silent numbers", "What does not fit into 64 bits stops the program instead of turning into something else."],
         ]),
         "</div></section>",
@@ -102,7 +103,7 @@ pub fn body(s: Shown) -> Str {
         "<div class='head'><h2>The compiler tells you what to write instead</h2><p>These are its real messages. It knows more than a hundred habits from Python, JavaScript, Rust and Go.</p></div>",
         says("You forgot that a name may be missing", "In some languages this starts and fails later. Here the message has the way out.", s.missing),
         says("You come from another language", "It shows how the same is written here.", s.habit),
-        says("Your program wants more than you allowed", "Files, network, settings and other programs are closed until you open them: one folder, one server at a time. <a href='docs/security-model.html'>Security model</a>", s.closed),
+        says("Your program wants more than you allowed", "Files, network, settings and other programs are closed until you open them: one folder, one server at a time. <a href='/docs/security-model'>Security model</a>", s.closed),
         "</div></section>",
         "<section class='band'><div class='wide'>",
         "<div class='head'><h2>What you can build</h2><p>Each of them is an ordinary SoftReed program. The word on the right says how far we trust it ourselves.</p></div>",
@@ -116,14 +117,14 @@ pub fn body(s: Shown) -> Str {
         app("expenses", "Expenses", "Fields, a table and a chart. Keeps its data in your browser."),
         app("calculator", "Calculator", "The smallest one, good to read first."),
         app("signup", "Registration", "Says what is wrong next to the field."),
-        "</ul><p class='after'>These three run in your browser and send nothing anywhere. Their code, and eight more programs, are in the <a href='examples/index.html'>examples</a>.</p>",
+        "</ul><p class='after'>These three run in your browser and send nothing anywhere. Their code, and eight more programs, are in the <a href='/examples'>examples</a>.</p>",
         "</div></section>",
         "<section class='band on'><div class='wide'>",
-        "<div class='head'><h2>Everything is in <code>reed</code></h2><p>About 10 MB, no account, no other tool to install. <a href='docs/commands.html'>All commands</a></p></div>",
+        "<div class='head'><h2>Everything is in <code>reed</code></h2><p>About 10 MB, no account, no other tool to install. <a href='/docs/commands'>All commands</a></p></div>",
         "<dl class='commands'>{"".join([
             ["reed new", "a project: terminal, web, service, AI, package"],
             ["reed run", "checks and starts it"],
-            ["reed test", "all tests, or one"],
+            ["reed test", "all <a href='/docs/testing'>tests</a>, or one"],
             ["reed fmt", "one format for everybody"],
             ["reed lint", "risks and leftovers"],
             ["reed build", "a page, or a program that runs alone"],
@@ -136,30 +137,30 @@ pub fn body(s: Shown) -> Str {
         ].map(fn(c) { "<div><dt>{c[0]}</dt><dd>{c[1]}</dd></div>" }))}</dl>",
         "</div></section>",
         "<section class='band'><div class='wide'>",
-        "<div class='head'><h2>Where it stands</h2><p>No security expert from outside has reviewed it, and almost nobody uses it yet. <a href='docs/features.html'>Every feature with its state</a>, and <a href='docs/known-limitations.html'>everything that is missing</a>.</p></div>",
+        "<div class='head'><h2>Where it stands</h2><p>No security expert from outside has reviewed it, and almost nobody uses it yet. <a href='/docs/features'>Every feature with its state</a>, and <a href='/docs/known-limitations'>everything that is missing</a>.</p></div>",
         "<div class='far'>",
         list("Available", "Tested, and meant to stay", ["The language, tests, modules", "Programs for the terminal", "Files, JSON, CSV, dates, processes", "Linux; Chrome for the apps"]),
-        list("Experimental", "Works, may still change", ["Apps in the browser", "Services and SQLite", "Packages and the debugger", "Windows: only an older candidate ran on a real one"]),
+        list("Experimental", "Works, may still change", ["Apps in the browser", "Services and SQLite", "Packages and the debugger", "Windows: only an earlier internal build ran on a real one"]),
         list("Planned", "Decided, not there", ["Native machine code", "Signed installers", "macOS"]),
         list("Not supported", "Nobody has promised it", ["Windows on the desktop, phone apps", "Other databases, WebSockets", "A central list of packages"]),
         "</div></div></section>",
         "<section class='band mist'><div class='wide'>",
-        "<div class='head'><h2>How fast it is</h2><p>Short bars are better. SoftReed is an interpreter: close to Python in some things, slower in others, and far behind Go when a program only computes. Measured with rc.6; newer ones need up to 6% more.</p></div>",
+        "<div class='head'><h2>How fast it is</h2><p>Short bars are better. SoftReed is an interpreter: close to Python in some things, slower in others, and far behind Go when a program only computes. Measured on 29 December 2026.</p></div>",
         "<div class='speeds'>{"".join(s.speed.map(speed))}</div>",
-        "<p class='after'><a href='docs/benchmarks.html'>All programs, the computer, and how to repeat it</a></p>",
+        "<p class='after'><a href='/docs/benchmarks'>All programs, the computer, and how to repeat it</a></p>",
         "</div></section>",
         "<section class='band on'><div class='wide pair made'>",
         "<div class='copy'><h2>This website is a SoftReed program</h2>",
-        "<p>{s.lines} lines read the documents, color the code, check every link and write {s.pages} pages. The search and the examples are SoftReed apps in your browser. The documents need no script at all.</p>",
-        "<p><a href='docs/adr/0037-website.html'>How it is made, and what SoftReed could not do for it</a></p></div>",
+        "<p>{s.lines} lines read the documents, color the code, check every link and write {s.pages} pages. The search and the examples are SoftReed apps in your browser. Reading needs no script; only the search loads one.</p>",
+        "<p><a href='/docs/decisions#37-the-website-is-written-in-softreed'>How it is made, and what SoftReed could not do for it</a></p></div>",
         "<figure>{highlight.block(s.sample, "reed")}<figcaption>From the program that made this page</figcaption></figure>",
         "</div></section>",
         "<section class='band'><div class='wide'>",
         "<div class='head'><h2>Where to begin</h2></div>",
         "<div class='ways'>",
-        "<div><h3>New to programming</h3><p><a href='docs/getting-started.html'>Getting started</a> takes a quarter of an hour, then <a href='docs/tutorials.html'>three small projects</a>.</p></div>",
-        "<div><h3>From another language</h3><p><a href='docs/syntax.html'>The syntax on one page</a>, and <a href='docs/errors.html#coming-from-another-language'>what is different</a>.</p></div>",
-        "<div><h3>To decide whether it fits</h3><p><a href='docs/comparison.html'>An honest comparison</a>, and what was <a href='docs/test-report.html'>really tested</a>.</p></div>",
+        "<div><h3>New to programming</h3><p><a href='/docs/beginners'>Your first programming language</a> explains everything from the start, then <a href='/docs/tutorials'>three small projects</a>.</p></div>",
+        "<div><h3>From another language</h3><p><a href='/docs/syntax'>The syntax on one page</a>, and <a href='/docs/errors#coming-from-another-language'>what is different</a>.</p></div>",
+        "<div><h3>To decide whether it fits</h3><p><a href='/docs/comparison'>An honest comparison</a>, and what was <a href='/docs/quality'>really tested</a>.</p></div>",
         "</div></div></section>",
         "</main>",
     ])

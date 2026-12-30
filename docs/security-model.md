@@ -77,7 +77,7 @@ Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as
 | Visitor | use up memory, or start a query that never ends | limits for each request that a program cannot ignore | `one_request_cannot_stop_a_server`, `endless_queries_do_not_keep_others_waiting`, `many_large_requests_share_what_there_is` |
 | Visitor | inject SQL or HTML | `?` for values; the page never parses HTML; `reed lint` warns | `tests/system.rs`, Chrome |
 | Page of somebody else | use the login of your visitor | cookies with `SameSite`, JSON must say that it is JSON | `tests/system.rs` |
-| Whoever changes a download | give you another program | SHA-256, if you compare it. **No signature yet** ([more](security-assessment.md)) | `installing_and_the_doctor` |
+| Whoever changes a download | give you another program | SHA-256, if you compare it. **No signature yet** ([more](../SECURITY.md#what-is-open)) | `installing_and_the_doctor` |
 | Author of a source file | crash the compiler or editor | random damage tests | `tests/fuzz.rs` |
 | Author of a page made with `reed build` | send your data somewhere | the list of servers in the page | Chrome |
 

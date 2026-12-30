@@ -48,7 +48,8 @@ def finished(name):
 # Only what Git knows: no databases, reports or finished pages of a test run.
 common = work / "common"
 names = ["examples", "docs", "brand", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.txt"]
-for f in filter(None, run("git", "ls-files", *names, cwd=root, capture_output=True, text=True).stdout.split("\n")):
+# The reports about the time before the first version are for the project, not for users.
+for f in filter(None, run("git", "ls-files", *names, ":!docs/internal", cwd=root, capture_output=True, text=True).stdout.split("\n")):
     (common / f).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(root / f, common / f)
 pages.make(common, root)
@@ -167,7 +168,7 @@ Priority: optional
 Description: programming language for programs, web apps and services
  SoftReed is statically typed and memory-safe. The program reed runs, checks,
  tests, formats, documents and debugs code, makes pages for the browser, and
- serves web services with a database. This is a release candidate.
+ serves web services with a database. This is an early version.
 """)
             name = f"{base}-{system}.deb"
             run("dpkg-deb", "--root-owner-group", "-Zxz", "--build", tree, out / name, stdout=subprocess.DEVNULL)

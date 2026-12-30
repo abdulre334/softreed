@@ -40,9 +40,9 @@ print("{total} minutes")
 - **Nothing without permission.** Files, network, other programs and settings are closed until you open them.
 - **The same language on both sides.** `reed build` makes one `.html` file; `std.server` answers it.
 
-## Status: 1.0.0, release candidate 8
+## Status: preparing 0.1.0
 
-It is tested on Linux and in Chrome. It passed its self-check on one real Windows computer. Some steps remain before 1.0.0 ([what is missing](docs/roadmap.md#before-the-final-100)). Please read before you build on it:
+Version 0.1.0 will be the first public one. **It is not released yet** ([how versions are counted](docs/versions.md)). It is tested on Linux and in Chrome; an earlier internal build passed its self-check on one real Windows computer. Please read before you build on it:
 
 - **Nobody outside the project has reviewed its security.** Do not trust it with data that could hurt people.
 - It is an interpreter: about as fast as Python in some of our [benchmarks](docs/benchmarks.md), two to three times slower in others.
@@ -92,11 +92,13 @@ reed run
 
 ## Documents
 
-**Learn:** [Install](docs/install.md) · [Getting started](docs/getting-started.md) · [Three small projects](docs/tutorials.md) · [Browser apps](docs/web-apps.md) · [Web services](docs/backend.md) · [Several things at once](docs/concurrency.md) · [Tools](docs/tools.md) · [All commands](docs/commands.md) · [Packages](docs/packages.md)
+**Learn:** [Your first programming language](docs/beginners.md) · [Install](docs/install.md) · [Getting started](docs/getting-started.md) · [Three small projects](docs/tutorials.md) · [Browser applications](docs/web-apps.md) · [Backend applications](docs/backend.md) · [Built-in testing](docs/testing.md) · [Several things at once](docs/concurrency.md) · [All commands](docs/commands.md) · [Packages](docs/packages.md)
 
-**Look up:** [Language reference](docs/spec.md) · [Standard library](docs/library.md) · [Limitations](docs/known-limitations.md) · [Test report](docs/test-report.md) · [Security model](docs/security-model.md) · [Security of releases](docs/security-assessment.md) · [Next to other languages](docs/comparison.md) · [Compatibility](docs/compatibility.md) · [Moving to a new version](docs/migrating.md) · [Changelog](CHANGELOG.md)
+**Look up:** [Syntax](docs/syntax.md) · [Specification](docs/spec.md) · [Standard library](docs/library.md) · [What works today](docs/features.md) · [Limitations](docs/known-limitations.md) · [How it is tested](docs/quality.md) · [Security model](docs/security-model.md) · [Next to other languages](docs/comparison.md) · [Versions and compatibility](docs/versions.md) · [What is in 0.1.0](docs/release-notes.md)
 
-**Take part:** [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Decisions](docs/adr) · [Roadmap](docs/roadmap.md) · [Brand](brand/README.md) · [Making a release](docs/releasing.md) · [Is 1.0.0 ready?](docs/release-checklist.md) · [Reporting a security problem](SECURITY.md) · History: [design report](docs/design-report.md), [audit](docs/audit.md)
+**Take part:** [Contributing](CONTRIBUTING.md) · [How it works inside](docs/architecture.md) · [Decisions](docs/decisions.md) · [Roadmap](docs/roadmap.md) · [Brand](brand/README.md) · [Security](SECURITY.md)
+
+**For the people who make releases:** [internal reports](docs/internal) about the builds before 0.1.0: tests, audits, checklists.
 
 ## Licence
 

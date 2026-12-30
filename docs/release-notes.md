@@ -1,30 +1,31 @@
-# SoftReed 1.0.0, release candidate 9
+# What is in SoftReed 0.1.0
 
-SoftReed can now do a whole job: a program in the terminal, an app in the browser, and the service with a database behind it, in one small language and with one program to install.
+**Not released yet.** Version 0.1.0 will be the first one that anybody can download. These notes describe what it contains, so that you can decide now whether it is for you. When it is out, the date stands here and the files are on the [download page](../download.html).
 
-**New since 0.2**
+## One program for the whole job
 
-- **Web services:** `std.server`, `std.sqlite`, `std.crypto`. `reed new shop --api` starts one.
-- **Browser apps** with their own design, pictures, fonts, addresses, timers and requests to servers. `reed new shop --web` starts one.
-- **Traits**, conditions and alternatives in patterns, tasks on several cores.
-- **Tools:** a VS Code extension with errors, completion and formatting; a debugger; documentation from comments; packages from folders and Git.
-- **Eight example apps**, guides, and a language and library reference whose code is run by the tests.
+SoftReed is a statically typed language. The program `reed` holds the compiler and everything around it, about 10 MB, with nothing else to install.
 
-**New since the second candidate:** packages from Git, channels and time limits for tasks, bytes and uploads, regular expressions, a linter, programs in one file, rename and references in the editor, a package for Linux, and much shorter JSON. Existing programs keep working; the one exception is in the [changelog](../CHANGELOG.md).
+| | |
+|---|---|
+| **The language** | functions, structs, enums, generics, traits, pattern matching, modules, `Result` and optional values instead of exceptions and null |
+| **The library** | text, collections, files, JSON, CSV, dates, math, regular expressions, processes, logging, cryptography |
+| **Terminal** | arguments, questions, and `reed build --exe` for one file that runs without SoftReed |
+| **Browser** | apps from state, view and messages, built into one HTML file, or into a part of a page that you have |
+| **Server** | HTTP routes, SQLite, accounts with hashed passwords, limits for each visitor |
+| **Tools** | tests, formatter, linter, debugger, documentation, language server, VS Code extension, packages from Git |
+| **Installation** | Windows installer and portable ZIP; `.deb`, `.rpm` and archive for Linux; `reed doctor`, `reed upgrade` and the way back |
 
-**New since the third candidate:** a debugger and a test panel in VS Code, versions of packages, answers that come piece by piece, servers that end in peace, typed JSON, drawing, keys and the clipboard in the browser, opening and saving files, CSV, and changing the tables of a database.
+## Before you use it
 
-**New since the seventh candidate:** one visitor can no longer stop a server, with a query that never ends, with memory, or with hundreds of half requests. Checking a project with 200 modules takes a third of a second instead of 34. Over a hundred habits from other languages now get an answer that shows how it is written here. **Two unclear expressions are refused**: [what to change](migrating.md).
+- **It is a first version.** The language may still change in 0.2. The [rules for versions](versions.md) say how.
+- **Nobody outside the project has reviewed its security.** Do not put other people's data at risk with it.
+- **Windows** has only been tried on one real computer, with an earlier internal build. The files are not signed, so Windows warns about them.
+- **It is an interpreter.** Against Python it is close at calls and files and up to three times slower at JSON; Go and Rust are 2 to 29 times faster ([benchmarks](benchmarks.md)).
+- **The name** has not been checked against trademark registers.
 
-**New since the eighth candidate:** we attacked the program once more and corrected what we found, above all databases that were never closed: a service with a file for each customer stopped after about 340 of them. Browser apps can lead to other pages of their site and read their address. There are new guides about [types](types.md), [failures](failures.md) and [memory](memory.md).
+Everything that is missing is in the [known limitations](known-limitations.md), and how it was tested in [how SoftReed is tested](quality.md).
 
-**Read this before you use it**
+## Inside the project, before this version
 
-- This is a *candidate*. Its self-check passed on one real Windows computer with release candidate 3; the full test suite ran only under Wine. `self-check.cmd` tells you in a minute whether it works on yours. Please send us `self-check.txt` if it finds a problem.
-- Nobody outside the project has reviewed its security. Do not put data at risk with it.
-- It is an interpreter: two to three times slower than Python at maps and JSON, about equal at calls and files, and 2 to 29 times slower than Go or Rust, the most at pure computing.
-- The name has not been checked against trademarks.
-
-What was tested, where, and what was not: [test report](test-report.md).
-
-Everything that changed is in the [changelog](../CHANGELOG.md); everything that is missing is in the [limitations](known-limitations.md).
+SoftReed was built and tested inside the project before this version. Nothing of that was published, so there is nothing to upgrade from. The [design decisions](decisions.md) tell how the language became what it is.

@@ -199,12 +199,12 @@ fn rules() -> List[Step] {
     let all = run(reed(), ["check", "work\\many\\src"])
     let took = time.now_ms() - begin
     [
-        simple("rc.8: `-5.abs()` is refused with help", minus.contains("(-5).abs()"), minus),
-        simple("rc.8: `a ?? 1 >= 2` is refused with help", fallback.contains("add parentheses"), fallback),
-        simple("rc.8: help for a habit from another language", habit.contains("0..n + 1"), habit),
-        simple("rc.9: a sign that hides code is refused", hidden.contains("turns the text around"), hidden),
-        judge("rc.9: 200 databases, one after the other", opened, opened.code == 0),
-        judge("rc.8: 61 modules are checked in {took} ms", all, all.code == 0 and took < 10000),
+        simple("`-5.abs()` is refused with help", minus.contains("(-5).abs()"), minus),
+        simple("`a ?? 1 >= 2` is refused with help", fallback.contains("add parentheses"), fallback),
+        simple("help for a habit from another language", habit.contains("0..n + 1"), habit),
+        simple("a sign that hides code is refused", hidden.contains("turns the text around"), hidden),
+        judge("200 databases, one after the other", opened, opened.code == 0),
+        judge("61 modules are checked in {took} ms", all, all.code == 0 and took < 10000),
     ]
 }
 
@@ -229,8 +229,8 @@ fn limits() -> List[Step] {
             let last = ask("/")
             _ = ask("/stop")
             [
-                simple("rc.8: a database query without an end is stopped", query.starts_with("503") and after == "200 fine", "{query}; then: {after}"),
-                simple("rc.8: one request cannot use up the memory", memory.starts_with("503") and last == "200 fine", "{memory}; then: {last}"),
+                simple("a database query without an end is stopped", query.starts_with("503") and after == "200 fine", "{query}; then: {after}"),
+                simple("one request cannot use up the memory", memory.starts_with("503") and last == "200 fine", "{memory}; then: {last}"),
             ]
         },
     ])

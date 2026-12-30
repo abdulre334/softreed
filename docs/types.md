@@ -1,6 +1,6 @@
-# Types, and what they prove
+# Static types, and what they prove
 
-Every value has a type, and every type is known before the program starts. You write the types of parameters, results and fields. The rest is worked out.
+SoftReed is a statically typed language: every value has a type, and every type is known before the program starts. You write the types of parameters, results and fields. The rest is worked out.
 
 ```reed
 fn longest(words: List[Str]) -> Str {

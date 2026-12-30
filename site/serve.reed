@@ -1,0 +1,68 @@
+// Shows the finished website on this computer, with the same addresses as Netlify and Vercel:
+// `/docs/types` is the file `docs/types.html`, and old addresses lead to the new ones.
+//   reed run --allow-read=out --allow-serve serve.reed        then open http://localhost:8000
+import std.env
+import std.fs
+import std.server
+
+struct Rule {
+    from: Str
+    to: Str
+    status: Int
+    /// Also where there is a file.
+    always: Bool
+}
+
+fn rules(text: Str) -> List[Rule] {
+    var out: List[Rule] = []
+    for line in text.lines() {
+        let p = line.words()
+        if p.len() == 3 { out.push(Rule { from: p[0], to: p[1], status: p[2].replace("!", "").to_int() ?? 301, always: p[2].ends_with("!") }) }
+    }
+    out
+}
+
+/// What is sent for an address: a file of the folder, or none.
+fn file_for(path: Str, is_file: fn(Str) -> Bool) -> Str? {
+    if path == "/" { return some("/index.html") }
+    ["", ".html"].map(fn(e) { path + e }).find(is_file)
+}
+
+enum Answer {
+    File(Str)
+    Go(Str, Int)
+    Lost
+}
+fn answer(path: Str, all: List[Rule], is_file: fn(Str) -> Bool) -> Answer {
+    let there = file_for(path, is_file)
+    for r in all {
+        if r.from == path and (r.always or there.is_none()) { return if r.status == 200 { Answer.File(r.to) } else { Answer.Go(r.to, r.status) } }
+    }
+    match there {
+        some(f) => Answer.File(f)
+        none if path.ends_with("/") => Answer.Go(path.slice(0, path.len() - 1), 301)
+        none => Answer.Lost
+    }
+}
+
+fn main() -> Result[()] {
+    let all = rules(fs.read_text("out/_redirects")?)
+    let port = (env.args().first() ?? "").to_int() ?? 8000
+    print("http://localhost:{port}")
+    let is_file = fn(p: Str) { not p.contains("..") and fs.exists("out{p}") and not fs.is_dir("out{p}") }
+    server.serve_with(server.Options { address: "127.0.0.1", port: port, max_body: 1000 }, fn(r) {
+        match answer(r.path, all, is_file) {
+            Answer.File(f) => server.file("out", f)
+            Answer.Go(to, status) => server.empty(status).with_header("location", to)
+            Answer.Lost => server.file("out", "/404.html").with_status(404)
+        }
+    })
+}
+
+test "addresses" {
+    let there = fn(p: Str) { ["/index.html", "/docs.html", "/docs/types.html", "/site.css"].contains(p) }
+    let all = rules("/docs/types.html  /docs/types  301!\n/SECURITY  /security  301\n/docs  /docs.html  200\n")
+    let said = fn(p: Str) { match answer(p, all, there) { Answer.File(f) => f, Answer.Go(to, s) => "{s} {to}", Answer.Lost => "404" } }
+    assert_eq(["/", "/docs", "/docs/", "/docs/types", "/docs/types.html", "/site.css", "/SECURITY", "/nothing"].map(said),
+        ["/index.html", "/docs.html", "301 /docs", "/docs/types.html", "301 /docs/types", "/site.css", "301 /security", "404"])
+}

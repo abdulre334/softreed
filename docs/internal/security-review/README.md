@@ -4,13 +4,13 @@ This folder helps somebody from outside to review SoftReed. **No such review has
 
 | Question | Where |
 |---|---|
-| What is it, and how is it built? | [Architecture](../architecture.md) |
-| Who might attack, and what stops them? | [Threat model](../security-model.md#who-might-attack-and-what-stops-them) |
-| What may a program do? | [Permission model](#permission-model), and [the whole table](../security-model.md#what-a-program-can-do) |
+| What is it, and how is it built? | [Architecture](../../architecture.md) |
+| Who might attack, and what stops them? | [Threat model](../../security-model.md#who-might-attack-and-what-stops-them) |
+| What may a program do? | [Permission model](#permission-model), and [the whole table](../../security-model.md#what-a-program-can-do) |
 | What is it made of? Where is unsafe code? | [Dependencies and unsafe code](dependencies.md) |
 | What is tested? | [Security tests](#security-tests) |
-| What did you find yourselves? | [Assessment](../security-assessment.md), [changelog](../../CHANGELOG.md) under *Fixed* |
-| What is known to be missing? | [Limitations](../known-limitations.md), [not protected](../security-model.md#what-is-not-protected) |
+| What did you find yourselves? | [Assessment](../security-assessment.md), [changelog](../candidate-changelog.md) under *Fixed* |
+| What is known to be missing? | [Limitations](../../known-limitations.md), [not protected](../../security-model.md#what-is-not-protected) |
 | Where should we look? | [Areas](#areas-that-need-independent-eyes) |
 
 ## The version to review
@@ -77,4 +77,4 @@ Out of scope, please: the VM is not a sandbox for hostile code against using up 
 
 ## What we ask for
 
-Findings with a program or request that shows them, how bad you think they are, and which commit. See [SECURITY.md](../../SECURITY.md). We would publish your report unchanged, with your name if you like, also if it is unpleasant.
+Findings with a program or request that shows them, how bad you think they are, and which commit. See [SECURITY.md](../../../SECURITY.md). We would publish your report unchanged, with your name if you like, also if it is unpleasant.

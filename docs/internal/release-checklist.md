@@ -21,7 +21,7 @@ These must be done before anything is called 1.0.0.
 | | What | Consequence without it |
 |---|---|---|
 | D1 | Independent security review | 1.0.0 may be released, but must say clearly: *not reviewed, not for data that could hurt people* |
-| D2 | Signed files | Windows warns, and some computers refuse completely ([options](adr/0034-trust.md)) |
+| D2 | Signed files | Windows warns, and some computers refuse completely ([options](../adr/0034-trust.md)) |
 | D3 | macOS | 1.0.0 without a macOS package |
 | D4 | Real ARM | The ARM packages stay *tested under emulation* |
 
@@ -65,4 +65,4 @@ Results of AI assistants (none yet), a real domain, more examples. They are wort
 | | ChatGPT, Gemini, Claude | **not tested** |
 | **Older programs** | 119 files of all versions since 0.2, the chat app, the contrast extension | passed |
 | **Upgrade, going back** | rc.8 to rc.9 and back | Linux passed; Windows only under Wine |
-| **Limitations** | [Written down](known-limitations.md) | yes |
+| **Limitations** | [Written down](../known-limitations.md) | yes |

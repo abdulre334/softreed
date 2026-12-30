@@ -5,7 +5,7 @@
 
 | Way | Gain | Price |
 |---|---|---|
-| Better instructions for the VM | 1.2 to 1.5 times for what they touch, measured in rc.6 | days each. **Now** |
+| Better instructions for the VM | 1.2 to 1.5 times for what they touch, measured | days each. **Now** |
 | Cranelift, compiling while the program runs | perhaps 5 to 20 times for arithmetic | months; memory that can be written and run, so `unsafe` |
 | LLVM | the fastest | months; +50 MB or a tool that everybody must install |
 | Making C or Rust | fast | everybody needs a compiler for it |

@@ -1,5 +1,6 @@
-# Apps for the browser
+# Build browser applications
 
+With `std.web` you write an app for the browser in SoftReed: the state, the screen and what happens on a click. `reed build` turns it into one HTML file that opens with a double click and works on any web host. You need no JavaScript and no framework; the look is ordinary CSS.
 
 ## Try it without installing anything
 
@@ -263,6 +264,31 @@ fn main() { web.launch(web.step(""), view, update, fn(_) { Msg.Start }) }
 ```
 
 `.with_cursor()` puts the cursor into the field when it appears. Use it only where the field is what people came for.
+
+### An app inside a page that you have
+
+Not every page should be an app. A shop, a document or a blog is better as ordinary HTML, with an app in one place: a search, a calculator, a form.
+
+```text
+reed build --part --out=site/parts search.reed
+```
+
+makes three files: `search.js`, the program, and the machine of SoftReed. Say where the app belongs, and load the first file; it finds the other two:
+
+```html
+<div data-reed-part="search">What people see before, or without JavaScript</div>
+<script src="/parts/search.js" defer></script>
+```
+
+- **It looks like your page.** The CSS of the page applies to the app; a style beside the program is not used.
+- **Load it only when needed** with `data-start="use"`: then nothing but the first 3 KB is loaded before somebody points at the place, enters it, or opens the `popover` around it. What was typed into a field there before is not lost.
+- **`data-keys`** lets `/` and Ctrl+K open that popover.
+- **Several apps share one machine.** It is a file of 1.2 MB, less than half of it on the way, and its name changes with its contents, so a browser may keep it for ever.
+- **While it works** the place has `data-state`: `loading`, `ready`, or `failed`. If it fails, what was there before stays.
+- The page must come from a server; a file that you open with a double click cannot load others. A Content-Security-Policy needs `script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'`.
+- The address belongs to the page, so `web.link_to` and `web.go` do nothing here. `web.parameter` works.
+
+The search of this website is such a part. For a list of results there are two more helpers: `.with_arrows()` on the box around a field and its results lets the arrow keys walk through them and Enter open the first, and `.announced()` on a line such as "12 places" lets screen readers say it when it changes. `web.link_around` makes one link of a title and the text below it.
 
 ## Answers piece by piece, files
 

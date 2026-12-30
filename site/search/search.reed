@@ -1,0 +1,246 @@
+// The search of the website. `reed build --part` puts it into every page. It runs in the browser
+// of the visitor; nothing is sent anywhere.
+import std.web
+import index
+
+struct Entry {
+    address: Str
+    page: Str
+    title: Str
+    text: Str
+    kind: Str
+    /// The same in small letters, so that typing stays fast.
+    low_title: Str
+    low_page: Str
+    low: Str
+}
+struct State {
+    question: Str
+    /// One of `kinds`.
+    kind: Str
+    all: List[Entry]
+}
+enum Msg {
+    Start
+    /// From the address; it must not replace what somebody has typed since.
+    Given(Str)
+    Ask(Str)
+    Kind(Str)
+}
+
+const kinds = ["Everything", "Guides", "Reference", "Examples", "Project"]
+const ideas = ["first program", "missing value", "read a file", "login", "deploy", "breakpoint"]
+const most = 20
+
+/// One line for each part of a page: address, kind, page, heading, text.
+fn entries(text: Str) -> List[Entry] {
+    var out: List[Entry] = []
+    for line in text.lines() {
+        let p = line.split("\t")
+        if p.len() == 5 {
+            out.push(Entry { address: p[0], kind: p[1], page: p[2], title: p[3], text: p[4], low_title: p[3].lower(), low_page: p[2].lower(), low: "{p[2]} {p[3]} {p[4]}".lower() })
+        }
+    }
+    out
+}
+
+// ---- words ----
+
+const small = ["a", "an", "the", "how", "do", "does", "i", "to", "in", "is", "are", "what", "of", "for", "with", "and", "or", "can", "my", "it", "on"]
+/// What people from other languages type, and what it is called here.
+const others = [
+    "array": "list", "dict": "map", "dictionary": "map", "hashmap": "map", "object": "struct", "class": "struct", "interface": "trait",
+    "exception": "result", "try": "result", "null": "none", "nil": "none", "undefined": "none", "async": "task", "await": "task", "thread": "task",
+    "integer": "int", "boolean": "bool", "switch": "match", "lambda": "function", "regex": "regular expression", "website": "browser", "frontend": "browser",
+    "publish": "going public", "hosting": "going public", "deploy": "going public", "authentication": "accounts", "login": "password", "setup": "install", "debug": "breakpoint", "ide": "vs code",
+]
+/// `loops` finds `loop`, and `testing` finds `test`.
+fn stem(w: Str) -> Str {
+    if w.len() > 6 and w.ends_with("ing") { return w.slice(0, w.len() - 3) }
+    if w.len() > 3 and w.ends_with("s") and not w.ends_with("ss") { return w.slice(0, w.len() - 1) }
+    w
+}
+/// Each word that counts, with the other words that are as good.
+fn wanted(question: Str) -> List[List[Str]] {
+    let all = question.lower().replace("?", " ").replace("\"", " ").words()
+    let real = all.filter(fn(w) { not small.contains(w) })
+    (if real.is_empty() { all } else { real }).take(8).map(fn(w) {
+        let also = others.get(w) ?? others.get(stem(w)) ?? ""
+        if also == "" { [stem(w)] } else { [stem(w), also] }
+    })
+}
+
+// ---- finding ----
+
+fn points(e: Entry, words: List[List[Str]], phrase: Str) -> Int {
+    var sum = if e.low_title == phrase { 60 } else if phrase.contains(" ") and e.low.contains(phrase) { 15 } else { 0 }
+    for forms in words {
+        for i, w in forms {
+            let worth = if i == 0 { 2 } else { 1 }
+            if e.low_title.contains(w) { sum += 7 * worth }
+            if e.low_title.starts_with(w) { sum += 3 * worth }
+            if e.low_page.contains(w) { sum += 3 * worth }
+            if e.low.contains(w) { sum += worth }
+        }
+    }
+    // Who looks for something wants to learn it, not to read why it was decided.
+    sum + (match e.kind { "Guides" => 8, "Reference" => 6, "Examples" => 3, _ => 0 }) + (if e.address.contains("#") { 0 } else { 3 })
+}
+
+struct Found {
+    entries: List[Entry]
+    /// False if no place has all of the words, and these have some.
+    whole: Bool
+}
+struct Hit {
+    points: Int
+    entry: Entry
+}
+fn find(all: List[Entry], question: Str, kind: Str) -> Found {
+    let words = wanted(question)
+    if words.is_empty() { return Found { entries: [], whole: true } }
+    let phrase = question.lower().trim()
+    let here = all.filter(fn(e) { kind == "Everything" or e.kind == kind })
+    let has = fn(e: Entry, forms: List[Str]) { forms.any(fn(w) { e.low.contains(w) }) }
+    let full = here.filter(fn(e) { words.all(fn(f) { has(e, f) }) })
+    let some_of = if full.is_empty() and words.len() > 1 { here.filter(fn(e) { words.count(fn(f) { has(e, f) }) * 2 >= words.len() }) } else { full }
+    var hits = some_of.map(fn(e) { Hit { points: points(e, words, phrase), entry: e } })
+    hits.sort_by(fn(a, b) { a.points > b.points })
+    Found { entries: hits.take(most).map(fn(h) { h.entry }), whole: not full.is_empty() }
+}
+
+// ---- showing ----
+
+/// About 170 signs around the first place that fits.
+fn around(text: Str, words: List[Str]) -> Str {
+    let low = text.lower()
+    let at = words.flat_map(fn(w) { match low.find(w) { some(i) => [i], none => [] } }).min() ?? 0
+    // Not in the middle of a word.
+    let from = if at < 60 { 0 } else { at - 50 + (text.slice(at - 50, at).find(" ") ?? 0) }
+    let to = (from + 170).min(text.len())
+    "{if from > 0 { "... " } else { "" }}{text.slice(from, to).trim()}{if to < text.len() { " ..." } else { "" }}"
+}
+
+/// The text with every word that was found marked.
+fn marked(text: Str, words: List[Str]) -> List[web.Node[Msg]] {
+    var out: List[web.Node[Msg]] = []
+    var rest = text
+    while rest != "" {
+        let low = rest.lower()
+        var at = -1
+        var long = 0
+        // Letters like the Turkish I change their length; then nothing is marked.
+        if low.len() == rest.len() {
+            for w in words {
+                match low.find(w) {
+                    some(i) if at < 0 or i < at or i == at and w.len() > long => {
+                        at = i
+                        long = w.len()
+                    }
+                    _ => ()
+                }
+            }
+        }
+        if at < 0 {
+            out.push(web.cell(rest))
+            break
+        }
+        if at > 0 { out.push(web.cell(rest.slice(0, at))) }
+        out.push(web.cell(rest.slice(at, at + long)).class("found"))
+        rest = rest.slice(at + long, rest.len())
+    }
+    out
+}
+
+fn hit(e: Entry, words: List[Str]) -> web.Node[Msg] {
+    web.link_around(e.address, [
+        web.box("name", marked(e.title, words)),
+        web.box("from", [web.cell(if e.page == e.title { e.kind } else { "{e.kind}: {e.page}" })]),
+        web.box("part", marked(around(e.text, words), words))
+    ]).class("hit")
+}
+
+fn view(s: State) -> web.Node[Msg] {
+    let found = find(s.all, s.question, s.kind)
+    let list = found.entries
+    let words = wanted(s.question).flat_map(fn(f) { f })
+    let empty = s.question.trim() == ""
+    let state = if empty {
+        "Guides, reference, examples and everything about the project. Try one of these:"
+    } else if list.is_empty() {
+        "Nothing found for \"{s.question.trim()}\"."
+    } else if not found.whole {
+        "No place has all of these words. These have some of them:"
+    } else if list.len() == most {
+        "The best {most} places"
+    } else {
+        "{list.len()} place{if list.len() == 1 { "" } else { "s" }}"
+    }
+    let choices = ideas.map(fn(w) { web.button_as(web.Look.Quiet, w, Msg.Ask(w)) })
+    web.box("search", [
+        web.field("Search SoftReed", s.question, Msg.Ask),
+        web.tabs(kinds, s.kind, Msg.Kind),
+        web.note(state).announced(),
+        if empty { web.row(choices) } else if list.is_empty() {
+            web.column([
+                web.text(if s.kind == "Everything" { "Check the spelling, or use another word. These places help most people:" } else { "Look in Everything, or use another word. These places help most people:" }),
+                web.list([hit_for("/docs", "All documents"), hit_for("/docs/library", "Standard library"), hit_for("/docs/errors", "Messages explained")])
+            ])
+        } else { web.list(list.map(fn(e) { hit(e, words) })) }
+    ]).with_arrows()
+}
+fn hit_for(address: Str, name: Str) -> web.Node[Msg] { web.link_around(address, [web.box("name", [web.cell(name)])]).class("hit") }
+
+fn update(old: State, msg: Msg) -> web.Step[State, Msg] {
+    var s = old
+    match msg {
+        // The form of a page without JavaScript leads to `/search?q=tea`.
+        Msg.Start => return web.step_with(s, [web.parameter("q", Msg.Given)])
+        Msg.Given(text) => { if s.question == "" { s.question = text } }
+        Msg.Ask(text) => s.question = text
+        Msg.Kind(name) => s.kind = name
+    }
+    web.step(s)
+}
+
+fn main() { web.launch(web.step(State { question: "", kind: "Everything", all: entries(index.text) }), view, update, fn(_) { Msg.Start }) }
+
+fn addresses(f: Found) -> List[Str] { f.entries.map(fn(e) { e.address }) }
+
+test "the title counts most, and all words must be there" {
+    let all = entries("/a\tGuides\tBook\tMaps\tkeys and lists\n/b\tGuides\tBook\tOther\tmaps are here\n/c\tGuides\tBook\tLists\tnothing\n")
+    assert_eq(addresses(find(all, "MAPS", "Everything")), ["/a", "/b"])
+    assert_eq(addresses(find(all, "how do i use maps with lists", "Everything")), ["/a"])
+    assert_eq(find(all, "  ", "Everything").entries.len(), 0)
+    assert_eq(find(all, "zebra", "Everything").entries.len(), 0)
+}
+test "the address does not replace what was typed" {
+    let start = State { question: "", kind: "Everything", all: [] }
+    let typed = update(start, Msg.Ask("tea")).state
+    assert_eq(update(typed, Msg.Given("")).state.question, "tea")
+    assert_eq(update(start, Msg.Given("milk")).state.question, "milk")
+}
+test "some of the words, if no place has all" {
+    let f = find(entries("/a\tGuides\tBook\tMaps\tkeys\n"), "maps zebra", "Everything")
+    assert_eq(addresses(f), ["/a"])
+    assert(not f.whole)
+}
+test "kinds, and words from elsewhere" {
+    let all = entries("/l\tReference\tLibrary\tList\tpush\n/e\tExamples\tA\tList\tkeys\n")
+    assert_eq(addresses(find(all, "list", "Reference")), ["/l"])
+    assert_eq(find(all, "array", "Everything").entries.len(), 2)
+    assert_eq(stem("strings"), "string")
+    assert_eq(stem("testing"), "test")
+    assert_eq(stem("class"), "class")
+}
+test "the piece of text around" {
+    assert_eq(around("a short text", ["text"]), "a short text")
+    let long = "word ".repeat(100) + "tea " + "word ".repeat(100)
+    let part = around(long, ["tea"])
+    assert(part.starts_with("... word") and part.contains("tea") and part.ends_with(" ..."))
+}
+test "every word is marked" {
+    assert_eq(marked("Tea and tea", ["tea"]).len(), 3)
+    assert_eq(marked("nothing", ["tea"]).len(), 1)
+    assert_eq(marked("", ["tea"]).len(), 0)
+}

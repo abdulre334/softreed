@@ -9,7 +9,7 @@
 |---|---|---|
 | Newest version that fits, then a lock file | npm, Cargo | The result changes with the day; needs a solver, whose errors are hard to read |
 | Lowest version that satisfies everybody | Go | The same answer every day, a few lines of code, errors that name two packages. **Chosen** |
-| A copy for each package | SoftReed until rc.5 | Types of two copies are two types, so packages could not work together |
+| A copy for each package | SoftReed at first | Types of two copies are two types, so packages could not work together |
 
 **Cost.** A corrected version arrives only when somebody asks (`reed update`). That is meant: nothing changes by itself.
 

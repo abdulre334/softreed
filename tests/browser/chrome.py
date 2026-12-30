@@ -275,6 +275,21 @@ web.launch(web.step("nothing"), view, update, Msg.Path)
     code("print("+deep+")"); g.click("#run"); g.wait_for_timeout(500); ok(re.search("191|nested",g.inner_text("#console")) is not None,"deep nesting: "+g.inner_text("#console")[:60].replace("\n"," "))
     g.set_viewport_size({"width":380,"height":760}); ok(g.evaluate("document.documentElement.scrollWidth")<=380,"playground fits a phone"); g.screenshot(path=str(work / "playphone.png"))
     ok(not g.errs,"playground: no browser errors "+str(g.errs))
+    # Two apps inside a page of somebody else, with a strict rule. They share one machine.
+    PART='import std.web\nenum Msg { Ask(Str), More }\nfn view(s: Str) -> web.Node[Msg] { web.box("part", [web.field("Text", s, Msg.Ask), web.note("NAME {s.upper()}").announced(), web.link_around("/there", [web.cell("go")]), web.button("more", Msg.More)]).with_arrows() }\nfn update(s: Str, m: Msg) -> Str { match m { Msg.Ask(t) => t, Msg.More => s + "!" } }\nfn main() { web.run("", view, update) }\n'
+    own=work / "own"; own.mkdir()
+    for n in ("one","two"): (work / f"{n}.reed").write_text(PART.replace("NAME",n)); subprocess.run([reed,"build","--part","--out=own",f"{n}.reed"],cwd=work,check=True,stdout=subprocess.DEVNULL)
+    (own / "index.html").write_text("""<!doctype html><meta http-equiv=Content-Security-Policy content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'"><title>Mine</title><p id=mine>Mine<div id=a data-reed-part=one><input aria-label=before></div><div id=b data-reed-part=two data-start=use><input aria-label=before></div><script src=one.js defer></script><script src=two.js defer></script>""")
+    class Files(http.server.SimpleHTTPRequestHandler):
+        def __init__(self,*a): super().__init__(*a,directory=str(own))
+        def log_message(self,*_): pass
+    fs=http.server.ThreadingHTTPServer(("127.0.0.1",0),Files); threading.Thread(target=fs.serve_forever,daemon=True).start()
+    g=b.new_page(); g.errs=[]; seen=[]; g.on("pageerror",lambda e:g.errs.append(str(e))); g.on("console",lambda m:g.errs.append(m.text) if m.type=="error" and "favicon" not in m.text and "404" not in m.text else None); g.on("request",lambda r:seen.append(r.url))
+    g.goto(f"http://127.0.0.1:{fs.server_port}/"); g.wait_for_selector("#a[data-state=ready] .part"); ok(g.locator("#b .part").count()==0 and not [u for u in seen if "two-" in u] and g.title()=="Mine","an app inside a page starts; one that waits is not loaded")
+    g.locator("#b input").press_sequentially("abc",delay=5); g.wait_for_selector("#b .part"); wait(g,"document.querySelector('#b .note').textContent==='two ABC'"); ok(g.evaluate("document.activeElement===document.querySelector('#b input')") and g.inner_text("#mine")=="Mine","what was typed before it was there is not lost")
+    g.get_by_role("button",name="more").first.click(); wait(g,"document.querySelector('#a .note').textContent==='one !'"); ok(g.inner_text("#b .note")=="two ABC" and len([u for u in seen if u.endswith(".wasm")])<=2 and len({u for u in seen if u.endswith(".wasm")})==1,"two apps do not disturb each other, and share one machine")
+    ok(g.get_attribute("#a .note","role")=="status" and not g.errs,"no error with a strict rule for scripts "+str(g.errs))
+    g.locator("#b input").press("Enter"); g.wait_for_url("**/there"); ok(True,"Enter opens the first link")
     b.close()
 print("screenshots:", work)
 print(len(fails),"failed"); sys.exit(bool(fails))

@@ -23,7 +23,7 @@
 
 **The fixed folder** (`%LOCALAPPDATA%\Programs\SoftReed`) is deliberate: removing SoftReed can then never delete something else.
 
-**Linux.** The programs are linked against glibc 2.28 with `cargo-zigbuild`, so they start on systems since 2018; until rc.6 they needed 2.39 from 2024. **Not taken:** musl, because its memory allocator would slow the VM down; Snap and Flatpak, because a sandbox around a compiler gets in the way; AppImage, because the program is one file already.
+**Linux.** The programs are linked against glibc 2.28 with `cargo-zigbuild`, so they start on systems since 2018; at first they needed 2.39 from 2024. **Not taken:** musl, because its memory allocator would slow the VM down; Snap and Flatpak, because a sandbox around a compiler gets in the way; AppImage, because the program is one file already.
 
 **macOS.** The sources compile for Apple Silicon; the last step, linking, needs files that only a Mac may have. The release workflow does it on GitHub. Until it has run, **there is no macOS package**. Intel Macs can build it themselves; Apple's last macOS for them is 26.
 

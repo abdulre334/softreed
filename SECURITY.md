@@ -1,11 +1,47 @@
 # Security
 
-Please read [what is and is not protected](docs/security-model.md) first.
+SoftReed has not been reviewed by anybody outside the project. This page says what was checked, what is open, and how to report a problem. What a program may do, and what stops an attacker, is in the [security model](docs/security-model.md).
 
-**Report privately.** There is no public repository and no reporting address yet. Both are [conditions for 1.0.0](docs/release-checklist.md). Once the repository is public, *Report a vulnerability* on its Security tab reaches the owner alone. Until then, tell the person who gave you SoftReed. Please do not write about a problem in public before it is corrected.
+## Reporting a problem
 
-Counts as a vulnerability: getting around a permission; one request to a server seeing data of another, or stopping the server; a header or path from outside doing more than it should; a page made by `reed build` reaching a server that was not named; memory corruption; `reed check`, `reed fmt` or `reed new` running code or writing where they should not; a crash of the compiler or the language server caused by a source file; `reed` using the network when no program was allowed to.
+**Please report privately, and do not write about it in public before it is corrected.** There is no public repository and no address for reports yet; both come with the first public version, 0.1.0. Until then, tell the person who gave you SoftReed. With the repository, *Report a vulnerability* on its Security tab reaches the owner alone.
 
-Does not count: a program that uses much memory or time when no visitor makes it do so; many computers together that flood a server.
+You should get an answer within a week. This is a small project; a fix may take longer. Only the newest version gets fixes.
 
-You should get an answer within a week. This is a small project; a fix may take longer. Only the newest release gets fixes. Nobody outside the project has reviewed the code yet; if you want to, thank you.
+## What counts
+
+- a program gets around a permission
+- one visitor of a server sees the data of another, or stops the server
+- a header or a path from outside does more than it should
+- a page made by `reed build` reaches a server that was not named
+- memory is damaged
+- `reed check`, `reed fmt` or `reed new` run code, or write where they should not
+- a source file crashes the compiler or the language server
+- `reed` uses the network although no program was allowed to
+
+What does not count: a program that uses much memory or time when no visitor makes it do so, and many computers together that flood a server.
+
+## What was checked
+
+By the project itself, with attacks written for it:
+
+| Part | What was tried |
+|---|---|
+| Permissions | links, `..`, device names, redirects, SQL that wants to leave its file |
+| Server | malformed and endless requests, visitors who take all places or all memory |
+| Compiler and editor | damaged, extremely deep and extremely large programs, invisible signs that hide code |
+| Packages | hostile names, circles, changed files, folders outside |
+| Installation | wrong checksums, programs that do not start, returning to the old version |
+| Browser apps and this website | text that looks like HTML, connections to other servers |
+| Other people's code inside | compared with the public list of known problems (`cargo audit`): none |
+
+What was found is corrected and has a test. How: [how SoftReed is tested](docs/quality.md).
+
+## What is open
+
+1. **No independent review.**
+2. **Nothing is signed.** Whoever controls the place of a download controls the program. Compare the [SHA-256](docs/install.md#is-it-the-right-file) with the one from the project.
+3. **One maintainer and one build computer.** You have to trust both.
+4. **The Windows installer has not run on a real Windows computer** in this version.
+
+We do not say that SoftReed is secure. If you can review it: thank you, and please write to us.

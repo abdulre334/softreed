@@ -1,6 +1,6 @@
 # Release and supply chain: security assessment
 
-Made on 29 December 2026 for 1.0.0-rc.7 and brought up to rc.9, **by the project itself. It is not an independent review.** The model of attackers is in the [security model](security-model.md#who-might-attack-and-what-stops-them).
+Made on 29 December 2026 for 1.0.0-rc.7 and brought up to rc.9, **by the project itself. It is not an independent review.** The model of attackers is in the [security model](../security-model.md#who-might-attack-and-what-stops-them).
 
 ## What is inside
 
@@ -9,7 +9,7 @@ Made on 29 December 2026 for 1.0.0-rc.7 and brought up to rc.9, **by the project
 | Crates | 65 over all systems, exact versions and hashes in `Cargo.lock`. `cargo audit` against 1,701 advisories: no known problem |
 | Licences | MIT, Apache-2.0, ISC, BSD, Zlib, Unlicense. None asks to publish your own code. All texts: `THIRD-PARTY.txt` |
 | C and assembly | SQLite and `aws-lc` (TLS). They are the largest part that Rust does not protect |
-| Unsafe Rust of our own | four blocks in `meter/`, which count memory ([why](adr/0035-limits-for-requests.md)); everywhere else `Cargo.toml` forbids it |
+| Unsafe Rust of our own | four blocks in `meter/`, which count memory ([why](../adr/0035-limits-for-requests.md)); everywhere else `Cargo.toml` forbids it |
 | VS Code extension | no dependencies; one file of JavaScript |
 | Pages for the browser | one crate, `regex-lite` |
 | For building only | NSIS, zig, `markdown`; GitHub's own three actions, pinned to commits |
@@ -78,7 +78,7 @@ Done on 29 December 2026, again, over all 36 commits and 8 tags:
 
 ## What is open
 
-1. **Nothing is signed.** Whoever controls the place of a download controls the program. [What is needed](adr/0034-trust.md).
+1. **Nothing is signed.** Whoever controls the place of a download controls the program. [What is needed](../adr/0034-trust.md).
 2. **`web/reed.wasm` is a finished file in the sources.** A reviewer must build it again to trust it; CI does.
 3. **The Windows program cannot be rebuilt byte for byte.** Its code comes out the same, but the time of building and the symbol table do not. The Linux program can.
 4. **One maintainer, one build computer.** Until CI builds releases, you trust that computer.

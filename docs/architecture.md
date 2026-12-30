@@ -1,4 +1,10 @@
-# How the compiler works
+# How SoftReed works inside
+
+SoftReed is written in **Rust**. The compiler, the machine that runs programs, the server, the debugger and the tools are one Rust program, `reed`. The same Rust code, compiled to WebAssembly, runs apps and the playground in the browser. Most of the standard library is written in SoftReed.
+
+Rust was chosen because it gives a fast program without a runtime to install, and because the compiler of Rust rules out whole classes of mistakes with memory. SoftReed itself does not look or feel like Rust: there is no borrow checker, and values are simply copied when needed.
+
+## From text to a running program
 
 ```text
 text --lexer--> tokens --parser--> syntax tree --check--> typed tree (HIR) --codegen--> bytecode --> VM

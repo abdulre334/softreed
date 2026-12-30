@@ -44,6 +44,47 @@ fn reed(dir: &Path, args: &[&str], input: &str) -> (i32, String, String) {
     (o.status.code().unwrap_or(-1), text(o.stdout), text(o.stderr))
 }
 
+/// `reed build --part`: three files, names that change with their contents, nothing of others replaced.
+#[test]
+fn an_app_for_a_place_inside_a_page() {
+    let d = Dir::new("part");
+    let app = |text: &str| {
+        format!("import std.web\nfn view(n: Int) -> web.Node[Int] {{ web.box(\"x\", [web.text(\"{text}\")]).with_arrows() }}\nfn main() {{ web.run(0, view, fn(_, m) {{ m }}) }}\n")
+    };
+    d.write("find.reed", &app("one\u{2028}</script>"));
+    let build = || {
+        let (code, out, err) = reed(&d.0, &["build", "--part", "--out=parts", "find.reed"], "");
+        (code, out + &err)
+    };
+    let (code, out) = build();
+    assert!(code == 0 && out.contains("data-reed-part=\"find\""), "{out}");
+    let names = || {
+        let mut n: Vec<String> =
+            std::fs::read_dir(d.0.join("parts")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        n.sort();
+        n
+    };
+    let first = names();
+    assert!(first.len() == 3 && first[0].starts_with("find-") && first[1] == "find.js" && first[2].ends_with(".wasm"), "{first:?}");
+    let start = d.read("parts/find.js");
+    assert!(start.contains(&first[0]) && start.contains(&first[2]) && !start.contains("@@") && start.len() < 4000);
+    // A line sign that old browsers read as the end of a line inside a text.
+    assert!(!d.read(&format!("parts/{}", first[0])).contains('\u{2028}'));
+    // The same again gives the same; a change gives another name, and the machine stays.
+    assert_eq!(build().0, 0);
+    assert_eq!(names(), first);
+    d.write("find.reed", &app("two"));
+    assert_eq!(build().0, 0);
+    assert!(names().len() == 4 && names().contains(&first[2]));
+    // A script that somebody wrote stays, and so does a name that would leave the text.
+    d.write("parts/find.js", "// mine");
+    let (code, out) = build();
+    assert!(code == 1 && out.contains("was not made by reed") && d.read("parts/find.js") == "// mine", "{out}");
+    d.write("a'b.reed", &app("x"));
+    let (code, _, err) = reed(&d.0, &["build", "--part", "--out=other", "a'b.reed"], "");
+    assert!(code == 1 && err.contains("cannot be the name of a part"), "{err}");
+}
+
 #[test]
 fn new_project_runs_tests_and_is_formatted() {
     let d = Dir::new("new");

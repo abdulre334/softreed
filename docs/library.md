@@ -720,6 +720,7 @@ fn text[M](text: Str) -> Node[M]
 fn note[M](text: Str) -> Node[M]   // Small, quiet text.
 fn alert[M](text: Str) -> Node[M]   // A problem the user should see. Screen readers announce it.
 fn link[M](label: Str, address: Str) -> Node[M]   // An address that starts with `https:`, `http:` or `mailto:` opens in a new tab. Any other, such as `docs/start.html`, is a page of the same site and opens in the same tab.
+fn link_around[M](address: Str, items: List[Node[M]]) -> Node[M]   // A link around several things: a picture with its name, a result with a line about it.
 fn link_to[M](label: Str, path: Str) -> Node[M]   // Leads to another address of this app, for example `/projects/3`. Needs `web.launch`.
 fn image[M](path: Str, description: Str) -> Node[M]   // A picture from the folder `assets` next to the program: `web.image("assets/logo.svg", "Logo")`. The second text says what it shows; leave it empty for decoration.
 fn stat[M](label: Str, value: Str) -> Node[M]   // A large number with a label.
@@ -764,6 +765,8 @@ fn error(self, message: Str) -> Node[M]   // Shows a problem below a field; noth
 fn on_key(self, message: fn(Str, Bool) -> M) -> Node[M]   // Hears every key while this part is on the screen, except while somebody types in a field: the name (`"a"`, `"ArrowLeft"`, `" "`), then `true` when it goes down and `false` when it comes up. Offer buttons too: phones have no keys.
 fn on_point(self, message: fn(Int, Int, Bool) -> M) -> Node[M]   // For `canvas`: x and y in its pixels when somebody presses there, and again while they move with the button down. The last value is `true` for the first place. Offer another way for people who use the keyboard.
 fn with_cursor(self) -> Node[M]   // Puts the cursor into this field when it appears. For the one field that people came for; on a page with something to read first it takes the reading place away.
+fn with_arrows(self) -> Node[M]   // The arrow keys go up and down through the field and the links inside, and Enter in the field opens the first link: for a search with a list of results.
+fn announced(self) -> Node[M]   // When the text inside changes, it is read aloud to people who cannot see it: how many results there are, that something was saved. Not for much text.
 ```
 
 ### Look

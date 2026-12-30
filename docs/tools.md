@@ -1,4 +1,4 @@
-# Tools
+# Debugger, linter and the other tools
 
 Everything is in the one program `reed`. `reed help` lists it.
 
@@ -18,17 +18,7 @@ my-app/
 
 ## Tests
 
-`test "name" { ... }` blocks can stand in any file. `reed test` runs each of them by itself; it fails if one panics or returns an error. What a test prints is only shown if it fails. `reed test --only="the name"` runs one. A test has no permissions unless you give them: `reed test --allow-read=data`.
-
-```reed
-fn initials(name: Str) -> Str { "".join(name.words().map(fn(w) { w.slice(0, 1).upper() })) }
-
-test "initials" {
-    assert_eq(initials("ada lovelace"), "AL")
-    assert_eq(initials(""), "")
-}
-print(initials("grace hopper"))
-```
+`test "name" { ... }` blocks can stand in any file, and `reed test` runs them. They have a [page of their own](testing.md).
 
 ## Lint
 

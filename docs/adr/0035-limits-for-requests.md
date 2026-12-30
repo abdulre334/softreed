@@ -1,7 +1,7 @@
 # 35. Limits for each request and each visitor
 **Status:** accepted
 
-**The problem.** The assessment of rc.7 found three ways for one visitor to stop a server: a database query without an end was not stopped by any limit; one request could use up all memory, and then the system ends the program; and unfinished requests from one computer could take all 512 places. Our documents said otherwise about the first two.
+**The problem.** Our own assessment found three ways for one visitor to stop a server: a database query without an end was not stopped by any limit; one request could use up all memory, and then the system ends the program; and unfinished requests from one computer could take all 512 places. Our documents said otherwise about the first two.
 
 **Decision.**
 
@@ -21,7 +21,7 @@ A request that reaches a limit cannot go on: this is a stop, not an error that a
 
 **Programs without a server have no limit for memory.** They belong to whoever starts them. A single text stays limited to 1 GB, now also for `a + b`.
 
-**What it costs.** Measured against rc.7, best of 15 runs each: between 0 and 6%, most for programs that do nothing but call functions ([benchmarks](../benchmarks.md)).
+**What it costs.** Measured against the build before, best of 15 runs each: between 0 and 6%, most for programs that do nothing but call functions ([benchmarks](../benchmarks.md)).
 
 **Rejected.** A process for each request: safe, but far too slow for this server and different on Windows. A limit from the operating system for the whole program: then one request still ends all others. Refusing every address above a fixed number of connections: behind a proxy all visitors have the same address.
 

@@ -1,0 +1,39 @@
+// The page where learning begins: one way for each kind of reader.
+import markdown
+
+fn part(id: Str, title: Str, html: Str) -> Str { "<h2 id='{id}'>{title}</h2>{html}" }
+
+fn steps(rows: List[List[Str]]) -> Str {
+    "<ol class='index way'>{"".join(rows.map(fn(r) { "<li><a href='/{r[0]}'>{r[1]}</a><span>{r[2]}</span></li>" }))}</ol>"
+}
+
+pub fn page() -> markdown.Page {
+    let parts = [
+        ["never", "You have never programmed", "<p>Begin without installing anything. Open the <a href='/playground'>Playground</a> beside the course and try each example.</p>" + steps([
+            ["docs/beginners", "Your first programming language", "Values, names, types, decisions, loops, functions. Half an hour, or an evening if you try everything"],
+            ["docs/getting-started", "Getting started", "Files, a project, tests, and an app with a button"],
+            ["docs/tutorials", "Three small projects", "A word counter, a shopping list, the same list for a whole family"],
+        ])],
+        ["code", "You know another language", "<p>Most of SoftReed will look familiar after ten minutes. Three things may surprise you: assigning copies, nothing is null, and a function says when it can fail.</p>" + steps([
+            ["docs/syntax", "Syntax at a glance", "The whole language on one page"],
+            ["docs/errors#coming-from-another-language", "Coming from another language", "What you write in Python, JavaScript, Rust or Go, and how it is written here"],
+            ["docs/types", "Static types", "What the compiler proves before anything runs"],
+            ["docs/failures", "When something fails", "Optional values and <code>Result</code> instead of null and exceptions"],
+        ])],
+        ["build", "You want to build something", steps([
+            ["docs/cli", "A tool for the terminal", "Arguments, files, questions, one file for others"],
+            ["docs/web-apps", "An application in the browser", "State, view and messages, with your own design"],
+            ["docs/backend", "A backend with a database", "Routes, SQLite, accounts, limits for visitors"],
+            ["docs/ai-apps", "An app that uses an AI service", "The key stays on the server"],
+            ["examples", "Read finished programs", "Eleven of them, with all their code"],
+        ])],
+        ["easy", "Is SoftReed easy to learn?", "<p>The language is small: one kind of number for counting, one way to write a function, one way to handle errors. The compiler checks everything before it runs, and its messages show what to write instead. There is one program to install, and nothing to configure.</p><p>Two things make it harder than, say, Python. You must write the types of parameters and results. And SoftReed is new: there are no books, no courses, and few people to ask. If you need a language for a job or a school, <a href='/docs/comparison'>look at the others first</a>.</p>"],
+        ["need", "What you need", "<p>A browser is enough for the <a href='/playground'>Playground</a>. For programs that read files, for servers and for projects you need SoftReed on your computer: <a href='/docs/install'>how it is installed</a>, and <a href='/download'>what the first version contains</a>. Any text editor works. For <a href='/docs/vscode'>VS Code</a> there is an extension that shows mistakes while you type.</p>"],
+        ["stuck", "When you are stuck", "<p>Press <kbd>/</kbd> on any page to search. <a href='/docs/errors'>Messages explained</a> has the ones that everybody meets, and <a href='/docs/known-limitations'>known limitations</a> tells you whether something is missing in SoftReed and not in your program.</p>"],
+    ]
+    markdown.Page {
+        title: "Learn SoftReed",
+        html: "<h1 id='learn'>Learn SoftReed</h1><p>SoftReed is a small, statically typed language for terminal tools, browser apps and web services. Choose where you stand; each way leads to a program that works.</p>{"".join(parts.map(fn(p) { part(p[0], p[1], p[2]) }))}",
+        headings: parts.map(fn(p) { markdown.Heading { level: 2, text: p[1], id: p[0] } })
+    }
+}

@@ -1,4 +1,4 @@
-"""Writes docs/security-review/dependencies.md: every crate inside the program, its licence and its unsafe code.
+"""Writes docs/internal/security-review/dependencies.md: every crate inside the program, its licence and its unsafe code.
 
     python tools/inventory.py
 
@@ -38,5 +38,5 @@ Made by `tools/inventory.py` from `Cargo.lock`. {len(rows)} crates are inside th
 """
 for name, version, licence, ours, lines, n, c, forbid in rows:
     out += f"| {name} | {version} | {licence} | {'yes' if ours else ''} | {n or ('0, forbidden' if forbid else 0)} | {c or ''} |\n"
-(root / "docs/security-review/dependencies.md").write_text(out, encoding="utf-8", newline="\n")
+(root / "docs/internal/security-review/dependencies.md").write_text(out, encoding="utf-8", newline="\n")
 print(len(rows), "crates")

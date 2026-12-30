@@ -4,12 +4,12 @@ Four words, used the same way everywhere on this site:
 
 | | Means |
 |---|---|
-| **Available** | Tested, and meant to stay as it is in every 1.x release |
-| **Experimental** | Works and is tested, but few real programs have used it. It may still change in a 1.x release, with a note in the changelog |
+| **Available** | Tested, and meant to stay as it is |
+| **Experimental** | Works and is tested, but few real programs have used it. It may still change, with a note in the [changelog](../CHANGELOG.md) |
 | **Planned** | Decided, not there yet |
 | **Not supported** | Not there, and nobody has promised it |
 
-All of it is still a release candidate. "Tested" means tests of the project itself on Linux and in Chrome; the [test report](test-report.md) says exactly what was run where.
+All of it belongs to version 0.1.0, which is being prepared and [not released yet](versions.md). "Tested" means tests of the project itself on Linux and in Chrome; [how SoftReed is tested](quality.md) says what was run where.
 
 ## The language and its tools
 
@@ -46,7 +46,7 @@ All of it is still a release candidate. "Tested" means tests of the project itse
 | | |
 |---|---|
 | Linux, 64-bit Intel and AMD | **Available** |
-| Windows 10 and 11 | **Experimental**: one older candidate passed its check on one real computer. This one ran only under Wine |
+| Windows 10 and 11 | **Experimental**: an earlier internal build passed its check on one real computer. Version 0.1.0 ran only under Wine |
 | Linux on ARM | **Experimental**: tested under emulation only |
 | Chrome, for the apps | **Available**. Firefox, Safari and Edge: nobody has tried them |
 | macOS | **Planned**: the sources compile; nobody has run them |

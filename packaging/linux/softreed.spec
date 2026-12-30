@@ -12,7 +12,7 @@ Requires: glibc >= 2.28
 %description
 SoftReed is a statically typed, memory-safe programming language. The program reed
 runs, checks, tests, formats, documents and debugs code, makes pages for the browser,
-and serves web services with a database. This is a release candidate.
+and serves web services with a database. This is an early version.
 %install
 cp -a %{tree}/. %{buildroot}/
 %files

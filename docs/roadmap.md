@@ -1,6 +1,6 @@
 # Roadmap
 
-What was really run, and where: [test report](test-report.md).
+**Next: version 0.1.0**, the first public one. It is built and tested, and waits for the steps [below](#before-010).
 
 States: **works** (implemented and tested), **partial**, **planned**, **research** (nobody knows yet whether it will work). [Known limitations](known-limitations.md) has the details.
 
@@ -20,7 +20,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 | Answers piece by piece, in client, server and page | works | |
 | Linux x86-64 | works | glibc 2.28 or newer; `.deb`, `.rpm`, archive |
 | Linux ARM64 | partial | Tested under emulation |
-| Windows x86-64 | works | Self-check of rc.3 passed on one computer; the full suite and the new installer ran only under Wine |
+| Windows x86-64 | works | An earlier internal build passed its self-check on one computer; the full suite and the installer ran only under Wine |
 | `reed doctor`, upgrades that can be taken back | works | |
 | Signed programs and lists | planned | [Needs the owner](adr/0034-trust.md) |
 | macOS | planned | Compiles; the workflow would link and test it |
@@ -28,17 +28,23 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 | Desktop windows, phone apps | research | [What it would take](adr/0030-desktop-and-phones.md) |
 | Rights for each package, removing copies at compile time | research | |
 
-## Before the final 1.0.0
+## Before 0.1.0
 
-The [checklist](release-checklist.md) has every point and what blocks the release. In short:
+1. The installer and `self-check.cmd` pass on a real Windows computer, with Chrome.
+2. The tests run on GitHub, on Windows and on Linux.
+3. There is a public place for the sources, the files and reports about security.
+4. The owner has looked at the name. Nobody has searched trademark registers for "SoftReed".
 
-This release candidate becomes 1.0.0 when all of these are true:
+## Before 1.0
 
-1. `self-check.cmd` passes on real Windows, with Chrome, for this candidate. **Passed on 25 December 2026** with 1.0.0-rc.3, 9 of 9. Not yet repeated for a later one. Now also: the installer, F5 in VS Code, `reed doctor`.
-2. The CI workflow has run on GitHub, on Windows and Linux.
-3. The owner has settled the name. Nobody has searched trademark registers for "SoftReed".
+The number 1.0.0 is a [promise](versions.md#the-promise-from-10-on), so these come first:
 
-## After 1.0
+1. People who did not write SoftReed have built something with it, and what stopped them is better.
+2. Somebody from outside has reviewed the server, the permissions and the example with accounts.
+3. A service has run in public for months.
+4. Programs and lists are signed.
+
+## Later
 
 In this order, and each step only when real programs need it:
 

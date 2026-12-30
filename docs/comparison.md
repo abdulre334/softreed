@@ -1,6 +1,6 @@
 # SoftReed next to other languages
 
-Written on 26 December 2026, last changed on the 29th. Speed is measured ([benchmarks](benchmarks.md)); the rest is judgement, and the sources are named. SoftReed has one maintainer and almost no users, so every other language here is ahead in libraries, experience and trust.
+Written on 26 December 2026, last changed on the 30th. Speed is measured ([benchmarks](benchmarks.md)); the rest is judgement, and the sources are named. SoftReed has one maintainer and almost no users, so every other language here is ahead in libraries, experience and trust.
 
 | | What it does better than SoftReed | What people struggle with | What SoftReed takes from it |
 |---|---|---|---|

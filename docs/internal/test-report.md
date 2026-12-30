@@ -174,7 +174,7 @@ The answers of a full second are the network code of Linux trying a connection a
 | macOS, ARM, Firefox, Safari, Edge | |
 | The CI workflow, packages over a real https or ssh server, a public service for days | |
 
-Speed against rc.5 and other languages: [benchmarks](benchmarks.md).
+Speed against rc.5 and other languages: [benchmarks](../benchmarks.md).
 
 ## 1.0.0-rc.5, 26 December 2026
 

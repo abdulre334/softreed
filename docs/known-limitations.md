@@ -1,6 +1,6 @@
 # Known limitations and open risks
 
-**The three that matter most:** nobody outside the project has reviewed its security; an older candidate was checked on one Windows computer, and this one on none; it is an interpreter and slow for heavy computing.
+**The three that matter most:** nobody outside the project has reviewed its security; an earlier internal build was checked on one Windows computer, and 0.1.0 on none; it is an interpreter and slow for heavy computing.
 
 ## Language
 - No tuples, default arguments, operators for your own types, or bit operators (methods exist).
@@ -52,7 +52,7 @@
 - **Windows may refuse to start `reed.exe` or the installer**, because they are not signed ("An Application Control policy has blocked this file"). This happened once on the one Windows computer that was tried. [What signing needs](adr/0034-trust.md).
 - **The installer for Windows** ran only under Wine. Under Wine there is no Smart App Control, no virus scanner and no VS Code.
 - **`.rpm`** was installed and removed with `rpm` on an Ubuntu, not on Fedora or RHEL.
-- **Windows:** the self-check passed on one computer ([what was tried](test-report.md#windows-native)). Never tried on Windows: packages from Git, VS Code's debugger, ending a server with Ctrl+C, the complete test suite.
+- **Windows:** the self-check passed on one computer with an earlier internal build. Never tried on Windows: packages from Git, VS Code's debugger, ending a server with Ctrl+C, the complete test suite.
 - **Browsers:** Google Chrome 159 on Linux only. Not Chrome on Windows, nor Firefox, Safari or Edge.
 - **macOS:** the sources compile for Apple Silicon, but were never linked or run.
 - **ARM Linux:** only under emulation.
@@ -62,7 +62,7 @@
 - **`examples/chat`** was tested with a pretended AI service. The older chat of the owner worked with Groq on Windows.
 - **Running a public service** for days, behind a proxy, started by the system.
 - **CI:** the workflow has never run.
-- **Website:** documents have no button to copy code, because that needs a script and they have none. The search looks for words, not for meaning.
+- **Website:** documents have no button to copy code. The search looks for words, not for meaning.
 - **Name:** nobody has searched trademark registers.
 
 ## Open risks

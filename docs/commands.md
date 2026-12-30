@@ -19,6 +19,7 @@
 | | |
 |---|---|
 | `reed build [FILE]` | a page for the browser. `--out=FILE`, `--allow-net=HOST` |
+| `reed build --part [FILE]` | an app for a [place inside a page](web-apps.md#an-app-inside-a-page-that-you-have) that you have. `--out=FOLDER` |
 | `reed build --exe [FILE]` | one program that runs without `reed`, for the system you are on |
 | `reed doc [FILE]` | documentation from comments. `--std`: of the library |
 | `reed playground` | a page to write and run code in the browser |

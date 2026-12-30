@@ -57,8 +57,10 @@ fn same(a: &Path, b: &Path) -> bool {
     a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b)
 }
 
-/// 1.0.0-rc.8 as numbers that can be compared; a finished version is higher than its candidates.
-type Order = (u32, u32, u32, bool, String, u32);
+/// 1.0.0-rc.10 as numbers that can be compared; a finished version is higher than its candidates.
+/// The first part is false for the builds that were numbered 1.0.0-rc.1 to rc.9 inside
+/// the project, before the first public version: whoever still has one gets 0.1.0 as an upgrade.
+type Order = (bool, u32, u32, u32, bool, String, u32);
 
 fn order(v: &str) -> Option<Order> {
     if v.len() > 40 || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b)) {
@@ -74,7 +76,8 @@ fn order(v: &str) -> Option<Order> {
             (w, n.parse().ok()?)
         }
     };
-    (pre.is_none() || !word.is_empty()).then(|| (a, b, c, pre.is_none(), word.to_string(), number))
+    let internal = (a, b, c) == (1, 0, 0) && word == "rc" && number < 10;
+    (pre.is_none() || !word.is_empty()).then(|| (!internal, a, b, c, pre.is_none(), word.to_string(), number))
 }
 
 // ---- upgrade ----
@@ -826,7 +829,9 @@ pub fn doctor(args: &[String]) -> i32 {
     }
     let mut r = Report::default();
     let exe = std::env::current_exe().unwrap_or_default();
-    r.text = format!("SoftReed {VERSION} on {}\n\n", platform());
+    // The exact sources, if whoever built it said so. For reports; it is not a version.
+    let build = option_env!("SOFTREED_BUILD").map_or(String::new(), |b| format!(" (build {b})"));
+    r.text = format!("SoftReed {VERSION}{build} on {}\n\n", platform());
     check_program(&mut r, &exe);
     check_path(&mut r, &exe);
     match engine_works() {
@@ -857,7 +862,19 @@ mod tests {
 
     #[test]
     fn versions_have_an_order() {
-        let sorted = ["0.9.9", "1.0.0-beta.3", "1.0.0-rc.6", "1.0.0-rc.10", "1.0.0", "1.0.1-rc.1", "1.0.1", "1.10.0"];
+        let sorted = [
+            "1.0.0-rc.3",
+            "1.0.0-rc.9",
+            "0.1.0",
+            "0.1.1",
+            "0.9.9",
+            "1.0.0-beta.3",
+            "1.0.0-rc.10",
+            "1.0.0",
+            "1.0.1-rc.1",
+            "1.0.1",
+            "1.10.0",
+        ];
         for w in sorted.windows(2) {
             assert!(order(w[0]).unwrap() < order(w[1]).unwrap(), "{w:?}");
         }

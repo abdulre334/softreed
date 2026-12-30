@@ -1,6 +1,6 @@
 # SoftReed for AI assistants
 
-For SoftReed 1.0.0-rc.9. Give this file to an assistant together with a task. Every `reed` block below is compiled and run by our tests. Full rules: [specification](spec.md); every function: [library](library.md), or `reed doc --std`.
+For SoftReed 0.1.0. Give this file to an assistant together with a task. Every `reed` block below is compiled and run by our tests. Full rules: [specification](spec.md); every function: [library](library.md), or `reed doc --std`.
 
 SoftReed is a small, statically typed language. Command `reed`, files `.reed`. **It is not Rust, Go or Python, although parts look alike. If a function is not listed in the library, it does not exist.** Check your answer with `reed check` and `reed test`.
 

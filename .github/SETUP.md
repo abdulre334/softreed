@@ -26,7 +26,7 @@ Whoever pushes from their own computer starts from the bundle: `git clone softre
 |---|---|---|
 | **CI** | with every push to `main` | Windows and Linux: compiler, meter, library, examples, lint, format, documents, VS Code extension, load. Chrome on both. The website: its tests, all links, every page in Chrome with an accessibility check. The browser engine again from its source. Known problems of dependencies |
 | **CI** by hand | *Actions, CI, Run workflow* | the same, with macOS |
-| **Release files** | only by hand | builds all programs, makes the packages, verifies them, and installs them: Windows with rc.7 upgraded, back and forward, Path, portable version and self-check; six Linux systems without a network; macOS |
+| **Release files** | only by hand | builds all programs, makes the packages, verifies them, and installs them: Windows with the last internal build upgraded, back and forward, Path, portable version and self-check; six Linux systems without a network; macOS |
 
 Neither publishes anything. Files appear under *Artifacts* for people who can see the repository, for one or seven days.
 
