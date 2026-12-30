@@ -24,3 +24,12 @@
 | D4 | Real ARM | the ARM packages stay *tested in an emulator* |
 
 What comes before 1.0 is in the [roadmap](../roadmap.md#before-10).
+
+## Found on the owner's Windows, 30 December 2026: to correct before the release
+
+| | What | State |
+|---|---|---|
+| W1 | Installer, first and last page: the green picture is too wide on this screen and covers the first letters of every line ("nstall SoftReed", "oftReed is installed") | open |
+| W2 | Installer, last page: the line "The same is true for VS Code; start it again" is cut off by the box *Open the documents* | open |
+
+Good news from the same run: Windows did not block the installer, and 0.1.0 went over 1.0.0-rc.3.
