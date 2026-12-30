@@ -71,7 +71,7 @@ def make(to, root):
                 return m[0]
             return f'href="{path[:-3]}.html{"#" + at if at else ""}"'
         body = re.sub(r'href="([^"]+)"', link, body)
-        body = re.sub(r'<a href="\.\./lib">(.*?)</a>', r"\1", body)  # the sources are not in this package
+        body = re.sub(r'<a href="(?:\.\./lib|(?:\.\./)?download\.html|(?:docs|\.)?/?internal[^"]*|docs/internal[^"]*)">(.*?)</a>', r"\1", body)  # not in this package
         nav = "".join(f'<a href="{up}{n}.html"{" aria-current=page" if n == name else ""}>{html.escape(t)}</a>' for n, t in NAV if n in files)
         page = f"""<!doctype html>
 <html lang="en">

@@ -26,7 +26,7 @@ if run("git", "status", "--porcelain", cwd=root, capture_output=True, text=True)
     sys.exit("commit your changes first: a release is made from what Git knows")
 for p in programs.values():
     # Each program carries its version, so an old one is noticed also if it cannot run here.
-    if f"SoftReed/{version}".encode() not in p.read_bytes():
+    if f"This program is SoftReed {version}, made for its packages.".encode() not in p.read_bytes():
         sys.exit(f"{p} is not {version}")
 work = pathlib.Path(tempfile.mkdtemp(prefix="reed-release-"))
 out.mkdir(parents=True, exist_ok=True)

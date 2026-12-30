@@ -13,6 +13,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// `packaging/make.py` looks for this text, also in programs that cannot run on its computer.
+/// Short texts are turned into numbers by the compiler, so it is not left to chance.
+#[used]
+static MARK: &[u8] = concat!("This program is SoftReed ", env!("CARGO_PKG_VERSION"), ", made for its packages.").as_bytes();
 const EXE: &str = if cfg!(windows) { "reed.exe" } else { "reed" };
 /// The list in every package: channel, version, platform, SHA-256 and file name in each line.
 const LIST: &str = "releases.txt";
