@@ -675,15 +675,19 @@ fn worker(work: &Arc<Work>, settings: Settings, handler: Parcel, ready: Ready) {
     }
 }
 
+/// The loop that waits for connections looks again whether it should end.
+fn wake(at: std::net::SocketAddr) {
+    let ip = if at.ip().is_unspecified() { std::net::Ipv4Addr::LOCALHOST.into() } else { at.ip() };
+    TcpStream::connect_timeout(&(ip, at.port()).into(), Duration::from_secs(1)).ok();
+}
+
 /// Ctrl+C, or the system: the first time lets `listen` end, the second time ends at once.
 fn stop_on_signal(at: std::net::SocketAddr) {
     let ask = move || {
         if STOP.swap(true, Ordering::SeqCst) {
             std::process::exit(130);
         }
-        // Wakes the loop that waits for connections.
-        let ip = if at.ip().is_unspecified() { std::net::Ipv4Addr::LOCALHOST.into() } else { at.ip() };
-        TcpStream::connect_timeout(&(ip, at.port()).into(), Duration::from_secs(1)).ok();
+        wake(at);
     };
     // Without it, for example a second server in one program, the system simply ends the program.
     ctrlc::set_handler(ask).ok();
@@ -692,8 +696,9 @@ fn stop_on_signal(at: std::net::SocketAddr) {
 /// Runs until the program is asked to end.
 pub fn listen(host: &mut Host, address: &str, port: i64, limits: Limits, handler: &Value) -> R {
     let Some(program) = host.program.clone() else { return Err("a server cannot run here".into()) };
-    if host.nesting > 0 {
-        return Err("a server cannot start inside a task or another server".into());
+    // Only a request has a share of the memory, and so have the tasks that it starts.
+    if host.share.is_some() {
+        return Err("a server cannot start inside a request of another server".into());
     }
     let Ok(port) = u16::try_from(port) else { return Ok(Value::fail(format!("{port} is not a port; use 0 to 65535"))) };
     let listener = match TcpListener::bind((address, port)) {
@@ -716,7 +721,9 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limits: Limits, handler
     let (ready, started) = sync_channel::<Result<(), String>>(count);
     crate::task::active(count as isize);
     for _ in 0..count {
-        let (settings, handler, work, ready) = (host.child(Default::default()), pack(handler, 0)?, work.clone(), ready.clone());
+        let (mut settings, handler, work, ready) = (host.child(Default::default()), pack(handler, 0)?, work.clone(), ready.clone());
+        // A request may use as many tasks inside each other, no matter where the server runs.
+        settings.nesting = 1;
         let run = move || worker(&work, settings, handler, Some(ready));
         if let Err(e) = std::thread::Builder::new().stack_size(STACK).spawn(run) {
             return Err(format!("the system could not start another thread: {e}").into());
@@ -727,8 +734,20 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limits: Limits, handler
             return Err(Stop::Panic(format!("the server could not start\n{e}")));
         }
     }
+    let outer = host.cancel.clone();
+    let over = move || STOP.load(Ordering::SeqCst) || outer.as_ref().is_some_and(|c| c.wanted());
     if let Ok(a) = listener.local_addr() {
         stop_on_signal(a);
+        // Beside other tasks: it ends with them too, and so does every server of the program.
+        if host.cancel.is_some() {
+            let over = over.clone();
+            std::thread::spawn(move || {
+                while !over() {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                wake(a);
+            });
+        }
     }
     eprintln!("listening on http://{at} (stop with Ctrl+C)");
     // Closing with unread data can destroy the answer on its way. So whoever is refused stays a
@@ -742,7 +761,7 @@ pub fn listen(host: &mut Host, address: &str, port: i64, limits: Limits, handler
         }
     });
     for s in listener.incoming() {
-        if STOP.load(Ordering::SeqCst) {
+        if over() {
             break;
         }
         let Ok(mut s) = s else {

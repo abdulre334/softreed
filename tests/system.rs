@@ -796,3 +796,73 @@ fn routes_that_cannot_work_stop_at_the_start() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Two servers and a loop in one program. Whatever ends first ends the others.
+#[test]
+fn a_server_runs_beside_other_work() {
+    let dir = folder("beside");
+    let text = |last: &str| {
+        format!(
+            r#"
+import std.server
+import std.task
+import std.time
+fn main() -> Result[()] {{
+    let count = task.shared(0)
+    let more = task.shared(0)
+    let serve = fn() {{
+        server.serve(0, [
+            server.get("/", fn(_) {{ server.text("{{count.get() > 2}} {{task.map([1, 2], fn(n) {{ task.within(500, fn() {{ n }}).is_some() }})}}") }}),
+            server.get("/inner", fn(_) {{ server.text("{{server.serve(0, [])}}") }}),
+            server.get("/end", fn(_) {{
+                more.set(1)
+                server.text("")
+            }})
+        ])
+    }}
+    let work = fn() -> Result[()] {{
+        while more.get() == 0 {{
+            _ = count.update(fn(n) {{ n + 1 }})
+            time.sleep(10)
+        }}
+        {last}
+    }}
+    let r = task.race([serve, serve, work])
+    print("after")
+    r.expect("one ended")
+}}
+"#
+        )
+    };
+    for (last, code, says) in [("ok()", 0, "after"), ("fail(\"no more\")", 1, "after"), ("panic(\"broken\")", 101, "")] {
+        std::fs::write(dir.join("s.reed"), text(last)).unwrap();
+        let mut c = Command::new(REED);
+        let mut child =
+            c.args(["run", "--allow-serve", "s.reed"]).current_dir(&dir).stderr(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut err = BufReader::new(child.stderr.take().unwrap());
+        let mut lines = String::new();
+        while lines.matches("listening on http://").count() < 2 {
+            assert!(err.read_line(&mut lines).unwrap() > 0, "{lines}");
+        }
+        let at = lines.split("listening on http://").last().unwrap().split(' ').next().unwrap().to_string();
+        std::thread::spawn(move || std::io::copy(&mut err, &mut std::io::sink()));
+        let mut s = Server(child, at);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let r = s.get("/");
+        assert!(r.ends_with("true [true, true]"), "{r}");
+        assert!(s.get("/inner").starts_with("HTTP/1.1 500"));
+        s.get("/end");
+        let begin = std::time::Instant::now();
+        let done = loop {
+            if let Some(d) = s.0.try_wait().unwrap() {
+                break d;
+            }
+            assert!(begin.elapsed().as_secs() < 15, "it does not end");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let mut out = String::new();
+        s.0.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        assert_eq!((done.code(), out.trim()), (Some(code), says));
+    }
+    std::fs::remove_dir_all(dir).ok();
+}

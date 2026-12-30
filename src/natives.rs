@@ -88,7 +88,7 @@ pub struct Settings {
     start: Option<std::time::Instant>,
     fuel: u64,
     program: Option<Arc<Program>>,
-    nesting: usize,
+    pub nesting: usize,
     cancel: Arc<Cancel>,
     debugger: Option<Debugger>,
     purse: Option<Arc<crate::memory::Purse>>,
