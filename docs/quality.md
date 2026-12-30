@@ -6,7 +6,7 @@ This page says what is tested, how you can repeat it, and what nobody has tried 
 
 | What | How |
 |---|---|
-| Compiler and machine | 130 tests: programs that must run, programs that must be refused, and the exact help in each message |
+| Compiler and machine | 131 tests: programs that must run, programs that must be refused, and the exact help in each message |
 | Library | 49 tests, written in SoftReed itself |
 | Examples and documents | Every example has tests, and each block of SoftReed code in the documents is compiled and run. A document with a mistake stops the build |
 | Tools | Formatter, linter, packages, debugger, language server, the VS Code extension |
@@ -23,6 +23,7 @@ Tests show that something works. Attacks look for what nobody thought of.
 | Attack | What must happen |
 |---|---|
 | Random programs, run once in SoftReed and once in Python | the same output |
+| Every simple function of the library with extreme values | an answer or a message, never a crash |
 | Damaged programs, thousands of them | a message, never a crash |
 | Malformed requests, tricks with paths and links | refused, and the server goes on |
 | Programs that are extremely deep or large | refused at once |

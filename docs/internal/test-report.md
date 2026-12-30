@@ -1,5 +1,40 @@
 # Test report
 
+## 0.1.0, 30 December 2026
+
+The first version that will be public. Not published. What changed since 1.0.0-rc.9: `reed build --part`, four functions of `std.web`, the order of versions in `reed upgrade`, the documents and the website.
+
+| Linux x86-64 | Result |
+|---|---|
+| All tests | 131 and 1 of the meter: passed |
+| Library, examples | 49 and 19: passed |
+| VS Code extension | passed |
+| Chrome 159: apps, playground, five new checks for apps inside a page | passed |
+| Every example of every earlier build | 135 files: accepted |
+| `cargo audit` | 120 crates against 1,709 known problems: none |
+| Load, one and several addresses | passed. Highest memory under attack 2.35 GB for a moment, as before |
+
+| Attack | How many | Result |
+|---|---|---|
+| Random programs, once in SoftReed and once in Python | 12,000 with new numbers | no difference |
+| Damaged programs for `check`, `lint`, `fmt` | 8,000 with new numbers | no crash |
+| **New:** 172 functions of the library with extreme values | 10,320 calls | no crash, no hanging |
+| Malformed requests and tricks with paths | 35 | refused, the server went on |
+
+| Website, in Chrome | Result |
+|---|---|
+| 57 documents and 4 apps at eight widths, light and dark, keyboard, without JavaScript, accessibility | passed |
+| Every link, button, list and old address; back, forward, reload | passed |
+| The search: 263 results followed, keyboard, strange input, phone, a machine that does not load | passed |
+| Addresses asked of Netlify's and Vercel's own programs on this computer | passed |
+
+**Found and corrected while testing this version**
+
+- The answer to `?q=` came after the first letters and removed what somebody had typed into the search. Test: *the address does not replace what was typed*.
+- Two apps on one page would have brought the same names twice, and the second would not have started. Test in `tests/browser/chrome.py`.
+
+**Not run for 0.1.0:** real Windows, macOS, GitHub, Fedora and RHEL, real ARM, Firefox and Safari, a screen reader, a real Netlify or Vercel address, any AI assistant.
+
 ## 1.0.0-rc.9, 29 December 2026
 
 | Linux x86-64 | Result |

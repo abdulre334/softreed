@@ -4,7 +4,6 @@
 //   reed run release=FOLDER             also offers the files of a release, with their SHA-256
 import download
 import examples
-import highlight
 import home
 import layout
 import learn
@@ -422,9 +421,8 @@ fn hosting(o: Options, pages: Map[Str, Str], version: Str) -> Result[()] {
 
     let head = fn(r: Rule) { json.Json.Object(["source": json.of(r.from.replace("*", "(.*)")), "headers": json.of(pairs(r.headers).map(fn(h) { json.of(["key": h[0], "value": h[1]]) }))]) }
     var goes: List[json.Json] = []
-    for from, to in old {
-        for end in ["", ".html"] { goes.push(json.Json.Object(["source": json.of(from + end), "destination": json.of(to), "permanent": json.of(true)])) }
-    }
+    // Vercel takes the ending away by itself, before it looks at these.
+    for from, to in old { goes.push(json.Json.Object(["source": json.of(from), "destination": json.of(to), "permanent": json.of(true)])) }
     save("vercel.json", json.Json.Object(["cleanUrls": json.of(true), "trailingSlash": json.of(false), "redirects": json.of(goes), "headers": json.of(rules.map(head))]).encode())
 }
 struct Rule {

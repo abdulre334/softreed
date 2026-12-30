@@ -46,6 +46,7 @@ jobs:
           python3 tests/attack/server.py target/release/reed
           python3 tests/attack/compare.py target/release/reed 0 3000
           python3 tests/attack/mutate.py target/release/reed 0 2000
+          python3 tests/attack/library.py target/release/reed 10
         if: runner.os == 'Linux'
       # The kit for testing AI assistants grades our own answers: all of them must pass.
       - run: |
