@@ -13,6 +13,8 @@ A [shop with Stripe Checkout](payment-exercise.md) was written in SoftReed and a
 | `cargo audit` | 120 crates against 1,709 known problems: none |
 | Random programs against Python; damaged programs; extreme values in the library | 1,500; 1,500; 3,440 with new numbers: no difference, no crash |
 | Load, one and several addresses | passed. Highest memory 2.4 GB for a moment, as before |
+| Windows program under Wine: the system tests | 18 of 22 passed; the other 4 need Linux signals, paths or file rights |
+| Installing on Ubuntu 20.04 and 24.04 and under Wine | passed |
 | Cost of safe commits | 0.13 ms instead of 0.01 ms each on this disk |
 
 

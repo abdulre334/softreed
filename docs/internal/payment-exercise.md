@@ -10,7 +10,7 @@ To find weaknesses that small examples do not show, a shop with accounts, orders
 | 2 | A transaction that a request forgot went on into the next requests | Medium | 8 later writes: some said `ok`, 0 rows in the file | it ends with its request; 8 rows | `a_forgotten_transaction_ends_with_its_request` |
 | 3 | A commit was not on the disk when it returned | Medium | 8 forced writes for 100 commits | 109 | `a_failed_commit_leaves_nothing_open` (setting) |
 | 4 | Every user of the computer could read a new database | Medium | 0644 | 0600 | the same |
-| 5 | Redirects from `https` to `http` were followed | Medium | body and `x-api-key` in clear text | refused | probe only, needs a certificate |
+| 5 | Redirects from `https` to `http` were followed | Medium | body and `x-api-key` in clear text | refused | `tests/attack/outside.py`, needs a certificate |
 | 6 | Redirects took headers like `x-api-key` to other addresses | Medium | received there | only harmless ones | `a_redirect_takes_no_secrets_along` |
 | 7 | No limit for passwords at the same time | Medium | 64 at once: 1,225 MB | 86 MB | `passwords_wait_for_their_turn` |
 | 8 | `std.log` wrote control characters | Low | could clear lines of the terminal | written as `\x1b` | `text_from_outside_cannot_forge_the_log` |
