@@ -48,7 +48,7 @@ Install and return to an older version: [a new version](install.md#a-new-version
 | System | How it was tested |
 |---|---|
 | Linux, 64-bit Intel and AMD | All tests, and the packages on clean Ubuntu 20.04 and 24.04 |
-| Windows 10 and 11, 64-bit | An earlier internal build passed its self-check on one real computer. Version 0.1.0 has only run under Wine, which is **not** a proof |
+| Windows 10 and 11, 64-bit | Installer, projects, server, VS Code and Chrome on one real computer with Windows 11. The complete test suite only under Wine, which is **not** a proof |
 | Linux, 64-bit ARM | Library and examples in an emulator |
 | macOS | Not tested, so there is no package |
 | Chrome, for apps in the browser | Version 159 on Linux |

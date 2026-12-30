@@ -20,7 +20,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 | Answers piece by piece, in client, server and page | works | |
 | Linux x86-64 | works | glibc 2.28 or newer; `.deb`, `.rpm`, archive |
 | Linux ARM64 | partial | Tested under emulation |
-| Windows x86-64 | works | An earlier internal build passed its self-check on one computer; the full suite and the installer ran only under Wine |
+| Windows x86-64 | works | Checked on one computer with Windows 11; the complete suite ran only under Wine |
 | `reed doctor`, upgrades that can be taken back | works | |
 | Signed programs and lists | planned | [Needs the owner](adr/0034-trust.md) |
 | macOS | planned | Compiles; the workflow would link and test it |
@@ -30,7 +30,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 
 ## Before 0.1.0
 
-1. The installer and `self-check.cmd` pass on a real Windows computer, with Chrome.
+1. The installer and `self-check.cmd` pass on a real Windows computer, with Chrome. **Done on 30 December 2026.** Two faults in the look of the installer were found and corrected.
 2. The tests run on GitHub, on Windows and on Linux.
 3. There is a public place for the sources, the files and reports about security.
 4. The owner has looked at the name. Nobody has searched trademark registers for "SoftReed".

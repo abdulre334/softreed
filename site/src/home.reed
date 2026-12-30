@@ -140,7 +140,7 @@ pub fn body(s: Shown) -> Str {
         "<div class='head'><h2>Where it stands</h2><p>No security expert from outside has reviewed it, and almost nobody uses it yet. <a href='/docs/features'>Every feature with its state</a>, and <a href='/docs/known-limitations'>everything that is missing</a>.</p></div>",
         "<div class='far'>",
         list("Available", "Tested, and meant to stay", ["The language, tests, modules", "Programs for the terminal", "Files, JSON, CSV, dates, processes", "Linux; Chrome for the apps"]),
-        list("Experimental", "Works, may still change", ["Apps in the browser", "Services and SQLite", "Packages and the debugger", "Windows: only an earlier internal build ran on a real one"]),
+        list("Experimental", "Works, may still change", ["Apps in the browser", "Services and SQLite", "Packages and the debugger", "Windows: checked on one computer"]),
         list("Planned", "Decided, not there", ["Native machine code", "Signed installers", "macOS"]),
         list("Not supported", "Nobody has promised it", ["Windows on the desktop, phone apps", "Other databases, WebSockets", "A central list of packages"]),
         "</div></div></section>",

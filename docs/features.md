@@ -46,7 +46,7 @@ All of it belongs to version 0.1.0, which is being prepared and [not released ye
 | | |
 |---|---|
 | Linux, 64-bit Intel and AMD | **Available** |
-| Windows 10 and 11 | **Experimental**: an earlier internal build passed its check on one real computer. Version 0.1.0 ran only under Wine |
+| Windows 10 and 11 | **Experimental**: installed and checked on one real computer with Windows 11. The complete test suite ran only under Wine |
 | Linux on ARM | **Experimental**: tested under emulation only |
 | Chrome, for the apps | **Available**. Firefox, Safari and Edge: nobody has tried them |
 | macOS | **Planned**: the sources compile; nobody has run them |

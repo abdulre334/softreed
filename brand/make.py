@@ -68,3 +68,13 @@ title, end = word("SoftReed", 450, 340, 156, "#f1f5f1")
 line, _ = word("One small language for programs, web apps and services", 456, 404, 28, "#9db0a5", 400, 0)
 social = f'<rect width="1280" height="640" fill="{DARK}"/><g transform="translate(110 150) scale(5.3)">{mark("#e8efe9", "#5fd3a0")}</g>{title}{line}'
 png(svg("social-preview", "0 0 1280 640", social), "social-preview", 1280, 640)
+
+# The left side of the Windows installer. The page gives it 109 of its units in width and 193 in
+# height, but how wide a unit is next to its height depends on the scaling of the screen. The text
+# begins at 120. A width of 0.42 of the height never reaches it; 0.52 covered letters at 150%.
+W, H = 264, 628
+path, end = word("SoftReed", 68, 48, 48, "#f1f5f1"); k = (W - 48) / (end - 10)
+side = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}"><rect width="{W}" height="{H}" fill="#14231c"/>'
+        f'<g transform="translate({24 - 14 * k:.1f} 44) scale({k:.3f})">{mark("#e8efe9", "#5fd3a0")}{path}</g>'
+        f'<g transform="translate(2 300) scale(4.9)">{mark("#35443d", "#1f4032")}</g></svg>')
+Image.open(io.BytesIO(cairosvg.svg2png(side.encode(), output_width=W, output_height=H))).convert("RGB").save(OUT.parent / "packaging/windows/wizard.bmp")

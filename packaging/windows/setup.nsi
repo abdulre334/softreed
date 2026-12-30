@@ -34,7 +34,8 @@ VIAddVersionKey LegalCopyright "MIT or Apache-2.0"
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_FINISHPAGE_TITLE "SoftReed is installed"
 !define MUI_FINISHPAGE_TEXT_LARGE
-!define MUI_FINISHPAGE_TEXT "Open a NEW terminal, because the ones that are open do not know reed yet, and type:$\r$\n$\r$\n    reed new myapp$\r$\n    cd myapp$\r$\n    reed run$\r$\n$\r$\nThe same is true for VS Code: start it again.$\r$\nIf something does not work, type:  reed doctor"
+; At most 7 lines fit above the box, on every scaling of the screen.
+!define MUI_FINISHPAGE_TEXT "Open a new terminal (and VS Code again), then type:$\r$\n$\r$\n    reed new myapp$\r$\n    cd myapp$\r$\n    reed run$\r$\nIf something is wrong:  reed doctor"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Open the documents"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenDocuments

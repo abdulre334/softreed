@@ -6,7 +6,7 @@
 
 | | What | Who | State |
 |---|---|---|---|
-| B1 | The Windows check (`START-HERE.cmd` in the check package) on a real Windows, without FAILED or BLOCKED | owner | waiting |
+| B1 | The Windows check on a real Windows, without FAILED or BLOCKED | owner | **done on 30 December**, Windows 11, 40 of 41. The one failure was the look of the installer, corrected since (W1, W2) |
 | B2 | CI green at GitHub on Windows and Linux | needs a private repository and the owner's yes | never run |
 | B3 | The workflow *Release files*: installer on a fresh Windows, packages on Ubuntu, Debian, Fedora, Rocky | the same | never run |
 | B4 | The name: a search in trademark registers, and a decision | owner | never done |
@@ -29,7 +29,7 @@ What comes before 1.0 is in the [roadmap](../roadmap.md#before-10).
 
 | | What | State |
 |---|---|---|
-| W1 | Installer, first and last page: the green picture is too wide on this screen and covers the first letters of every line ("nstall SoftReed", "oftReed is installed") | open |
-| W2 | Installer, last page: the line "The same is true for VS Code; start it again" is cut off by the box *Open the documents* | open |
+| W1 | Installer, first and last page: the green picture is too wide on this screen and covers the first letters of every line ("nstall SoftReed", "oftReed is installed") | corrected: narrower picture, seen at 100, 150 and 200% under Wine; a test measures it |
+| W2 | Installer, last page: the line "The same is true for VS Code; start it again" is cut off by the box *Open the documents* | corrected: shorter text; a test counts the lines |
 
 Good news from the same run: Windows did not block the installer, and 0.1.0 went over 1.0.0-rc.3.

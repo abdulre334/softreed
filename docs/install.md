@@ -4,7 +4,7 @@ SoftReed is one program, `reed`, with compiler, library, debugger, templates and
 
 | System | State |
 |---|---|
-| Windows 10 and 11, 64-bit Intel or AMD | An earlier internal build passed its self-check on one real computer. **This installer was tested under Wine only** |
+| Windows 10 and 11, 64-bit Intel or AMD | Installed, checked and removed on one real computer with Windows 11, with VS Code and Chrome. Never tried on Windows 10 |
 | Linux, 64-bit Intel or AMD, glibc 2.28 or newer | Tested on clean Ubuntu 20.04 and 24.04. Should run on Debian 10, Fedora 29, RHEL 8 and newer |
 | Linux, 64-bit ARM | The tests pass under emulation (QEMU). Never tried on a real one |
 | macOS | **No package yet.** [Build it yourself](#build-it-yourself); nobody has tried it |

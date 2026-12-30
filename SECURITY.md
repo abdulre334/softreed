@@ -42,6 +42,6 @@ What was found is corrected and has a test. How: [how SoftReed is tested](docs/q
 1. **No independent review.**
 2. **Nothing is signed.** Whoever controls the place of a download controls the program. Compare the [SHA-256](docs/install.md#is-it-the-right-file) with the one from the project.
 3. **One maintainer and one build computer.** You have to trust both.
-4. **The Windows installer has not run on a real Windows computer** in this version.
+4. **The Windows installer has run on a single real computer.**
 
 We do not say that SoftReed is secure. If you can review it: thank you, and please write to us.

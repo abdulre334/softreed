@@ -37,7 +37,7 @@ Its generator checks every link, title and description, and stops at the first t
 
 ## What has not been tested
 
-- **Windows:** version 0.1.0 has not run on a real Windows computer, only under Wine. An earlier internal build passed its self-check on one.
+- **Windows** on more than one computer: the check with installer, projects, server, Chrome and VS Code passed on one with Windows 11. The complete test suite ran only under Wine, and nothing ran on Windows 10.
 - **macOS** and **real ARM computers:** never.
 - **Fedora and RHEL:** the package was installed with `rpm` on Ubuntu only.
 - **Firefox, Safari and Edge**, for apps made with SoftReed.

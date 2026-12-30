@@ -42,7 +42,7 @@ print("{total} minutes")
 
 ## Status: preparing 0.1.0
 
-Version 0.1.0 will be the first public one. **It is not released yet** ([how versions are counted](docs/versions.md)). It is tested on Linux and in Chrome; an earlier internal build passed its self-check on one real Windows computer. Please read before you build on it:
+Version 0.1.0 will be the first public one. **It is not released yet** ([how versions are counted](docs/versions.md)). It is tested on Linux and in Chrome; it passed its check on one real computer with Windows 11. Please read before you build on it:
 
 - **Nobody outside the project has reviewed its security.** Do not trust it with data that could hurt people.
 - It is an interpreter: about as fast as Python in some of our [benchmarks](docs/benchmarks.md), two to three times slower in others.

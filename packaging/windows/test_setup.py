@@ -49,6 +49,10 @@ if not WIN: assert own is None
 r = setup(); ok(r.returncode == 0, "fresh installation", str(r))
 ok(path() == (("expand", dir_) if own is None else (own[0], own[1].rstrip(";") + ";" + dir_)), "the folder is in the Path", str(path()))
 ok(V in exe("version").stdout, "version")
+# On a real Windows at 150% the picture covered letters, and the last lines of the last page were cut off.
+here = os.path.dirname(os.path.abspath(__file__)); head = open(here + "/wizard.bmp", "rb").read(26); wide, high = (int.from_bytes(head[i:i + 4], "little") for i in (18, 22))
+ok(wide / high <= 0.44, "the picture leaves the text free on every scaling", f"{wide} x {high}")
+ok(re.search(r'FINISHPAGE_TEXT "(.*)"', open(here + "/setup.nsi", encoding="utf-8").read())[1].count("$\\r$\\n") <= 6, "the last page has room for its text")
 ok(os.path.exists(I + "/docs/docs/install.html") and os.path.exists(I + "/docs/README.html"), "documents")
 ok(V in listed() and "uninstall.exe" in listed(), "list of programs", listed())
 # What a new terminal has.

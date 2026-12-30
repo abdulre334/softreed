@@ -76,7 +76,7 @@ pub fn body(site: layout.Site, all: List[File]) -> Str {
     let top = if all.is_empty() {
         "\n".join([
             "<p class='lead'>SoftReed is a statically typed programming language with all its tools in one program. Its first public version, {v}, is being prepared.</p>",
-            "<div class='notice'><h2>Version {v} is not released yet</h2><p>The installers and packages are built and tested on Linux. Before anybody can download them, the installer must pass on a real Windows computer, and the project needs a public address for its files and for reports about security. <a href='/docs/roadmap#before-010'>What is missing</a></p><p>On the day of the release the files appear here, each with its SHA-256.</p></div>",
+            "<div class='notice'><h2>Version {v} is not released yet</h2><p>The installers and packages are built, and tested on Linux and on one computer with Windows 11. Before anybody can download them, the tests must run on more systems, and the project needs a public address for its files and for reports about security. <a href='/docs/roadmap#before-010'>What is missing</a></p><p>On the day of the release the files appear here, each with its SHA-256.</p></div>",
             "<h2 class='today'>What you can do today</h2>",
             "<ul class='index'><li><a href='/playground'>Write and run SoftReed in the browser</a><span>The real compiler, compiled to WebAssembly. Nothing to install, nothing is sent</span></li><li><a href='/learn'>Learn the language</a><span>From your first program to a service with a database</span></li><li><a href='/docs/release-notes'>Read what {v} contains</a><span>And what to know before you use it</span></li></ul>",
         ])
@@ -100,7 +100,7 @@ pub fn body(site: layout.Site, all: List[File]) -> Str {
         "<section class='band mist'><div class='wide pair'><div class='copy'><h2 id='inside'>What version {v} {will}</h2><p>One download brings all of it. You need no Rust, no Node.js, no database and no account.</p></div><dl class='facts'>{"".join(inside.map(fn(i) { "<div><dt>{i[0]}</dt><dd>{i[1]}</dd></div>" }))}</dl></div></section>",
         "<section class='band'><div class='wide'><div class='head'><h2 id='systems'>Supported systems</h2><p>Four words for the state of things, the same everywhere on this site: <a href='/docs/features'>available, experimental, planned, not supported</a>.</p></div>",
         "<div class='table'><table><thead><tr><th scope='col'>System</th><th scope='col'>What you need</th><th scope='col'>State</th></tr></thead><tbody>",
-        row(["Windows 10 and 11", "64-bit Intel or AMD, no administrator", "{home.state("Experimental")} An earlier internal build passed on one real computer; {v} ran under Wine only"]),
+        row(["Windows 10 and 11", "64-bit Intel or AMD, no administrator", "{home.state("Experimental")} Checked on one real computer with Windows 11"]),
         row(["Linux", "64-bit Intel or AMD, glibc 2.28 or newer: systems since 2018", "{home.state("Available")} Installed on clean Ubuntu 20.04 and 24.04"]),
         row(["Linux on ARM", "64-bit, glibc 2.28 or newer", "{home.state("Experimental")} Tested in an emulator"]),
         row(["macOS", "", "{home.state("Planned")} No package"]),

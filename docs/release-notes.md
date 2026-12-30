@@ -20,7 +20,7 @@ SoftReed is a statically typed language. The program `reed` holds the compiler a
 
 - **It is a first version.** The language may still change in 0.2. The [rules for versions](versions.md) say how.
 - **Nobody outside the project has reviewed its security.** Do not put other people's data at risk with it.
-- **Windows** has only been tried on one real computer, with an earlier internal build. The files are not signed, so Windows warns about them.
+- **Windows** has only been tried on one real computer, with Windows 11. The files are not signed, so Windows warns about them.
 - **It is an interpreter.** Against Python it is close at calls and files and up to three times slower at JSON; Go and Rust are 2 to 29 times faster ([benchmarks](benchmarks.md)).
 - **The name** has not been checked against trademark registers.
 

@@ -1,6 +1,6 @@
 # Known limitations and open risks
 
-**The three that matter most:** nobody outside the project has reviewed its security; an earlier internal build was checked on one Windows computer, and 0.1.0 on none; it is an interpreter and slow for heavy computing.
+**The three that matter most:** nobody outside the project has reviewed its security; it was checked on a single Windows computer; it is an interpreter and slow for heavy computing.
 
 ## Language
 - No tuples, default arguments, operators for your own types, or bit operators (methods exist).
@@ -50,9 +50,9 @@
 
 ## Not verified
 - **Windows may refuse to start `reed.exe` or the installer**, because they are not signed ("An Application Control policy has blocked this file"). This happened once on the one Windows computer that was tried. [What signing needs](adr/0034-trust.md).
-- **The installer for Windows** ran only under Wine. Under Wine there is no Smart App Control, no virus scanner and no VS Code.
+- **The installer for Windows** ran on one real computer, where Smart App Control was off. With Smart App Control on, Windows may refuse it.
 - **`.rpm`** was installed and removed with `rpm` on an Ubuntu, not on Fedora or RHEL.
-- **Windows:** the self-check passed on one computer with an earlier internal build. Never tried on Windows: packages from Git, VS Code's debugger, ending a server with Ctrl+C, the complete test suite.
+- **Windows:** the check passed on one computer with Windows 11: installer, all kinds of projects, server, Chrome, VS Code with its debugger, Ctrl+C. Never tried on a real Windows: Windows 10, packages from Git, the complete test suite.
 - **Browsers:** Google Chrome 159 on Linux only. Not Chrome on Windows, nor Firefox, Safari or Edge.
 - **macOS:** the sources compile for Apple Silicon, but were never linked or run.
 - **ARM Linux:** only under emulation.

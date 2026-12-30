@@ -33,7 +33,9 @@ The first version that will be public. Not published. What changed since 1.0.0-r
 - The answer to `?q=` came after the first letters and removed what somebody had typed into the search. Test: *the address does not replace what was typed*.
 - Two apps on one page would have brought the same names twice, and the second would not have started. Test in `tests/browser/chrome.py`.
 
-**Not run for 0.1.0:** real Windows, macOS, GitHub, Fedora and RHEL, real ARM, Firefox and Safari, a screen reader, a real Netlify or Vercel address, any AI assistant.
+**A real Windows, 30 December 2026.** Windows 11 (10.0.26300) of the owner, over 1.0.0-rc.3, Smart App Control off: **40 passed, 1 failed, 0 blocked, 1 skipped**; the self-check 10 of 10. Passed for the first time on a real one: the installer, back and forward, removal, Path, VS Code with extension and F5, Ctrl+C on a server, Chrome. Failed: the look of the installer (picture over the text, last lines cut off), corrected afterwards. Skipped: a project of his own.
+
+**Not run for 0.1.0:** Windows 10, macOS, GitHub, Fedora and RHEL, real ARM, Firefox and Safari, a screen reader, a real Netlify or Vercel address, any AI assistant.
 
 ## 1.0.0-rc.9, 29 December 2026
 
