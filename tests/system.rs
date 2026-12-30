@@ -866,3 +866,135 @@ fn main() -> Result[()] {{
     }
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// Found with a payment shop: each of these lost data or gave something away in 0.1.0-dev.
+#[test]
+fn a_failed_commit_leaves_nothing_open() {
+    let dir = folder("commit");
+    let text = r#"
+import std.sqlite
+let d = sqlite.open("a.db")?
+d.script("CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE c (p INTEGER REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED); CREATE TABLE pay (n INTEGER)")?
+let r = d.transaction(fn() { d.execute("INSERT INTO c VALUES (99)", []) })
+print(r.is_ok())
+print(d.transaction(fn() { d.execute("INSERT INTO pay VALUES (1)", []) }).is_ok())
+print(d.execute("INSERT INTO pay VALUES (2)", []).is_ok())
+print(d.first("PRAGMA synchronous", [])?.expect("a row").int("synchronous"))
+"#;
+    let rights = ["--allow-read=.", "--allow-write=."];
+    let (code, out, err) = reed(&dir, text, &rights);
+    assert_eq!((code, out.as_str()), (0, "false\ntrue\ntrue\nsome(2)\n"), "{err}");
+    let count = "import std.sqlite\nprint(sqlite.open(\"a.db\")?.query(\"SELECT * FROM pay\", [])?.len())\n";
+    assert_eq!(reed(&dir, count, &rights).1, "2\n", "both are in the file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(dir.join("a.db")).unwrap().permissions().mode() & 0o777, 0o600);
+        // The rights of a file that was there stay as they are.
+        std::fs::write(dir.join("b.db"), "").unwrap();
+        std::fs::set_permissions(dir.join("b.db"), std::fs::Permissions::from_mode(0o640)).unwrap();
+        reed(&dir, "import std.sqlite\nsqlite.open(\"b.db\")?.script(\"CREATE TABLE t (a)\")?\n", &rights);
+        assert_eq!(std::fs::metadata(dir.join("b.db")).unwrap().permissions().mode() & 0o777, 0o640);
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_forgotten_transaction_ends_with_its_request() {
+    let dir = folder("forgotten");
+    let s = Server::start(
+        &dir,
+        r#"
+import std.server
+import std.sqlite
+fn main() -> Result[()] {
+    let d = sqlite.open("a.db")?
+    d.script("CREATE TABLE t (n INTEGER)")?
+    let count = fn() -> Str { match sqlite.open("a.db") { ok(x) => "{x.query("SELECT n FROM t", []).map(fn(r) { r.len() })}", err(e) => e.message } }
+    server.serve(0, [
+        server.get("/forget", fn(_) { server.text("{d.script("BEGIN IMMEDIATE; INSERT INTO t VALUES (1)")}") }),
+        server.get("/add", fn(_) { server.text("{d.execute("INSERT INTO t VALUES (2)", []).is_ok()}") }),
+        server.get("/count", fn(_) { server.text(count()) })
+    ])
+}
+"#,
+        &["--allow-serve", "--allow-read=.", "--allow-write=."],
+    );
+    for _ in 0..20 {
+        assert!(s.get("/forget").contains("ok("));
+    }
+    let begin = std::time::Instant::now();
+    assert!(s.get("/add").ends_with("true"));
+    assert!(begin.elapsed().as_secs() < 4, "somebody still holds the database");
+    assert!(s.get("/count").ends_with("ok(1)"), "{}", s.get("/count"));
+    drop(s);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn text_from_outside_cannot_forge_the_log() {
+    let dir = folder("log");
+    let text = "import std.log\nlog.warn(\"a\\u{1b}[2K\\u{85}\\u{2028}\\u{202e}\\u{0}\\u{9b}é😀 \\\\ \\n2026\")\n";
+    let (_, _, err) = reed(&dir, text, &[]);
+    assert!(err.trim_end().ends_with("warn  a\\x1b[2K\\xc285\\xe280a8\\xe280ae\\x00\\xc29bé😀 \\\\ \\n2026"), "{err}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn passwords_wait_for_their_turn() {
+    let dir = folder("argon");
+    let s = Server::start(
+        &dir,
+        "import std.server\nimport std.crypto\nserver.serve(0, [server.get(\"/\", fn(_) { server.text(\"{crypto.hash_password(\"abc abc\").is_ok()}\") })])?\n",
+        &["--allow-serve"],
+    );
+    std::thread::scope(|t| {
+        for _ in 0..40 {
+            t.spawn(|| assert!(s.get("/").ends_with("true")));
+        }
+    });
+    if let Some(mb) = peak(s.0.id()) {
+        let cores = std::thread::available_parallelism().unwrap().get() as u64;
+        assert!(mb < 150 + 20 * cores, "{mb} MB");
+    }
+}
+
+/// One small server of ours leads to another. Only what every site may see goes along.
+#[test]
+fn a_redirect_takes_no_secrets_along() {
+    use std::net::TcpListener;
+    let dir = folder("redirect");
+    let (a, b) = (TcpListener::bind("127.0.0.1:0").unwrap(), TcpListener::bind("127.0.0.1:0").unwrap());
+    let (pa, pb) = (a.local_addr().unwrap().port(), b.local_addr().unwrap().port());
+    let take = |l: TcpListener, answer: String| {
+        std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut got = vec![0; 4000];
+            let n = s.read(&mut got).unwrap();
+            s.write_all(answer.as_bytes()).unwrap();
+            String::from_utf8_lossy(&got[..n]).to_lowercase()
+        })
+    };
+    let first =
+        take(a, format!("HTTP/1.1 302 x\r\nLocation: http://localhost:{pb}/there\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+    let second = take(b, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfine".into());
+    let text = format!(
+        "import std.http\nvar r = http.request(\"GET\", \"http://127.0.0.1:{pa}/\")\nr.headers = [\"authorization\": \"secret1\", \"x-api-key\": \"secret2\", \"accept\": \"text/plain\"]\nprint(r.send()?.body)\n"
+    );
+    let (_, out, err) = reed(&dir, &text, &["--allow-net=127.0.0.1", "--allow-net=localhost"]);
+    assert_eq!(out, "fine\n", "{err}");
+    let (first, second) = (first.join().unwrap(), second.join().unwrap());
+    assert!(first.contains("secret1") && first.contains("secret2"));
+    assert!(!second.contains("secret") && second.contains("accept: text/plain"), "{second}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_server_does_not_become_a_page() {
+    let dir = folder("serverpage");
+    std::fs::write(dir.join("s.reed"), "import std.server\nserver.serve(0, [])?\n").unwrap();
+    let o = Command::new(REED).args(["build", "s.reed"]).current_dir(&dir).output().unwrap();
+    assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("--exe"));
+    assert!(!dir.join("s.html").exists());
+    std::fs::remove_dir_all(dir).ok();
+}

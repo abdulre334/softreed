@@ -1,9 +1,14 @@
 // Lines with a time and a level on the error output: `2026-01-31T09:00:00Z warn  slow answer`.
+import std.bytes
 import std.time
 
 fn write(level: Str, message: Str) {
-    // A line break in text from outside must not look like another entry.
-    let line = message.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+    // Text from outside must not look like another entry, move the cursor or turn the order of the letters.
+    var line = message.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+    for c in line.chars().unique() {
+        let n = c.code() ?? 0
+        if n < 32 or n >= 127 and n < 160 or n >= 0x2028 and n < 0x202f or n >= 0x2066 and n < 0x206a { line = line.replace(c, "\\x{bytes.from_text(c).hex()}") }
+    }
     eprint("{time.now().text()} {level.pad_right(5, " ")} {line}")
 }
 

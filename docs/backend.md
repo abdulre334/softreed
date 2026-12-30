@@ -105,6 +105,10 @@ test "tasks" {
 }
 ```
 
+**What is committed stays.** When `execute` or `transaction` has returned `ok`, the change is on the disk, also if the power fails a moment later. That costs about a tenth of a millisecond for each commit on a fast disk, and several on a slow one: put many changes that belong together into one `transaction`. If the end of a transaction fails, for example at a deferred foreign key, everything in it is undone and the error is returned. A transaction that a request began by hand and forgot ends with the request.
+
+**Who can read the file?** On Linux and macOS a new database can only be read by the user who runs the program. A file that exists keeps its rights; for an older one: `chmod 600 data/app.db*`.
+
 **Changing tables.** Call `db.migrate(steps)` when the program starts. It runs the steps that this database has not seen, all or none. Never change or remove a step that somebody has used; the database would not notice.
 
 **Always write `?` for values**, as here. A value then stays a value, whatever is in it. Never build SQL with `"{name}"`.
@@ -308,6 +312,8 @@ test "the usual limits" { assert_eq(server.limits().database_ms, 10000) }
 
 The reason and the setting are in the error output, never in the answer. A program cannot catch these stops.
 
-**Behind a proxy all visitors have one address.** `per_client` does not matter then, because the proxy sends requests whole. Raise `busy_per_client` to 64 if only the proxy can reach your service, and limit single visitors in the proxy.
+**Behind a proxy all visitors have one address.** Then set `per_client` to the number of `connections` and `busy_per_client` to 64, if only the proxy can reach your service, and limit single visitors in the proxy.
+
+**Waiting for another service** takes a worker each time, and there are 64. If that service is slow, soon nobody gets an answer. Let only some requests wait at the same time (count them with `task.shared`) and give the rest to [work beside the server](concurrency.md#a-server-with-other-work-beside-it).
 
 Other limits: one request for each connection (the proxy keeps the others open), 512 connections, 16 KB of headers, 1 MB of body unless you set more, 20 seconds to send a request, no WebSockets, no compression, at most 64 requests at work at the same time.

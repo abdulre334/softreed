@@ -92,11 +92,11 @@ fn login(db: sqlite.Db, secure: Bool, r: server.Request) -> Result[server.Respon
     _ = db.execute("DELETE FROM sessions WHERE ends < ?", [sqlite.int(now)]).map_err(trouble)?
     // Behind the HTTPS proxy everybody has its address; counting that would lock out all at once.
     let direct = if secure { 0 } else { 1 }
-    let tries = db.first("SELECT count(*) AS n FROM tries WHERE name = ? OR (address = ? AND ? = 1)", [
-        sqlite.text(l.name), sqlite.text(r.address), sqlite.int(direct)
+    // Counted before the password is looked at, in one step: many tries at the same moment count too.
+    let counted = db.execute("INSERT INTO tries SELECT ?1, ?2, ?3 WHERE (SELECT count(*) FROM tries WHERE name = ?1 OR (address = ?2 AND ?4 = 1)) < ?5", [
+        sqlite.text(l.name), sqlite.text(r.address), sqlite.int(now), sqlite.int(direct), sqlite.int(max_tries)
     ]).map_err(trouble)?
-    let count = tries.map(fn(row) { row.int("n") ?? 0 }) ?? 0
-    if count >= max_tries { return refuse(429, "too many tries; wait ten minutes") }
+    if counted.rows == 0 { return refuse(429, "too many tries; wait ten minutes") }
     let row = db.first("SELECT id, password FROM users WHERE name = ?", [sqlite.text(l.name)]).map_err(trouble)?
     // An unknown name costs the same time as a wrong password, so nobody can find out names.
     let nobody = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$/PJNTKHyOIYPJ7sV7pPzTAIvsxXuY1Gn6uOQKFSeqCE"
@@ -105,12 +105,10 @@ fn login(db: sqlite.Db, secure: Bool, r: server.Request) -> Result[server.Respon
     match row {
         some(x) if right => {
             let id = x.int("id") ?? 0
+            _ = db.execute("DELETE FROM tries WHERE name = ?", [sqlite.text(l.name)]).map_err(trouble)?
             start_session(db, id, secure, me(User { id: id, name: l.name }))
         }
-        _ => {
-            _ = db.execute("INSERT INTO tries VALUES (?, ?, ?)", [sqlite.text(l.name), sqlite.text(r.address), sqlite.int(now)]).map_err(trouble)?
-            refuse(401, "wrong name or password")
-        }
+        _ => refuse(401, "wrong name or password")
     }
 }
 

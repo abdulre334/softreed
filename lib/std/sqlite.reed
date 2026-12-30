@@ -98,7 +98,12 @@ pub struct Db {
         self.script("BEGIN IMMEDIATE")?
         match work() {
             ok(value) => {
-                self.script("COMMIT")?
+                // It can fail too, for example at a deferred foreign key, and then it is still open:
+                // whatever came later would count as a part of it and be lost.
+                if let err(e) = self.script("COMMIT") {
+                    _ = self.script("ROLLBACK")
+                    return err(e)
+                }
                 ok(value)
             }
             err(e) => {

@@ -574,6 +574,11 @@ struct Work {
     limit: usize,
 }
 
+/// A transaction that a request began by hand and forgot must not swallow the next request.
+fn close_open(host: &mut Host) {
+    host.dbs.retain(|d| !d.1.in_transaction());
+}
+
 type Ready = Option<SyncSender<Result<(), String>>>;
 
 /// Answers requests until the server ends. A worker that waits, for example for another
@@ -644,6 +649,7 @@ fn worker(work: &Arc<Work>, settings: Settings, handler: Parcel, ready: Ready) {
         let (limited, r) = (host.limited, r);
         let a = match r {
             Ok(_) if sent => {
+                close_open(&mut host);
                 host.share = None;
                 host.mark = isize::MAX;
                 done(work);
@@ -660,6 +666,7 @@ fn worker(work: &Arc<Work>, settings: Settings, handler: Parcel, ready: Ready) {
                 Err(render_trap(&program.src, &m, &t))
             }
         };
+        close_open(&mut host);
         host.flush().ok();
         // Nothing is counted while this worker waits.
         host.share = None;

@@ -490,6 +490,13 @@ fn build_page(args: &[String]) -> i32 {
         Ok((code, _, _)) if code.entry.is_none() => fail(&format!("`{shown}` has no `fn main()` and no statements to run")),
         Ok((_, warnings, modules)) => {
             show(&src, &warnings);
+            // Its text would be inside the page, for everybody to read, and it could not run there.
+            if std::iter::once(&text)
+                .chain(modules.iter().map(|m| &m.1))
+                .any(|t| t.contains("import std.server") && t.contains("server.serve"))
+            {
+                return fail("this program is a server, not a page; `reed build --exe` makes one file from it, and `reed run` starts it");
+            }
             let app = page::App { title: &title, name: &name, text: &text, modules: &modules, css, assets, net: perms.net };
             if part {
                 if !app.css.is_empty() {

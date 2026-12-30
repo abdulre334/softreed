@@ -16,7 +16,7 @@
 
 In a project, `allow = ["read=data", "env"]` in `reed.toml` does the same. **Read that line before you run somebody else's project**: whoever wrote the project wrote it. To run unknown code, run its file directly (`reed run src/main.reed`), which ignores `reed.toml`.
 
-`--allow-run` is the widest of them: a program that you let start others can do whatever those can. `--allow-net=HOST` is checked again for every redirect. SQL cannot leave its database file: `ATTACH` and `VACUUM INTO` are refused. [Packages](packages.md) have the rights of the program, never more; they are pinned to a commit and a SHA-256, and nothing of them runs while they are installed.
+`--allow-run` is the widest of them: a program that you let start others can do whatever those can. `--allow-net=HOST` is checked again for every redirect. A redirect to another address takes only harmless headers along, never your own, and one from `https` to `http` is refused. The body of a 307 or 308 goes to the new address, as in browsers; set `redirects = 0` if it is secret. SQL cannot leave its database file: `ATTACH` and `VACUUM INTO` are refused. [Packages](packages.md) have the rights of the program, never more; they are pinned to a commit and a SHA-256, and nothing of them runs while they are installed.
 
 A program made with `reed build --exe` carries its permissions. **Starting somebody's `.exe` is like starting any other program**: whoever made it chose the permissions, and could have changed the machine inside.
 
@@ -60,7 +60,7 @@ These are tested with several addresses at once (`tests/load/load.py`).
 
 What it does **not** do: HTTPS, limiting how often somebody asks, protection against floods from many addresses, and deciding who may do what. Put a proxy in front, and see the [backend guide](backend.md#accounts) for accounts.
 
-Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as a minimum (19 MB, 2 passes, 1 lane) and 16 random bytes of salt. Random tokens are 32 bytes from the operating system.
+Passwords: `crypto.hash_password` is Argon2id with the parameters OWASP names as a minimum (19 MB, 2 passes, 1 lane) and 16 random bytes of salt. Only as many passwords are worked on at once as the computer has cores; the others wait, so that many logins at the same moment cannot use up the memory. Random tokens are 32 bytes from the operating system.
 
 ## Who might attack, and what stops them
 

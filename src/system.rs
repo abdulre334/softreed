@@ -236,9 +236,14 @@ mod imp {
             if let (301 | 302 | 303 | 307 | 308, Some(to)) = (status, to.filter(|_| hop < redirects)) {
                 let next = join_url(scheme, uri.authority().map_or("", |a| a.as_str()), uri.path(), &to);
                 let same = next.parse::<ureq::http::Uri>().is_ok_and(|n| n.scheme() == uri.scheme() && n.authority() == uri.authority());
+                if scheme == "https" && !next.to_lowercase().starts_with("https:") {
+                    return Ok(Value::fail(format!("{shown} leads to an address without HTTPS; that is not followed")));
+                }
                 if !same {
-                    // Secrets for one site are not for another.
-                    headers.retain(|(k, _)| !["authorization", "cookie", "proxy-authorization"].contains(&k.to_lowercase().as_str()));
+                    // Secrets for one site are not for another, and any header can hold one.
+                    headers.retain(|(k, _)| {
+                        ["accept", "accept-language", "content-type", "range", "user-agent"].contains(&k.to_lowercase().as_str())
+                    });
                 }
                 if status == 303 || status < 303 && method == "POST" {
                     method = ureq::http::Method::GET;
@@ -344,6 +349,11 @@ mod imp {
         c: Connection,
         ends: Arc<Ends>,
     }
+    impl Db {
+        pub fn in_transaction(&self) -> bool {
+            !self.c.is_autocommit()
+        }
+    }
     #[derive(Default)]
     struct Ends {
         /// The work under way: when it must be over, and who may stop it.
@@ -418,6 +428,12 @@ mod imp {
         let room = h.share.as_ref().map_or(usize::MAX, |s| s.purse().each as usize);
         let all = h.share.as_ref().map(|s| s.purse().all);
         let open = || -> rusqlite::Result<Db> {
+            // A new one is for its owner only; SQLite gives its other files the same rights.
+            #[cfg(unix)]
+            if !memory {
+                use std::os::unix::fs::OpenOptionsExt;
+                std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&full).ok();
+            }
             let mut c = if memory { Connection::open_in_memory()? } else { Connection::open_with_flags(full, flags)? };
             use rusqlite::config::DbConfig;
             c.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
@@ -425,7 +441,8 @@ mod imp {
             c.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DML, false)?;
             c.set_db_config(DbConfig::SQLITE_DBCONFIG_DQS_DDL, false)?;
             c.busy_timeout(Duration::from_secs(5))?;
-            c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
+            // FULL: what was committed is on the disk, also when the power fails a moment later.
+            c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;
             // SQL cannot open other files: that would go around the permissions.
             c.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
             if let Some(all) = all {
@@ -642,6 +659,31 @@ mod imp {
     /// Longer passwords only cost time, which an attacker could use against a server.
     const MAX_PASSWORD: usize = 1024;
 
+    /// One password for each core at a time, the others wait: each needs 19 MB, and more at once are
+    /// not faster. Always the same threads, because each keeps its memory for the next one.
+    fn in_turn<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Stop> {
+        use std::sync::{mpsc, Mutex, OnceLock, PoisonError};
+        type Work = Box<dyn FnOnce() + Send>;
+        static QUEUE: OnceLock<Mutex<mpsc::Sender<Work>>> = OnceLock::new();
+        let queue = QUEUE.get_or_init(|| {
+            let (give, take) = mpsc::channel::<Work>();
+            let take = Arc::new(Mutex::new(take));
+            for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()) {
+                let take = take.clone();
+                std::thread::spawn(move || loop {
+                    let next = take.lock().unwrap_or_else(PoisonError::into_inner).recv();
+                    let Ok(work) = next else { break };
+                    work();
+                });
+            }
+            Mutex::new(give)
+        });
+        let (tell, done) = mpsc::channel();
+        let work = Box::new(move || drop(tell.send(work())));
+        let sent = queue.lock().unwrap_or_else(PoisonError::into_inner).send(work);
+        sent.ok().and_then(|()| done.recv().ok()).ok_or_else(|| "the password could not be worked on".into())
+    }
+
     /// Argon2id with 19 MB of memory, 2 passes, 1 lane: the OWASP minimum.
     pub fn hash_password(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         use argon2::password_hash::{PasswordHasher, SaltString};
@@ -650,8 +692,10 @@ mod imp {
             return Ok(Value::fail(format!("a password needs 1 to {MAX_PASSWORD} bytes")));
         }
         let salt = SaltString::encode_b64(&random::<16>()?).map_err(|e| Stop::Panic(format!("cannot make a salt: {e}")))?;
-        Ok(match argon2::Argon2::default().hash_password(p.as_bytes(), &salt) {
-            Ok(h) => Value::ok(Value::str(h.to_string())),
+        let p = p.as_bytes().to_vec();
+        let made = in_turn(move || argon2::Argon2::default().hash_password(&p, &salt).map(|h| h.to_string()))?;
+        Ok(match made {
+            Ok(h) => Value::ok(Value::str(h)),
             Err(e) => Value::fail(format!("cannot hash the password: {e}")),
         })
     }
@@ -659,8 +703,11 @@ mod imp {
     pub fn verify_password(_: &mut Host, _: &[TypeInfo], a: &mut [Value]) -> R {
         use argon2::password_hash::{PasswordHash, PasswordVerifier};
         let (p, h) = (get!(a, 0, Str), get!(a, 1, Str));
-        let ok = p.len() <= MAX_PASSWORD
-            && PasswordHash::new(h).is_ok_and(|h| argon2::Argon2::default().verify_password(p.as_bytes(), &h).is_ok());
+        if p.len() > MAX_PASSWORD {
+            return Ok(Value::Bool(false));
+        }
+        let (p, h) = (p.as_bytes().to_vec(), h.to_string());
+        let ok = in_turn(move || PasswordHash::new(&h).is_ok_and(|h| argon2::Argon2::default().verify_password(&p, &h).is_ok()))?;
         Ok(Value::Bool(ok))
     }
 

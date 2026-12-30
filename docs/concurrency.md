@@ -39,6 +39,36 @@ test "ask all shops at once" {
 
 A stopped task ends at its next step: in a calculation, in `time.sleep`, or while it waits for a channel. A network request ends at the time limit of `within`; another program that `process.run` started runs to its end first.
 
+## A server with other work beside it
+
+A service often has work that no visitor asks for: sending what waits in a table, asking another service again. Run it beside the server:
+
+```reed test
+import std.server
+import std.task
+import std.time
+
+fn answer(_: server.Request) -> server.Response { server.text("hello") }
+
+fn work() -> Result[()] {
+    while true {
+        // What waits stands in the database, so that nothing is lost at a restart.
+        time.sleep(1000)
+    }
+}
+
+fn main() -> Result[()] {
+    let serve = fn() { server.serve(8000, [server.get("/", answer)]) }
+    task.race([serve, work]).expect("one of them ends")
+}
+
+test "the page" { assert_eq(answer(server.request("GET", "/", "")).body(), "hello") }
+```
+
+`race` stops the others as soon as one ends: at Ctrl+C the server finishes its requests and ends, and the loop with it; if the loop fails or panics, the server ends too. Several servers in one program work the same way. A server cannot start inside a request.
+
+In such a loop write with `std.log` or `eprint`: what a task prints with `print` is only shown when it ends.
+
 ## Channels
 
 A channel is a queue. Each value reaches one receiver.

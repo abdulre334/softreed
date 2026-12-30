@@ -6,7 +6,7 @@ This page says what is tested, how you can repeat it, and what nobody has tried 
 
 | What | How |
 |---|---|
-| Compiler and machine | 131 tests: programs that must run, programs that must be refused, and the exact help in each message |
+| Compiler and machine | 138 tests: programs that must run, programs that must be refused, and the exact help in each message |
 | Library | 49 tests, written in SoftReed itself |
 | Examples and documents | Every example has tests, and each block of SoftReed code in the documents is compiled and run. A document with a mistake stops the build |
 | Tools | Formatter, linter, packages, debugger, language server, the VS Code extension |

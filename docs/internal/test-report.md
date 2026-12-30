@@ -1,5 +1,21 @@
 # Test report
 
+## 0.1.0, 30 December 2026, after the payment exercise
+
+A [shop with Stripe Checkout](payment-exercise.md) was written in SoftReed and attacked. Ten weaknesses of SoftReed were found that way and corrected. Afterwards, on Linux x86-64:
+
+| | Result |
+|---|---|
+| All tests | 138 and 1 of the meter: passed (7 are new) |
+| Library, examples | 49 and 19: passed |
+| Chrome 159: apps, playground, parts | passed |
+| Old example files, `check` before and after | 64 files that stand alone: the same output |
+| `cargo audit` | 120 crates against 1,709 known problems: none |
+| Random programs against Python; damaged programs; extreme values in the library | 1,500; 1,500; 3,440 with new numbers: no difference, no crash |
+| Load, one and several addresses | passed. Highest memory 2.4 GB for a moment, as before |
+| Cost of safe commits | 0.13 ms instead of 0.01 ms each on this disk |
+
+
 ## 0.1.0, 30 December 2026
 
 The first version that will be public. Not published. What changed since 1.0.0-rc.9: `reed build --part`, four functions of `std.web`, the order of versions in `reed upgrade`, the documents and the website.
