@@ -1,0 +1,38 @@
+# Looks at the website and the release as a stranger sees them: no account, no key, nothing cached.
+# By hand after each release, and once a week, so that a dead link does not stay unnoticed.
+name: Published files
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "17 5 * * 1" }]
+permissions: {}
+env: { SITE: "https://softreed.netlify.app" }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Every file of the download page has the SHA-256 that stands beside it
+        run: |
+          curl -fsS "$SITE/download" -o page.html
+          python3 - <<'PY'
+          import hashlib, re, sys, urllib.request
+          t = open("page.html", encoding="utf-8").read(); rows = re.findall(r"<a href='(https://github\.com/[^']+/download/[^']+)'>.*?<code class='hash'>(\w{64})</code>", t, re.S); bad = not rows
+          get = lambda u: urllib.request.urlopen(u, timeout=120).read()
+          for url, want in rows:
+              d = get(url); good = hashlib.sha256(d).hexdigest() == want; bad |= not good; print("ok  " if good else "FAIL", url.rsplit("/", 1)[1], len(d))
+          listed = get(rows[0][0].rsplit("/", 1)[0] + "/SHA256SUMS.txt").decode()
+          for url, want in rows:
+              if f"{want}  {url.rsplit('/', 1)[1]}" not in listed: bad = True; print("FAIL not in SHA256SUMS.txt", url)
+          sys.exit(bad)
+          PY
+      - name: The Linux program from there works
+        run: |
+          url=$(grep -o "https://github.com/[^']*linux-x86_64.tar.gz" page.html | head -1); curl -fsSL "$url" | tar xz; cd softreed-*/ && ./reed version && ./reed new x && cd x && ../reed run && ../reed test
+      - name: Addresses, HTTPS and headers of the website
+        if: always()
+        run: |
+          code() { curl -s -o /dev/null -w "%{http_code} %{redirect_url}" "$1"; }; is() { r=$(code "$1"); echo "$1: $r"; case "$r" in $2) ;; *) echo "FAIL, wanted $2"; bad=1;; esac; }; bad=0
+          is "http://softreed.netlify.app/" "301 https://*"; is "$SITE/" "200 "; is "$SITE/docs/types" "200 "; is "$SITE/docs/types.html" "301 $SITE/docs/types"; is "$SITE/no/such/page" "404 "; is "$SITE/.env" "404 "; is "$SITE/.well-known/security.txt" "200 "
+          curl -sI "$SITE/" | tee head.txt
+          for h in strict-transport-security content-security-policy x-content-type-options x-frame-options referrer-policy permissions-policy; do grep -qi "^$h:" head.txt || { echo "FAIL no $h"; bad=1; }; done
+          exit $bad
