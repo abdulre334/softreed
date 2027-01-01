@@ -1,35 +1,28 @@
-# Is 0.1.0 ready?
+# The gates of 0.1.0
 
-**Not yet.** State of 30 December 2026. The first public version will be 0.1.0 ([why](../versions.md)); the builds 0.2.0 and 1.0.0-rc.1 to rc.9 were internal. A line is only *passed* if it was really run, for this version, on that system. What was run: [test report](test-report.md).
+State of 1 January 2027. A line is only *passed* if it was really run, for these sources, on that system.
 
-## What must be done before it is published
-
-| | What | Who | State |
-|---|---|---|---|
-| B1 | The Windows check on a real Windows, without FAILED or BLOCKED | owner | **done on 30 December**, Windows 11, 40 of 41. The one failure was the look of the installer, corrected since (W1, W2) |
-| B2 | CI green at GitHub on Windows and Linux | needs a private repository and the owner's yes | never run |
-| B3 | The workflow *Release files*: installer on a fresh Windows, packages on Ubuntu, Debian, Fedora, Rocky | the same | never run |
-| B4 | The name: a search in trademark registers, and a decision | owner | never done |
-| B5 | A public place for sources, files and private reports about security. `SECURITY.md` and the download page wait for it | owner | open |
-| B6 | Every failure from B1 to B3 is corrected and has a test, or is a written limitation that loses no data and opens no permission | project | open |
-| B7 | The release itself ([how](releasing.md)): the documents stop saying *not released yet*, everything is built once more from that commit | project, after the owner's yes | open |
-
-## Decisions of the owner that do not hold it back
-
-| | What | Without it |
+| | Gate | State |
 |---|---|---|
-| D1 | Independent security review | the pages say: *not reviewed* |
-| D2 | Signed files | Windows warns, and some computers refuse ([options](../adr/0034-trust.md)) |
-| D3 | macOS | no package |
-| D4 | Real ARM | the ARM packages stay *tested in an emulator* |
+| B1 | A person checks a real Windows | **passed on 30 December 2026**, Windows 11, 40 of 41. The one failure was the look of the installer; it was corrected, and the owner saw the corrected one on the same computer. The released files are a later build |
+| B2 | CI at GitHub | **passed**: the complete suite on Windows Server, Ubuntu and macOS, Chrome on Windows and Ubuntu, the website |
+| B3 | *Release files* at GitHub | **passed**: installer with upgrade, back and forward on Windows Server; packages on Ubuntu 20.04 and 24.04, Debian 12 and 13, Fedora, Rocky Linux 8; the archive on macOS |
+| B4 | The name | **searched**, nothing found in the United States; no legal clearance ([what was searched](name-search.md)) |
+| B5 | A place for private reports | **there**: the Security tab of the repository, `security.txt` |
+| B6 | What GitHub found is corrected | **done**, see below |
+| B7 | No open problem that loses data or opens a permission | **none known** |
+| B8 | No keys or private data in any commit | **none found** in 1,200 files of all commits |
 
-What comes before 1.0 is in the [roadmap](../roadmap.md#before-10).
+## Found by running at GitHub for the first time
 
-## Found on the owner's Windows, 30 December 2026: to correct before the release
-
-| | What | State |
+| | What | Correction |
 |---|---|---|
-| W1 | Installer, first and last page: the green picture is too wide on this screen and covers the first letters of every line ("nstall SoftReed", "oftReed is installed") | corrected: narrower picture, seen at 100, 150 and 200% under Wine; a test measures it |
-| W2 | Installer, last page: the line "The same is true for VS Code; start it again" is cut off by the box *Open the documents* | corrected: shorter text; a test counts the lines |
+| G1 | On a slow computer the first letters typed into the search of the website were lost | corrected in `reed build --part`, with a test |
+| G2 | New Fedora refuses packages without a signature | the guide says what to do, and the workflow tries that command |
+| G3 | `reed build` took a page that only *speaks* about servers for a server | looks at real imports now, with a test |
+| G4 | The linker of Microsoft left out the mark with the version, so packaging stopped | corrected |
+| G5 | Three mistakes in the workflows themselves: which Chrome, `su` in the image of Fedora, `unzip` on Windows | corrected |
 
-Good news from the same run: Windows did not block the installer, and 0.1.0 went over 1.0.0-rc.3.
+## Open, and said on the pages
+
+Nobody independent has reviewed the security. Files are not signed. Windows 10, Macs with Intel, real ARM Linux, Firefox and Safari: never tried. One person has used it by hand.

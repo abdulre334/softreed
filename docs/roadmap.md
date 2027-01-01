@@ -1,6 +1,6 @@
 # Roadmap
 
-**Next: version 0.1.0**, the first public one. It is built and tested, and waits for the steps [below](#before-010).
+**Now: version 0.1.0**, the first public one, of 1 January 2027.
 
 States: **works** (implemented and tested), **partial**, **planned**, **research** (nobody knows yet whether it will work). [Known limitations](known-limitations.md) has the details.
 
@@ -20,20 +20,13 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 | Answers piece by piece, in client, server and page | works | |
 | Linux x86-64 | works | glibc 2.28 or newer; `.deb`, `.rpm`, archive |
 | Linux ARM64 | partial | Tested under emulation |
-| Windows x86-64 | works | Checked on one computer with Windows 11; the complete suite ran only under Wine |
+| Windows x86-64 | works | All tests pass at GitHub; checked by a person on one computer with Windows 11 |
 | `reed doctor`, upgrades that can be taken back | works | |
 | Signed programs and lists | planned | [Needs the owner](adr/0034-trust.md) |
-| macOS | planned | Compiles; the workflow would link and test it |
+| macOS, Apple Silicon | partial | All tests pass at GitHub; no person has used it |
 | Native code | planned | [What it would take](adr/0031-native-and-async.md) |
 | Desktop windows, phone apps | research | [What it would take](adr/0030-desktop-and-phones.md) |
 | Rights for each package, removing copies at compile time | research | |
-
-## Before 0.1.0
-
-1. The installer and `self-check.cmd` pass on a real Windows computer, with Chrome. **Done on 30 December 2026.** Two faults in the look of the installer were found and corrected.
-2. The tests run on GitHub, on Windows and on Linux.
-3. There is a public place for the sources, the files and reports about security.
-4. A search for the name. **Done on 1 January 2027**: nobody has "SoftReed" in the register of the United States. Other countries were not searched, and no lawyer was asked.
 
 ## Before 1.0
 

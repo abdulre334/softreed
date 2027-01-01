@@ -48,4 +48,4 @@ It is a folder of finished files. No server program, database, accounts, visitor
 - **The playground is on the same address** as the documents. There is nothing to take there: no cookies, no accounts. If the site gets accounts one day, the playground must move to an address of its own first.
 - **Whoever has your Netlify or Vercel account has the site.** Use two-factor sign-in.
 - **A sum on the same site proves that a file arrived whole, not who made it.** For that a signature is needed ([options](../docs/adr/0034-trust.md)).
-- **No contact for security yet** ([blocker B5](../docs/internal/release-checklist.md)), so there is no `security.txt`. It would point to nothing.
+- Reports go to [the Security tab of the repository](https://github.com/abdulre334/softreed/security/advisories/new); `/.well-known/security.txt` says so.

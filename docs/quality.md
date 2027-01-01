@@ -1,6 +1,6 @@
 # How SoftReed is tested
 
-This page says what is tested, how you can repeat it, and what nobody has tried yet. Every number here comes from a run on our own computer. No other company or expert has confirmed them.
+This page says what is tested, how you can repeat it, and what nobody has tried yet. The same tests run [at GitHub](https://github.com/abdulre334/softreed/actions) after every change, on Windows, Linux and macOS, where everybody can look. No other company or expert has confirmed them.
 
 ## The tests
 
@@ -37,9 +37,9 @@ Its generator checks every link, title and description, and stops at the first t
 
 ## What has not been tested
 
-- **Windows** on more than one computer: the check with installer, projects, server, Chrome and VS Code passed on one with Windows 11. The complete test suite ran only under Wine, and nothing ran on Windows 10.
-- **macOS** and **real ARM computers:** never.
-- **Fedora and RHEL:** the package was installed with `rpm` on Ubuntu only.
+- **Windows** by more than one person: a person checked installer, projects, server, Chrome and VS Code on one computer with Windows 11. All tests pass on Windows Server at GitHub. Nothing ran on Windows 10.
+- **macOS** by a person: only the tests ran, on a Mac at GitHub. **Linux on a real ARM computer:** never.
+- **Fedora, Rocky Linux and Debian** outside of containers.
 - **Firefox, Safari and Edge**, for apps made with SoftReed.
 - **Screen readers:** the rules are checked by a program, not by somebody who needs one.
 - **Months in public:** no service made with SoftReed has run for a long time.

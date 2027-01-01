@@ -4,13 +4,13 @@ SoftReed is one program, `reed`, with compiler, library, debugger, templates and
 
 | System | State |
 |---|---|
-| Windows 10 and 11, 64-bit Intel or AMD | Installed, checked and removed on one real computer with Windows 11, with VS Code and Chrome. Never tried on Windows 10 |
-| Linux, 64-bit Intel or AMD, glibc 2.28 or newer | Tested on clean Ubuntu 20.04 and 24.04. Should run on Debian 10, Fedora 29, RHEL 8 and newer |
+| Windows 10 and 11, 64-bit Intel or AMD | All tests and the installer pass on Windows Server at GitHub. Checked by a person on one computer with Windows 11, with VS Code and Chrome. Never tried on Windows 10 |
+| Linux, 64-bit Intel or AMD, glibc 2.28 or newer | Installed on clean Ubuntu 20.04 and 24.04, Debian 12 and 13, Fedora and Rocky Linux 8 |
 | Linux, 64-bit ARM | The tests pass under emulation (QEMU). Never tried on a real one |
-| macOS | **No package yet.** [Build it yourself](#build-it-yourself); nobody has tried it |
+| macOS 11 and newer, Apple Silicon | All tests pass on a Mac at GitHub. No person has tried the package yet. Not for Macs with Intel |
 | 32-bit systems, Alpine Linux | No |
 
-**Version 0.1.0 is being prepared and is not released yet.** When it is, its files are on the [download page](../download.html). This page describes how they are installed. Until then you can write and run SoftReed in the [Playground](../playground.html).
+The files are on the [download page](../download.html). To try the language first, without installing anything: [Playground](../playground.html).
 
 ## Windows
 
@@ -54,6 +54,20 @@ cd softreed-...
 It copies `reed` to `~/.local/bin`. Most systems have that folder in the `PATH` once it exists and you have logged in again; if not, `./install.sh --add-path` adds it in `~/.profile`. Or do not install at all: `./reed` works from its folder.
 
 For ARM take the files with `aarch64`.
+
+## macOS
+
+For Macs with Apple Silicon. macOS refuses programs from the browser that Apple does not know, so take the archive with `curl`, compare it, and install it:
+
+```text
+curl -LO https://github.com/abdulre334/softreed/releases/download/v0.1.0/softreed-0.1.0-macos-aarch64.tar.gz
+shasum -a 256 softreed-0.1.0-macos-aarch64.tar.gz
+tar xzf softreed-0.1.0-macos-aarch64.tar.gz
+cd softreed-0.1.0-macos-aarch64
+./install.sh --add-path
+```
+
+All tests passed on a Mac at GitHub, but no person has tried this yet. Please [tell us](https://github.com/abdulre334/softreed/issues) how it went.
 
 ## VS Code
 

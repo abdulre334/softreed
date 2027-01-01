@@ -1,1 +1,5 @@
 blank_issues_enabled: true
+contact_links:
+  - name: A security problem
+    url: https://github.com/abdulre334/softreed/security/advisories/new
+    about: Please report it here, where only the owner sees it.

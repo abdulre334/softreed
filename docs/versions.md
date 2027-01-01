@@ -1,6 +1,6 @@
 # Versions and compatibility
 
-**The first public version will be SoftReed 0.1.0.** It is being prepared and is not released yet. This page says how versions are counted, what may change between two of them, and what each system has been tested on.
+**The first public version is SoftReed 0.1.0**, of 1 January 2027. This page says how versions are counted, what may change between two of them, and what each system has been tested on.
 
 ## How versions are counted
 
@@ -47,10 +47,10 @@ Install and return to an older version: [a new version](install.md#a-new-version
 
 | System | How it was tested |
 |---|---|
-| Linux, 64-bit Intel and AMD | All tests, and the packages on clean Ubuntu 20.04 and 24.04 |
-| Windows 10 and 11, 64-bit | Installer, projects, server, VS Code and Chrome on one real computer with Windows 11. The complete test suite only under Wine, which is **not** a proof |
+| Linux, 64-bit Intel and AMD | All tests, and the packages on clean Ubuntu, Debian, Fedora and Rocky Linux |
+| Windows 10 and 11, 64-bit | All tests and the installer on Windows Server at GitHub. By a person: installer, projects, server, VS Code and Chrome on one computer with Windows 11 |
 | Linux, 64-bit ARM | Library and examples in an emulator |
-| macOS | Not tested, so there is no package |
+| macOS, Apple Silicon | All tests and the installation at GitHub. No person has tried it |
 | Chrome, for apps in the browser | Version 159 on Linux |
 | VS Code | 1.117 on Linux. The extension asks for 1.75 or newer |
 

@@ -9,7 +9,7 @@ Four words, used the same way everywhere on this site:
 | **Planned** | Decided, not there yet |
 | **Not supported** | Not there, and nobody has promised it |
 
-All of it belongs to version 0.1.0, which is being prepared and [not released yet](versions.md). "Tested" means tests of the project itself on Linux and in Chrome; [how SoftReed is tested](quality.md) says what was run where.
+All of it belongs to version 0.1.0, [the first public one](versions.md). "Tested" means tests of the project itself on Linux and in Chrome; [how SoftReed is tested](quality.md) says what was run where.
 
 ## The language and its tools
 
@@ -46,10 +46,10 @@ All of it belongs to version 0.1.0, which is being prepared and [not released ye
 | | |
 |---|---|
 | Linux, 64-bit Intel and AMD | **Available** |
-| Windows 10 and 11 | **Experimental**: installed and checked on one real computer with Windows 11. The complete test suite ran only under Wine |
+| Windows 10 and 11 | **Experimental**: all tests and the installer pass on Windows Server at GitHub; checked by a person on one computer with Windows 11, never on Windows 10 |
 | Linux on ARM | **Experimental**: tested under emulation only |
 | Chrome, for the apps | **Available**. Firefox, Safari and Edge: nobody has tried them |
-| macOS | **Planned**: the sources compile; nobody has run them |
+| macOS | **Experimental**: all tests pass on a Mac with Apple Silicon at GitHub. No person has tried the package |
 | Signed installers | **Planned** ([what it takes](adr/0034-trust.md)) |
 
 ## What nobody has done yet

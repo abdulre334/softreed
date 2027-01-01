@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org); [what that means here](docs/versions.md).
 
-## 0.1.0 (not released)
+## 0.1.0 (1 January 2027)
 
 The first public version. [What is in it](docs/release-notes.md).
 

@@ -1,6 +1,6 @@
 # Known limitations and open risks
 
-**The three that matter most:** nobody outside the project has reviewed its security; it was checked on a single Windows computer; it is an interpreter and slow for heavy computing.
+**The three that matter most:** nobody outside the project has reviewed its security; only one person has used it, on one Windows computer; it is an interpreter and slow for heavy computing.
 
 ## Language
 - No tuples, default arguments, operators for your own types, or bit operators (methods exist).
@@ -50,18 +50,17 @@
 
 ## Not verified
 - **Windows may refuse to start `reed.exe` or the installer**, because they are not signed ("An Application Control policy has blocked this file"). This happened once on the one Windows computer that was tried. [What signing needs](adr/0034-trust.md).
-- **The installer for Windows** ran on one real computer, where Smart App Control was off. With Smart App Control on, Windows may refuse it.
-- **`.rpm`** was installed and removed with `rpm` on an Ubuntu, not on Fedora or RHEL.
-- **Windows:** the check passed on one computer with Windows 11: installer, all kinds of projects, server, Chrome, VS Code with its debugger, Ctrl+C. Never tried on a real Windows: Windows 10, packages from Git, the complete test suite.
-- **Browsers:** Google Chrome 159 on Linux only. Not Chrome on Windows, nor Firefox, Safari or Edge.
-- **macOS:** the sources compile for Apple Silicon, but were never linked or run.
+- **The installer for Windows** ran on one computer of a person, where Smart App Control was off, and on Windows Server at GitHub. With Smart App Control on, Windows may refuse it.
+- **`.rpm`** was installed and removed in containers of Fedora and Rocky Linux 8, not on a desktop. New Fedora refuses it without `--nogpgcheck`, because it is not signed.
+- **Windows:** the check by a person passed on one computer with Windows 11, with a build of 30 December 2026: installer, all kinds of projects, server, Chrome, VS Code with its debugger, Ctrl+C. The released files come from a later build, which passed the complete test suite and the test of the installer on Windows Server at GitHub. Never tried: Windows 10.
+- **Browsers:** Google Chrome only, on Linux and Windows. Not Firefox, Safari or Edge.
+- **macOS:** all tests and the installation pass on a Mac with Apple Silicon at GitHub. No person has used it, macOS warns because Apple does not know the program, and there is nothing for Macs with Intel.
 - **ARM Linux:** only under emulation.
 - **Upgrading from a server** was tested on this computer, not over the internet. There is no official address.
 - **VS Code:** the extension was tested in VS Code 1.117 running in a browser on Linux (code-server), not in the Windows program.
 - **`examples/weather`** was tested with a pretend service, because the real one could not be reached from the test computer.
 - **`examples/chat`** was tested with a pretended AI service. The older chat of the owner worked with Groq on Windows.
 - **Running a public service** for days, behind a proxy, started by the system.
-- **CI:** the workflow has never run.
 - **Website:** documents have no button to copy code. The search looks for words, not for meaning.
 - **Name:** a first search found no "SoftReed" in the register of the United States, in crates.io, npm or PyPI. Others use "Reed" alone. Nobody has looked at other countries or asked a lawyer ([what was searched](internal/name-search.md)).
 - **`examples/payments`** ran only against a pretended Stripe, never the real one. It is not for real money.

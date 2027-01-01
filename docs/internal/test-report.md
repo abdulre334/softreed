@@ -1,5 +1,18 @@
 # Test report
 
+## 0.1.0, 1 January 2027, at GitHub
+
+The first runs on computers that are not ours. [All of them](https://github.com/abdulre334/softreed/actions).
+
+| | Windows Server | Ubuntu | macOS, Apple Silicon |
+|---|---|---|---|
+| Format, `clippy`, 138 tests, library, examples, lint, doctor, VS Code extension | passed | passed | passed |
+| Apps in Chrome | passed | passed | not run |
+| Load, attacks on the server, random programs, payment shop, AI kit | not run | passed | not run |
+| Website: 61 pages in Chrome | not run | passed | not run |
+| Packages: install, use, upgrade, back, remove | installer and portable: passed | six systems: passed | archive: passed, without upgrade |
+| Known problems of 120 crates | | none | |
+
 ## 0.1.0, 30 December 2026, after the payment exercise
 
 A [shop with Stripe Checkout](payment-exercise.md) was written in SoftReed and attacked. Ten weaknesses of SoftReed were found that way and corrected. Afterwards, on Linux x86-64:

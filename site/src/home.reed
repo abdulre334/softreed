@@ -141,7 +141,7 @@ pub fn body(s: Shown) -> Str {
         "<div class='far'>",
         list("Available", "Tested, and meant to stay", ["The language, tests, modules", "Programs for the terminal", "Files, JSON, CSV, dates, processes", "Linux; Chrome for the apps"]),
         list("Experimental", "Works, may still change", ["Apps in the browser", "Services and SQLite", "Packages and the debugger", "Windows: checked on one computer"]),
-        list("Planned", "Decided, not there", ["Native machine code", "Signed installers", "macOS"]),
+        list("Planned", "Decided, not there", ["Native machine code", "Signed installers"]),
         list("Not supported", "Nobody has promised it", ["Windows on the desktop, phone apps", "Other databases, WebSockets", "A central list of packages"]),
         "</div></div></section>",
         "<section class='band mist'><div class='wide'>",

@@ -4,7 +4,7 @@ SoftReed has not been reviewed by anybody outside the project. This page says wh
 
 ## Reporting a problem
 
-**Please report privately, and do not write about it in public before it is corrected.** There is no public repository and no address for reports yet; both come with the first public version, 0.1.0. Until then, tell the person who gave you SoftReed. With the repository, *Report a vulnerability* on its Security tab reaches the owner alone.
+**Please report privately, and do not write about it in public before it is corrected.** Use [Report a vulnerability](https://github.com/abdulre334/softreed/security/advisories/new) on the Security tab of the repository. You need a free GitHub account; only the owner sees the report.
 
 You should get an answer within a week. This is a small project; a fix may take longer. Only the newest version gets fixes.
 
@@ -42,6 +42,6 @@ What was found is corrected and has a test. How: [how SoftReed is tested](docs/q
 1. **No independent review.**
 2. **Nothing is signed.** Whoever controls the place of a download controls the program. Compare the [SHA-256](docs/install.md#is-it-the-right-file) with the one from the project.
 3. **One maintainer and one build computer.** You have to trust both.
-4. **The Windows installer has run on a single real computer.**
+4. **The Windows installer has run on one computer of a person**, with Windows 11, and on the Windows servers of GitHub.
 
 We do not say that SoftReed is secure. If you can review it: thank you, and please write to us.

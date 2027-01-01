@@ -1,6 +1,6 @@
 SoftReed VERSION for macOS
 
-NOBODY HAS TRIED THIS ON A MAC BY HAND YET. It was built and tested by a machine only.
+NO PERSON HAS TRIED THIS ON A MAC YET. All tests passed on a Mac at GitHub.
 
 1. Open Terminal in this folder and type:   ./install.sh --add-path
    Then open a new Terminal:                reed version

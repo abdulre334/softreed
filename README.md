@@ -40,9 +40,9 @@ print("{total} minutes")
 - **Nothing without permission.** Files, network, other programs and settings are closed until you open them.
 - **The same language on both sides.** `reed build` makes one `.html` file; `std.server` answers it.
 
-## Status: preparing 0.1.0
+## Status: 0.1.0, the first public version
 
-Version 0.1.0 will be the first public one. **It is not released yet** ([how versions are counted](docs/versions.md)). It is tested on Linux and in Chrome; it passed its check on one real computer with Windows 11. Please read before you build on it:
+**[Download it](https://softreed.netlify.app/download)** for Windows and Linux, or [try it in the browser](https://softreed.netlify.app/playground). Released on 1 January 2027 ([how versions are counted](docs/versions.md)). Please read before you build on it:
 
 - **Nobody outside the project has reviewed its security.** Do not trust it with data that could hurt people.
 - It is an interpreter: about as fast as Python in some of our [benchmarks](docs/benchmarks.md), two to three times slower in others.
