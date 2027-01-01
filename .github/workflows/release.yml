@@ -109,7 +109,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: release, path: release }
       # Without a network: installing and the first project must work offline.
-      - run: docker pull ${{ matrix.image }} && docker run --rm --network none -v "$PWD:/work:ro" ${{ matrix.image }} sh /work/packaging/linux/test_install.sh /work/release
+      # Only the image of Fedora has no `su`, which the test needs; every real system has it.
+      - run: |
+          printf 'FROM %s\nRUN command -v su || dnf -y install util-linux\n' "${{ matrix.image }}" | docker build -t system -
+          docker run --rm --network none -v "$PWD:/work:ro" system sh /work/packaging/linux/test_install.sh /work/release
   install-macos:
     needs: package
     runs-on: macos-latest

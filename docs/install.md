@@ -37,6 +37,12 @@ sudo apt install ./softreed-...-linux-x86_64.deb      Debian, Ubuntu, Mint
 sudo dnf install ./softreed-...-linux-x86_64.rpm      Fedora, RHEL (openSUSE: zypper)
 ```
 
+**Fedora since 2026, and others with RPM 6, refuse packages without a signature** ("does not verify: no signature"), and ours have none yet. Compare the SHA-256 first. Then either use the archive below, or:
+
+```text
+sudo dnf install --nogpgcheck ./softreed-...-linux-x86_64.rpm
+```
+
 Without root, on any of them:
 
 ```text

@@ -16,6 +16,12 @@ if command -v dpkg >/dev/null; then
   file=$(ls "$release"/*-linux-"$arch".deb); install="dpkg -i $file"; remove="dpkg -P softreed"
 else
   file=$(ls "$release"/*-linux-"$arch".rpm); install="rpm -U --force $file"; remove="rpm -e softreed"
+  # Since RPM 6 a system can refuse what is not signed. Then the way of the guide must work.
+  if rpm -U --test --force "$file" 2>&1 | grep -q "no signature"; then
+    echo "      this system refuses packages without a signature"
+    install="rpm -U --force --nosignature $file"
+    ok "package: the command of the guide for such a system" "dnf -y --disablerepo='*' install --nogpgcheck $file >/tmp/reed.log 2>&1 && reed version && $remove || { cat /tmp/reed.log; false; }"
+  fi
 fi
 ok "package: installs" "$install >/tmp/reed.log 2>&1 || { cat /tmp/reed.log; false; }"
 ok "package: every user finds reed" "as 'reed version'"

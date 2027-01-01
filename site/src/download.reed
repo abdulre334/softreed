@@ -60,7 +60,7 @@ fn systems(v: Str) -> Str {
         one("Linux", "Available", "The package for your system, or the archive if you have no administrator.", [
             step("Compare the SHA-256.", "sha256sum softreed-{v}-linux-x86_64.deb"),
             step("Debian, Ubuntu, Mint:", "sudo apt install ./softreed-{v}-linux-x86_64.deb"),
-            step("Fedora, RHEL:", "sudo dnf install ./softreed-{v}-linux-x86_64.rpm"),
+            step("Fedora, RHEL. New ones refuse packages without a signature, and ours have none: <a href='/docs/install#linux'>what to do</a>.", "sudo dnf install ./softreed-{v}-linux-x86_64.rpm"),
             step("Any other, without root:", "tar xf softreed-{v}-linux-x86_64.tar.gz\ncd softreed-{v}-linux-x86_64\n./install.sh"),
         ]),
         one("macOS", "Planned", "The sources compile, but nobody has run them on a Mac, so there is no package. <a href='/docs/install#build-it-yourself'>Build it yourself</a>, if you want to be the first.", []).replace("<ol class='steps'></ol>", ""),
