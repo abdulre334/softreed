@@ -10,7 +10,7 @@ wrong = [n for n, s in sums.items() if n not in names or hashlib.sha256(read(n))
 ok(not wrong, f"{len(sums)} sums fit", wrong)
 extra = [n for n in names if n not in sums and n != "SHA256SUMS.txt"]; ok(not extra, "every file has a sum", extra)
 SECRET = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----\s+[A-Za-z0-9+/]{40}|\bgh[pousr]_[A-Za-z0-9]{36}|\bsk-(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{32,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{35}")
-NEVER = re.compile(r"(^|/)(\.env(\..*)?|.*\.(pem|key|pfx|p12|db|sqlite|log))(/|$)")
+NEVER = re.compile(r"(^|/)(\.env(\.(?!example$).*)?|.*\.(pem|key|pfx|p12|db|sqlite|log))(/|$)")
 for n in names:
     inside = None
     if n.endswith((".zip", ".vsix")):

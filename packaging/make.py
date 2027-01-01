@@ -62,7 +62,7 @@ run(reed, "vscode", f"--out={common / 'softreed.vsix'}", stdout=subprocess.DEVNU
 def private(to):
     """Stops the release if something private lies in a package."""
     for f in to.rglob("*"):
-        if f.name.startswith(".env") or f.suffix in (".db", ".sqlite", ".pem", ".key", ".pfx", ".log"):
+        if f.name.startswith(".env") and f.name != ".env.example" or f.suffix in (".db", ".sqlite", ".pem", ".key", ".pfx", ".log"):
             sys.exit(f"{f.relative_to(to)} does not belong into a release")
         # Not in the middle of Base64, where such letters stand by chance.
         if f.is_file() and re.search(rb"(?<![A-Za-z0-9+/])(gsk_[A-Za-z0-9]{30}|sk-[A-Za-z0-9_-]{30}|ghp_[A-Za-z0-9]{30}|AKIA[A-Z0-9]{16}(?![A-Za-z0-9+/])|-----BEGIN [A-Z ]*PRIVATE KEY-----\n)", f.read_bytes()):
