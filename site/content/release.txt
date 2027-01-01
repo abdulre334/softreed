@@ -1,0 +1,10 @@
+0.1.0
+Windows, installer	softreed-0.1.0-windows-x86_64-setup.exe	4.7 MB	e44a3729ab3bdfa83a9508d612b3803667bcd9a55360145319b748cdd0ccda7a
+Windows, portable: changes nothing on the computer	softreed-0.1.0-windows-x86_64-portable.zip	8.0 MB	bbea9dc5450cf1f12e97b7f7a934136382296ccc230377171700bc87bd1743c4
+Debian, Ubuntu, Mint	softreed-0.1.0-linux-x86_64.deb	4.6 MB	66c794d0e0c96fd0d1be1c87a69a7204ee904ba7bac87116484259e389f81bc6
+Fedora, RHEL	softreed-0.1.0-linux-x86_64.rpm	4.9 MB	24897f0ef63ffcccabe358367c52cddc7a197b04c1aa543707ab65e43a66e8fc
+Linux, any	softreed-0.1.0-linux-x86_64.tar.gz	8.1 MB	d97f5788025b610690b5547e999ec3762e7e7ae458f9dab7302f217186aad1b9
+Linux on ARM, tested in an emulator only	softreed-0.1.0-linux-aarch64.tar.gz	7.8 MB	6d00705da11ba21b56be69196a2e1ba65bbe5d702d96428f2c7e497ace0a4f60
+macOS with Apple Silicon, no person has tried it yet	softreed-0.1.0-macos-aarch64.tar.gz	7.9 MB	84b5a79052552a8c8bd5a3af678f5eceb1dc3acf82ca0a0ba93451c83e5fd649
+The extension for VS Code alone	softreed-0.1.0-vscode.vsix	33 KB	e719f6842209a7d50c77ccb94ce1ec5d2dc13db72956c930f43e7b9ec9e1892f
+The sources with their whole history	softreed-0.1.0-source.zip	7.1 MB	b015aadd094d5c6cd2d8078f38ecd72b67222483cf17bfc36d82c94c34c6b41f
