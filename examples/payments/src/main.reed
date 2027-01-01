@@ -1,0 +1,46 @@
+// A small shop that takes payments with Stripe Checkout. TEST MODE only.
+//   reed run                         starts it
+//   reed run admin you@example.org   lets an existing account see all orders
+import accounts
+import config
+import shop
+import std.env
+import std.fs
+import std.log
+import std.server
+import std.sqlite
+import std.task
+import store
+import worker
+
+const file = "data/shop.db"
+
+fn main() -> Result[()] {
+    fs.create_dir("data")?
+    let db = sqlite.open(file)?
+    store.prepare(db)?
+    let words = env.args()
+    if words.first() == some("admin") {
+        let email = (words.get(1) ?? "").lower()
+        if not accounts.make_admin(db, email)? { return fail("there is no account \"{email}\"; create it on the page first") }
+        print("{email} sees all orders now")
+        return ok()
+    }
+    let c = config.read()?
+    if not c.secure { log.warn("this address has no HTTPS: only for your own computer") }
+    if c.api != "https://api.stripe.com" { log.warn("PRETENDED Stripe at {c.api}") }
+    log.info("open {c.base}")
+    let s = shop.Shop { db: db, config: c, busy: task.shared(0) }
+    // Only this computer can reach it. A proxy with HTTPS stands in front.
+    let options = server.Options { address: "127.0.0.1", port: c.port, max_body: 262144 }
+    var limits = server.limits()
+    if c.proxied {
+        // All visitors come from the address of the proxy, so one of them must not use up the share
+        // of an address for all. The proxy limits each visitor (README).
+        limits.per_client = limits.connections
+        limits.busy_per_client = 64
+    }
+    let serve = fn() { server.serve_limited(options, limits, fn(r) { shop.answer(s, r) }) }
+    // The server ends when it is asked to, and the worker with it.
+    task.race([serve, fn() { worker.run(db, c) }]).expect("one of them ends")
+}

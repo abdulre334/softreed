@@ -493,7 +493,7 @@ fn build_page(args: &[String]) -> i32 {
             // Its text would be inside the page, for everybody to read, and it could not run there.
             if std::iter::once(&text)
                 .chain(modules.iter().map(|m| &m.1))
-                .any(|t| t.contains("import std.server") && t.contains("server.serve"))
+                .any(|t| t.lines().any(|l| l.trim_end() == "import std.server") && t.contains("server.serve"))
             {
                 return fail("this program is a server, not a page; `reed build --exe` makes one file from it, and `reed run` starts it");
             }

@@ -1,0 +1,196 @@
+3.55.0
+
+1. Authentication bypass
+  held   pages without a session 
+  held   cookie session= 
+  held   cookie session=0000000000000000000000 
+  held   cookie session=' OR 1=1 -- 
+  held   cookie session=aaaaaaaaaaaaaaaaaaaaaa 
+  held   cookie session=1e0b4b950ab907a02b9f6f 
+  held   cookie Session=ccf5b0c725d0ed427ebe8b 
+  held   cookie session=CCF5B0C725D0ED427EBE8B 
+  held   cookie session=0000000000000000000000 
+  held   odd spellings of /admin 
+  held   other methods 
+  held   headers that rename the address 
+  held   a wrong password, an empty one, a list 
+
+2. Authorization bypass
+  held   a customer opens the administration 
+  held   a customer asks Stripe as administrator 
+  held   becoming administrator by extra fields 
+
+3. IDOR
+  held   the order of somebody else 
+  held   and paying it again 
+  held   counting through numbers 
+  held   the answer does not tell whether it exists 
+  held   numbers are long and random 
+
+4. SQL injection
+  held   in the product 
+  held   in the number 
+  held   in the form number 
+  held   in the address 
+  held   in the login 
+  held   nothing was added or lost 
+
+5. XSS
+  held   reflected in the form 
+  held   reflected from the address 
+  held   stored in the database 
+  held   and on the way to Stripe and back 
+  held   a script as payment address, planted in the database 
+  held   the browser is told to run no script 
+
+6. CSRF
+  held   a form from None 
+  held   a form from null 
+  held   a form from http://evil.example 
+  held   a form from http://localhost:40163.evil.example 
+  held   a form from http://127.0.0.1:40163 
+  held   a form from https://localhost:40163 
+  held   a form from http://localhost:40163/ 
+  held   a form from HTTP://LOCALHOST:40163 
+  held   our origin, but the browser says cross-site 
+  held   without the proof, or with that of another 
+  held   login and logout from elsewhere 
+  held   changes by GET 
+  held   nothing was ordered 
+
+7. SSRF
+  held   addresses in a signed message 
+  held   an address planted in the database 
+  held   a redirect of the payment service is not followed with the key 
+  held   the program itself may only talk to Stripe 
+
+8. Payment amount manipulation
+  held   own amounts in the form 
+  held   odd numbers 
+  held   +1 and 01 mean one, and cost what one costs 
+  held   the same field twice 
+  held   Stripe says something else than our order: cheaper 
+  held   Stripe says something else than our order: rupiah 
+  held   Stripe says something else than our order: other 
+  held   Stripe says something else than our order: live 
+
+9. Fake payment confirmation
+  held   opening the page behind the payment without paying 
+  held   sending a status 
+
+10. Webhook forgery
+  held   no signature 
+  held   empty 
+  held   another secret 
+  held   empty secret 
+  held   only v0 
+  held   no time 
+  held   two times 
+  held   half of it 
+  held   one letter wrong 
+  held   capital letters 
+  held   no value 
+  held   time that is no number 
+  held   very long 
+  held   another body with a true signature 
+  held   a space more 
+  held   other methods 
+  held   a true message about real money 
+  held   a true signature, but Stripe says not paid 
+
+11. Replay
+  held   -301 seconds off 
+  held   -86400 seconds off 
+  held   310 seconds off 
+  held   1000000 seconds off 
+  held   paid again after it was refunded 
+
+12. Duplicate processing
+  held   80 messages for one payment at once: one delivery 
+  held   the button 30 times at once: one order, one payment page 
+
+13. Race conditions
+  held   more open orders than allowed 
+  held   one address, 15 accounts at once 
+  held   40 wrong passwords at once: at most 8 are looked at 
+  held   paid 12 times at once 
+  held   everything still fits together 
+
+14. Session fixation
+  held   a planted session is replaced at login 
+
+15. Session hijacking
+  held   a session after logout 
+  held   the one before a second login 
+  held   after half an hour of rest 
+  held   in no address and no page 
+  held   after twelve hours in any case 
+
+16. Cookies
+  held   flags behind HTTPS 
+  held   HTTPS is demanded for later 
+  held   a cookie without __Host- does not count 
+
+19. Rate limits
+  held   invented addresses before the true one 
+  held   many accounts from one address 
+  held   one account from a hundred addresses 
+  held   one attacker does not lock the owner out 
+  held   without a proxy the invented address does not count 
+  held   other spellings of one address 
+  held   many new accounts 
+
+17. Secrets
+  held   files of the server 
+  held   keys in pages 
+  held   keys, passwords, sessions, signatures or addresses of customers in the log 
+  held   keys, passwords or sessions in the database 
+  held   the server does not tell what it is 
+
+18. API abuse
+  held   one open page makes us ask Stripe all the time (40 seconds, at most 5 questions) 
+
+20. Database access and leak
+  held   other users of the computer can read the database 
+  held   the program may not read other files 
+
+21. Resource exhaustion
+  held   a body of 1 GB is refused before it comes 
+  held   a huge header 
+  held   60 connections that never finish 
+  held   400 logins at once: pages stay below a second, memory below 500 MB 
+  held   50 orders wait for a slow Stripe: others still get pages 
+
+22. Malicious input
+  held   broken forms 
+  held   signed nonsense 
+  held   signed, but no text 
+  held   two lengths for one body 
+  held   two different Content-Length 
+  held   a line break into the headers 
+  held   the server lives 
+
+24. Configuration
+  held   it does not start with a live key, and does not show it 
+  held   it does not start with a live restricted key, and does not show it 
+  held   it does not start with no key, and does not show it 
+  held   it does not start with no webhook secret, and does not show it 
+  held   it does not start with an address without HTTPS, and does not show it 
+  held   it does not start with a pretended Stripe on another computer, and does not show it 
+  held   it does not start with a true key with the pretended Stripe, and does not show it 
+  held   the headers for browsers 
+  held   only this computer can reach the port 
+
+25. Error handling
+  held   the database is locked: Stripe is told to come again 
+  held   and the visitor hears no details 
+  held   afterwards all is well 
+  held   a missing table: no details 
+
+26. Concurrent transactions and sudden death
+  held   killed three times in the middle of payments: every payment is found again 
+  held   everything fits together 
+  held   the file is sound 
+  held   no request ended in a panic 
+
+143 attacks, 0 worked

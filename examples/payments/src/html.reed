@@ -1,0 +1,25 @@
+// HTML that cannot be made unsafe by forgetting something: a text only becomes HTML through
+// `text` or as the value of an attribute, and both take away its power.
+import std.server
+
+pub struct Html { made: Str }
+
+/// Any text, also from outside.
+pub fn text(t: Str) -> Html { Html { made: server.escape(t) } }
+/// An element. Names of tags and attributes come from the program, never from outside.
+pub fn el(tag: Str, attrs: Map[Str, Str], inside: List[Html]) -> Html {
+    var out = "<{tag}"
+    for name, value in attrs { out += " {name}=\"{server.escape(value)}\"" }
+    out += ">"
+    if ["meta", "link", "input", "img", "br"].contains(tag) { return Html { made: out } }
+    Html { made: "{out}{"".join(inside.map(fn(h) { h.made }))}</{tag}>" }
+}
+pub fn plain(tag: Str, t: Str) -> Html { el(tag, [:], [text(t)]) }
+pub fn document(page: Html) -> Str { "<!doctype html>\n{page.made}\n" }
+
+test "nothing from outside becomes HTML" {
+    let bad = "\"><script>alert('x')</script>&"
+    let made = document(el("p", ["title": bad], [text(bad)]))
+    assert(not made.contains("<script") and not made.contains("'x'"))
+    assert_eq(made.split("&quot;&gt;&lt;script&gt;").len(), 3)
+}

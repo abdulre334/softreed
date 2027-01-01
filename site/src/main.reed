@@ -1,7 +1,7 @@
 // Makes the website of SoftReed. In this folder: reed run, then reed run serve.reed to look at it.
 //   reed run base=https://example.org   its address, for search engines and previews
 //   reed run preview                    a test address: search engines are told to leave it out
-//   reed run release=FOLDER             also offers the files of a release, with their SHA-256
+//   reed run release=FOLDER             also offers the files of a release, with their SHA-256 and links to GitHub
 import download
 import examples
 import home
@@ -354,11 +354,7 @@ fn main() -> Result[()] {
     if shown.speed.len() != 4 { return fail("the table in docs/benchmarks.md looks different") }
     pages["index"] = layout.page(site, entry("index")?, "home", [], home.body(shown))
     var files: List[download.File] = []
-    if o.release != "" {
-        files = download.files(o.release, version)?
-        for f in files { copy("{o.release}/{f.name}", "files/{f.name}")? }
-        copy("{o.release}/SHA256SUMS.txt", "files/SHA256SUMS.txt")?
-    }
+    if o.release != "" { files = download.files(o.release, version)? }
     pages["download"] = layout.page(site, entry("download")?, "plain", [], download.body(site, files))
     let frame = "<main id='main'><h1 class='sr'>SoftReed Playground</h1><iframe src='/apps/playground' title='Playground: write and run SoftReed'></iframe></main>"
     pages["playground"] = layout.page(site, entry("playground")?, "playing", [], frame)

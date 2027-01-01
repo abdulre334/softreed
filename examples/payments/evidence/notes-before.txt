@@ -1,0 +1,1 @@
+register 201 | 60 wrong passwords at once: {401: 41, 429: 19} | limit is 10

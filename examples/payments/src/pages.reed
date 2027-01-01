@@ -1,0 +1,160 @@
+// What people see. Every text goes through `html`, so nothing from outside can become a part of a page.
+import accounts
+import html
+import std.time
+import store
+
+fn el(tag: Str, attrs: Map[Str, Str], inside: List[html.Html]) -> html.Html { html.el(tag, attrs, inside) }
+fn text(t: Str) -> html.Html { html.text(t) }
+fn p(t: Str) -> html.Html { html.plain("p", t) }
+fn link(to: Str, t: Str) -> html.Html { el("a", ["href": to], [text(t)]) }
+fn box(class: Str, inside: List[html.Html]) -> html.Html { el("div", ["class": class], inside) }
+
+/// 4900 is $49.00. Only whole cents are ever computed with.
+pub fn money(cents: Int) -> Str {
+    let whole = "{cents / 100}"
+    var out = ""
+    for i, c in whole.chars() { out += if i > 0 and (whole.len() - i) % 3 == 0 { ",{c}" } else { c } }
+    "${out}.{"{cents % 100}".pad_left(2, "0")}"
+}
+fn when(ms: Int) -> Str { "{time.from_ms(ms).text().slice(0, 16).replace("T", " ")} UTC" }
+
+fn hidden(name: Str, value: Str) -> html.Html { el("input", ["type": "hidden", "name": name, "value": value], []) }
+fn send(to: Str, user: accounts.User?, inside: List[html.Html]) -> html.Html {
+    let proof = match user { some(u) => [hidden("proof", u.proof)], none => [] }
+    el("form", ["method": "post", "action": to], proof.concat(inside))
+}
+fn button(t: Str) -> html.Html { el("button", ["type": "submit"], [text(t)]) }
+
+pub fn page(title: Str, user: accounts.User?, refresh: Bool, inside: List[html.Html]) -> Str {
+    let menu = match user {
+        some(u) => [link("/", "Services"), link("/orders", "Your orders")].concat(if u.admin { [link("/admin", "All orders")] } else { [] }).concat([send("/logout", user, [button("Log out")])])
+        none => [link("/", "Services"), link("/login", "Log in"), link("/register", "Create account")]
+    }
+    var head = [
+        el("meta", ["charset": "utf-8"], []), el("meta", ["name": "viewport", "content": "width=device-width, initial-scale=1"], []),
+        html.plain("title", "{title} | Northlight Studio"), el("link", ["rel": "stylesheet", "href": "/style.css"], []), el("link", ["rel": "icon", "href": "/icon.svg"], [])
+    ]
+    // No script is needed to notice that the payment has arrived.
+    if refresh { head.push(el("meta", ["http-equiv": "refresh", "content": "3"], [])) }
+    html.document(el("html", ["lang": "en"], [
+        el("head", [:], head),
+        el("body", [:], [
+            el("header", [:], [box("in", [el("a", ["href": "/", "class": "name"], [text("Northlight Studio")]), el("nav", ["aria-label": "Main"], menu)])]),
+            el("main", [:], inside),
+            el("footer", [:], [box("in", [p("Test shop: no real money moves here. Card data is entered at Stripe and never reaches this server."), p("Written in SoftReed.")])])
+        ])
+    ]))
+}
+
+pub fn services(all: List[store.Product], user: accounts.User?, once: fn() -> Str) -> List[html.Html] {
+    [
+        el("section", ["class": "in hero"], [html.plain("h1", "Small web work at a fixed price"), p("Choose, pay, get a code. The price you see is the price you pay.")]),
+        el("ul", ["class": "in rates"], all.map(fn(s) {
+            var options: List[html.Html] = []
+            for n in 1..s.most + 1 { options.push(el("option", ["value": "{n}"], [text("{n}")])) }
+            el("li", [:], [
+                box("what", [html.plain("h2", s.name), p(s.about)]),
+                el("p", ["class": "price"], [text(money(s.price))]),
+                match user {
+                    some(_) => send("/buy", user, [
+                        hidden("once", once()), hidden("product", s.id),
+                        el("label", ["for": "q-{s.id}"], [text("How many")]), el("select", ["id": "q-{s.id}", "name": "quantity"], options),
+                        el("button", ["type": "submit", "aria-label": "Buy {s.name}"], [text("Buy")])
+                    ])
+                    none => el("p", ["class": "do"], [link("/login", "Log in to buy")])
+                }
+            ])
+        }))
+    ]
+}
+
+pub fn door(new: Bool, email: Str, problem: Str) -> List[html.Html] {
+    let title = if new { "Create your account" } else { "Log in" }
+    [el("section", ["class": "in narrow"], [
+        html.plain("h1", title),
+        if problem == "" { text("") } else { el("p", ["class": "problem", "role": "alert"], [text(problem)]) },
+        send(if new { "/register" } else { "/login" }, none, [
+            el("label", ["for": "email"], [text("Email")]),
+            el("input", ["id": "email", "name": "email", "type": "email", "autocomplete": "username", "required": "", "maxlength": "200", "value": email], []),
+            el("label", ["for": "password"], [text("Password")]),
+            el("input", ["id": "password", "name": "password", "type": "password", "autocomplete": if new { "new-password" } else { "current-password" }, "required": "", "maxlength": "200"], []),
+            if new { el("p", ["class": "hint"], [text("At least 12 characters. A short sentence is easy to remember.")]) } else { text("") },
+            button(title)
+        ]),
+        if new { el("p", [:], [text("You have one? "), link("/login", "Log in")]) } else { el("p", [:], [text("First time here? "), link("/register", "Create an account")]) }
+    ])]
+}
+
+const words = [
+    "new": "Preparing", "open": "Waiting for payment", "processing": "Payment on its way", "paid": "Paid", "failed": "Not paid",
+    "expired": "Expired", "refunded": "Refunded", "disputed": "Disputed", "review": "Being checked",
+]
+fn state(status: Str) -> html.Html { el("span", ["class": "state {status}"], [text(words.get(status) ?? status)]) }
+
+pub fn orders(all: List[store.Order]) -> List[html.Html] {
+    [el("section", ["class": "in"], [
+        html.plain("h1", "Your orders"),
+        if all.is_empty() { el("p", [:], [text("Nothing yet. "), link("/", "See the services")]) } else { table(all, "/order/") }
+    ])]
+}
+fn table(all: List[store.Order], to: Str) -> html.Html {
+    let head = ["Order", "When", "Amount", "State"].map(fn(h) { el("th", ["scope": "col"], [text(h)]) })
+    box("scroll", [el("table", [:], [el("thead", [:], [el("tr", [:], head)]), el("tbody", [:], all.map(fn(o) {
+        el("tr", [:], [
+            el("td", [:], [link("{to}{o.code}", "{o.quantity} x {o.name}")]), html.plain("td", when(o.made)), el("td", ["class": "number"], [text(money(o.amount))]), el("td", [:], [state(o.status)])
+        ])
+    }))])])
+}
+
+fn row(name: Str, value: Str) -> html.Html { el("div", [:], [html.plain("dt", name), html.plain("dd", value)]) }
+
+pub fn order(o: store.Order, code: Str?, past: List[store.Line], user: accounts.User?, now_s: Int) -> List[html.Html] {
+    let say = match o.status {
+        "new" => "We are asking Stripe for your payment page. This page renews itself."
+        "open" => "Nothing was paid yet. If you have just paid, this page renews itself as soon as Stripe has told us."
+        "processing" => "Your bank is still working on it. You need to do nothing."
+        "paid" => "Thank you. Stripe has confirmed the payment."
+        "failed" => "The payment did not work, and nothing was charged. You can order again."
+        "expired" => "The payment page has expired, and nothing was charged. You can order again."
+        "refunded" => "The money is on its way back to you. The code is no longer valid."
+        "disputed" => "Your bank has asked for this payment to be checked. The code rests until then."
+        _ => "Something about this payment does not fit. We look at it ourselves; you need to do nothing."
+    }
+    var receipt = [row("Service", o.name), row("How many", "{o.quantity}"), row("Price for one", money(o.unit)), row("Total", money(o.amount))]
+    if o.refunded > 0 { receipt.push(row("Refunded", money(o.refunded))) }
+    [el("section", ["class": "in receipt"], [
+        el("p", ["class": "back"], [link("/orders", "All your orders")]),
+        html.plain("h1", "{o.quantity} x {o.name}"),
+        el("p", [:], [state(o.status), text(" "), text(say)]),
+        match code { some(c) => box("code", [p("Your code"), html.plain("strong", c)]), none => text("") },
+        if o.status == "open" and o.url != "" and now_s < o.expires { el("p", ["class": "do"], [link(o.url, "Go to the payment page")]) } else { text("") },
+        if o.status == "new" { send("/order/{o.code}/again", user, [button("Try again now")]) } else { text("") },
+        el("dl", [:], receipt),
+        lines(past)
+    ])]
+}
+fn lines(past: List[store.Line]) -> html.Html {
+    box("past", [html.plain("h2", "What happened"), el("ol", [:], past.map(fn(l) { el("li", [:], [html.plain("time", when(l.at)), text(" {words.get(l.now) ?? l.now}")]) }))])
+}
+
+pub fn admin(all: List[store.Order], dead: Int) -> List[html.Html] {
+    let look = all.count(fn(o) { o.status == "review" })
+    [el("section", ["class": "in"], [
+        html.plain("h1", "All orders"),
+        el("p", ["class": if look + dead > 0 { "problem" } else { "" }], [text("{look} to be checked by you, {dead} messages from Stripe that could not be worked on.")]),
+        table(all, "/admin/order/")
+    ])]
+}
+pub fn admin_order(o: store.Order, past: List[store.Line], user: accounts.User?) -> List[html.Html] {
+    [el("section", ["class": "in receipt"], [
+        el("p", ["class": "back"], [link("/admin", "All orders")]),
+        html.plain("h1", "Order {o.id}"), el("p", [:], [state(o.status)]),
+        el("dl", [:], [row("Customer", "{o.user}"), row("Service", "{o.quantity} x {o.name}"), row("Total", money(o.amount)), row("Refunded", money(o.refunded)), row("Stripe", if o.session == "" { "no session" } else { o.session })]),
+        send("/admin/order/{o.code}/ask", user, [button("Ask Stripe again")]),
+        box("past", [html.plain("h2", "History"), el("ol", [:], past.map(fn(l) { el("li", [:], [html.plain("time", when(l.at)), text(" {l.was} -> {l.now}: {l.why}")]) }))])
+    ])]
+}
+pub fn message(title: Str, say: Str) -> List[html.Html] { [el("section", ["class": "in narrow"], [html.plain("h1", title), p(say), el("p", [:], [link("/", "Back to the services")])])] }
+
+test "money" { assert_eq([0, 5, 4900, 123456789].map(money), ["$0.00", "$0.05", "$49.00", "$1,234,567.89"]) }

@@ -63,7 +63,8 @@
 - **Running a public service** for days, behind a proxy, started by the system.
 - **CI:** the workflow has never run.
 - **Website:** documents have no button to copy code. The search looks for words, not for meaning.
-- **Name:** nobody has searched trademark registers.
+- **Name:** a first search found no "SoftReed" in the register of the United States, in crates.io, npm or PyPI. Others use "Reed" alone. Nobody has looked at other countries or asked a lawyer ([what was searched](internal/name-search.md)).
+- **`examples/payments`** ran only against a pretended Stripe, never the real one. It is not for real money.
 
 ## Open risks
 1. Nobody outside the project has reviewed the security of the server, the permissions or the account example.

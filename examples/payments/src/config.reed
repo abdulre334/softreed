@@ -1,0 +1,86 @@
+// Settings. Read once, checked before anything starts. The keys are never printed or logged:
+// do not write a `Config` into a text.
+import std.env
+import std.fs
+
+pub struct Config {
+    pub key: Str
+    /// Usually one. Two while a secret is being changed.
+    pub hooks: List[Str]
+    /// `https://pay.example.org`, without `/` at the end. Links and the check of the origin use
+    /// this, never the Host header, which a visitor can choose.
+    pub base: Str
+    pub port: Int
+    pub secure: Bool
+    pub proxied: Bool
+    /// Stripe, or the pretended one of the tests.
+    pub api: Str
+    /// Checkout pages must be there.
+    pub pages: Str
+}
+
+const stripe_api = "https://api.stripe.com"
+const stripe_pages = "https://checkout.stripe.com"
+
+pub fn read() -> Result[Config] {
+    let file = if fs.exists(".env") { env.load(".env")? } else { [:] }
+    make(fn(name) { env.get(name) ?? file.get(name) ?? "" })
+}
+
+/// `get` gives a setting, or an empty text.
+pub fn make(get: fn(Str) -> Str) -> Result[Config] {
+    let key = get("STRIPE_SECRET_KEY").trim()
+    // The value of a wrong key stays out of the message: it may be a real one in the wrong place.
+    if key == "" { return fail("STRIPE_SECRET_KEY is missing; see .env.example") }
+    if key.contains("_live_") { return fail("STRIPE_SECRET_KEY is a LIVE key. This program only works with test keys. Nothing was sent. If the key was in a file or a chat, change it at Stripe") }
+    if not key.starts_with("sk_test_") and not key.starts_with("rk_test_") { return fail("STRIPE_SECRET_KEY must begin with rk_test_ or sk_test_") }
+    let hooks = [get("STRIPE_WEBHOOK_SECRET"), get("STRIPE_WEBHOOK_SECRET_OLD")].map(fn(s) { s.trim() }).filter(fn(s) { s != "" })
+    if hooks.is_empty() or not hooks.all(fn(s) { s.starts_with("whsec_") and s.len() > 20 }) { return fail("STRIPE_WEBHOOK_SECRET must begin with whsec_") }
+    let port = get("PORT").trim()
+    let number = (if port == "" { "8080" } else { port }).to_int().or_fail("PORT must be a number")?
+    let base = get("BASE_URL").trim()
+    let place = if base == "" { "http://localhost:{number}" } else { base }
+    let secure = place.starts_with("https://")
+    let here = ["http://localhost", "http://127.0.0.1"].any(fn(p) { place == p or place.starts_with("{p}:") })
+    if not secure and not here { return fail("BASE_URL must begin with https://; only on your own computer http://localhost is enough") }
+    if place.replace("://", "").contains("/") or place.contains("@") { return fail("BASE_URL is only the address, without a path: https://pay.example.org") }
+    // A pretended Stripe is only possible on this computer, and never with a key of a real account.
+    let fake = get("FAKE_STRIPE").trim()
+    if fake != "" {
+        let digits = fake.replace("http://127.0.0.1:", "")
+        if digits == fake or digits.to_int().is_none() { return fail("FAKE_STRIPE must be http://127.0.0.1:PORT") }
+        if key != "sk_test_pretended" { return fail("FAKE_STRIPE needs the key sk_test_pretended, so that a real one is never sent there") }
+    }
+    ok(Config {
+        key: key, hooks: hooks, base: place, port: number, secure: secure, proxied: get("BEHIND_PROXY").trim() == "1",
+        api: if fake == "" { stripe_api } else { fake }, pages: if fake == "" { stripe_pages } else { fake }
+    })
+}
+
+fn from(values: Map[Str, Str]) -> Result[Config] {
+    var all = ["STRIPE_SECRET_KEY": "rk_test_abc", "STRIPE_WEBHOOK_SECRET": "whsec_0123456789abcdef"]
+    for k, v in values { all[k] = v }
+    make(fn(n) { all.get(n) ?? "" })
+}
+fn refusal(values: Map[Str, Str]) -> Str { match from(values) { ok(_) => "", err(e) => e.message } }
+
+test "a live key is refused, and no message shows a key" {
+    for key in ["sk_live_SECRET", "rk_live_SECRET", " sk_live_SECRET", "pk_test_SECRET", "SECRET", ""] {
+        let said = refusal(["STRIPE_SECRET_KEY": key])
+        assert(said != "")
+        assert(not said.contains("live_SECRET") and not said.contains("test_SECRET"))
+    }
+    assert(from([:]).is_ok())
+}
+test "the address" {
+    assert(from(["BASE_URL": "https://pay.example.org"])?.secure)
+    assert(from(["BASE_URL": "http://localhost:9000"]).is_ok())
+    for bad in ["http://pay.example.org", "https://a.org/path", "http://localhost.evil.org", "http://127.0.0.1.evil.org", "https://a@b.org", "ftp://a.org"] { assert(refusal(["BASE_URL": bad]) != "") }
+}
+test "a real key never goes to a pretended Stripe" {
+    assert(refusal(["FAKE_STRIPE": "http://127.0.0.1:9"]) != "")
+    assert(refusal(["FAKE_STRIPE": "http://evil.org", "STRIPE_SECRET_KEY": "sk_test_pretended"]) != "")
+    assert(refusal(["FAKE_STRIPE": "http://127.0.0.1:9@evil.org", "STRIPE_SECRET_KEY": "sk_test_pretended"]) != "")
+    assert(from(["FAKE_STRIPE": "http://127.0.0.1:9", "STRIPE_SECRET_KEY": "sk_test_pretended"]).is_ok())
+}
+test "changing the webhook secret" { assert_eq(from(["STRIPE_WEBHOOK_SECRET_OLD": "whsec_fedcba9876543210"])?.hooks.len(), 2) }

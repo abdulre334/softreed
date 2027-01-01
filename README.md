@@ -87,6 +87,7 @@ reed run
 | [`examples/chat`](examples/chat) | a chat with an AI service whose answers appear while they are written; the key stays on the server |
 | [`examples/weather`](examples/weather) | live data from a public service |
 | [`examples/notes`](examples/notes) | a service with accounts, SQLite and its own page |
+| [`examples/payments`](examples/payments) | a shop with Stripe Checkout in test mode, and the report of the attacks on it. Not for real money |
 | [`examples/files/sales.reed`](examples/files/sales.reed) | reads many CSV files, writes a report |
 | [`examples/tour.reed`](examples/tour.reed) | most of the language on one page |
 

@@ -1,0 +1,4 @@
+name = "pay"
+version = "0.1.0"
+# The only server that this program can reach is Stripe.
+allow = ["serve", "env", "read=.env", "read=public", "read=data", "write=data", "net=api.stripe.com"]

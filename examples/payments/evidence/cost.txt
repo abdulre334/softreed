@@ -1,0 +1,2 @@
+0.1.0 before ms per commit, middle of 5: 0.009 [0.0105, 0.009, 0.009, 0.0085, 0.009]
+now ms per commit, middle of 5: 0.1255 [0.124, 0.1255, 0.124, 0.1415, 0.136]

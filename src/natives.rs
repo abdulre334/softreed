@@ -1344,7 +1344,7 @@ mod tests {
         }
         let normal = [
             "data/notes.db",
-            r"C:\Users\Hp\console.txt",
+            r"C:\Users\me\console.txt",
             r"\\?\C:\data\a.txt",
             "com",
             "com10",

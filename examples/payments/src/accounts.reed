@@ -1,0 +1,120 @@
+// Who is it? Passwords, sessions, and the proof that a form was ours.
+import std.crypto
+import std.server
+import std.sqlite
+import std.time
+import store
+
+/// A session ends after half an hour without use, and after twelve hours in any case.
+const idle = 1800000
+const longest = 43200000
+
+pub struct User {
+    pub id: Int
+    pub email: Str
+    pub admin: Bool
+    /// Goes into every form of this session, so that another site cannot send one.
+    pub proof: Str
+}
+
+/// With `__Host-` the browser itself makes sure that the cookie came from exactly this site, over
+/// HTTPS. That is not possible on http://localhost.
+fn cookie(secure: Bool) -> Str { if secure { "__Host-session" } else { "session" } }
+
+fn token(r: server.Request, secure: Bool) -> Str {
+    let t = r.cookie(cookie(secure)) ?? ""
+    if t.len() == 64 { t } else { "" }
+}
+/// The database holds only this, so whoever reads it cannot use a session.
+fn kept(token: Str) -> Str { crypto.sha256("session:{token}") }
+
+pub fn problem(email: Str, password: Str) -> Str? {
+    let parts = email.split("@")
+    let fine = "abcdefghijklmnopqrstuvwxyz0123456789.-_+"
+    if email.len() > 200 or parts.len() != 2 or parts.any(fn(p) { p == "" or p.starts_with(".") or not p.chars().all(fn(c) { fine.contains(c) }) }) or not parts[1].contains(".") {
+        return some("This is not an email address that we can use.")
+    }
+    if password.len() < 12 { return some("The password needs at least 12 characters.") }
+    if password.len() > 200 { return some("The password has at most 200 characters.") }
+    if password.lower().contains(parts[0]) and parts[0].len() > 3 { return some("The password must not contain your address.") }
+    if password.chars().unique().len() < 5 { return some("This password is too easy to guess.") }
+    none
+}
+
+/// The number of the new user; `none` if the address is taken.
+pub fn register(db: sqlite.Db, email: Str, password: Str) -> Result[Int?] {
+    let hash = crypto.hash_password(password)?
+    let made = db.execute("INSERT INTO users (email, password, made) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", [sqlite.text(email), sqlite.text(hash), sqlite.int(time.now_ms())])?
+    ok(if made.rows == 1 { some(made.id) } else { none })
+}
+
+/// An unknown address costs the same time as a wrong password.
+const nobody = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$/PJNTKHyOIYPJ7sV7pPzTAIvsxXuY1Gn6uOQKFSeqCE"
+
+pub fn check(db: sqlite.Db, email: Str, password: Str) -> Result[Int?] {
+    let row = db.first("SELECT id, password FROM users WHERE email = ?", [sqlite.text(email)])?
+    let stored = match row { some(r) => r.text("password") ?? nobody, none => nobody }
+    let right = password.len() <= 200 and crypto.verify_password(password, stored)
+    ok(match row { some(r) if right => r.int("id"), _ => none })
+}
+
+/// Always a new token: one that somebody else planted before the login is worth nothing.
+pub fn begin(db: sqlite.Db, user: Int, r: server.Request, secure: Bool, answer: server.Response) -> Result[server.Response] {
+    end_of(db, token(r, secure))?
+    let new = crypto.random_token()
+    let now = time.now_ms()
+    _ = db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)", [sqlite.text(kept(new)), sqlite.int(user), sqlite.int(now), sqlite.int(now + longest)])?
+    ok(answer.with_cookie(cookie(secure), new, longest / 1000, secure))
+}
+fn end_of(db: sqlite.Db, token: Str) -> Result[()] {
+    if token != "" { _ = db.execute("DELETE FROM sessions WHERE token = ?", [sqlite.text(kept(token))])? }
+    ok()
+}
+pub fn end(db: sqlite.Db, r: server.Request, secure: Bool, answer: server.Response) -> Result[server.Response] {
+    end_of(db, token(r, secure))?
+    ok(answer.with_cookie(cookie(secure), "", 0, secure))
+}
+
+pub fn who(db: sqlite.Db, r: server.Request, secure: Bool) -> Result[User?] {
+    let t = token(r, secure)
+    if t == "" { return ok(none) }
+    let now = time.now_ms()
+    let row = db.first("SELECT u.id, u.email, u.admin, s.used FROM sessions s JOIN users u ON u.id = s.user WHERE s.token = ? AND s.ends > ? AND s.used > ?", [
+        sqlite.text(kept(t)), sqlite.int(now), sqlite.int(now - idle)
+    ])?
+    let x = match row { some(x) => x, none => return ok(none) }
+    // Not at every request: writing is slower than reading.
+    if now - (x.int("used") ?? 0) > 60000 { _ = db.execute("UPDATE sessions SET used = ? WHERE token = ?", [sqlite.int(now), sqlite.text(kept(t))])? }
+    ok(some(User { id: x.int("id") ?? 0, email: x.text("email") ?? "", admin: x.int("admin") == some(1), proof: crypto.sha256("form:{t}") }))
+}
+
+/// Only from the command line, never over the web.
+pub fn make_admin(db: sqlite.Db, email: Str) -> Result[Bool] { ok(db.execute("UPDATE users SET admin = 1 WHERE email = ?", [sqlite.text(email)])?.rows == 1) }
+
+test "addresses and passwords" {
+    let good = "a long pass-phrase"
+    assert(problem("sana.k+shop@mail.example.org", good).is_none())
+    for bad in ["", "a", "a@b", "@b.org", "a@@b.org", "a@b.org\r\nBcc: x@y.org", "<b>@x.org", "a b@x.org", "a@.org", "ü@x.org"] { assert(problem(bad, good).is_some()) }
+    for weak in ["", "short", "aaaaaaaaaaaaaaaa", "sana sana sana", "x".repeat(201)] { assert(problem("sana@x.org", weak).is_some()) }
+}
+test "sessions" {
+    let db = sqlite.open(":memory:")?
+    store.prepare(db)?
+    let id = register(db, "a@x.org", "a long pass-phrase")?.expect("new")
+    assert(register(db, "a@x.org", "another pass-phrase")?.is_none())
+    assert(check(db, "a@x.org", "wrong pass-phrase")?.is_none())
+    assert(check(db, "b@x.org", "a long pass-phrase")?.is_none())
+    assert_eq(check(db, "a@x.org", "a long pass-phrase")?, some(id))
+    // Somebody planted this token before the login.
+    var r = server.request("GET", "/", "")
+    r.headers = ["cookie": "__Host-session={"a".repeat(64)}"]
+    let answer = begin(db, id, r, true, server.text(""))?
+    assert(who(db, r, true)?.is_none())
+    let set = answer.header("set-cookie") ?? ""
+    assert(set.starts_with("__Host-session=") and set.contains("; Path=/;") and set.contains("HttpOnly") and set.contains("SameSite=Lax") and set.ends_with("Secure"))
+    r.headers = ["cookie": set.split(";")[0]]
+    assert_eq(who(db, r, true)?.map(fn(u) { u.email }), some("a@x.org"))
+    // Unused for too long.
+    _ = db.execute("UPDATE sessions SET used = used - 1800001", [])?
+    assert(who(db, r, true)?.is_none())
+}

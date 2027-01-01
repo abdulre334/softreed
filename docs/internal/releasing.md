@@ -34,11 +34,11 @@ Installation guide, migration guide, limitations and security notes are inside e
 
 **The website** is a SoftReed program: `cd site`, then `reed run` makes it from these documents ([guide](../../site/README.md), [decision 37](../adr/0037-website.md)). `reed run release=FOLDER` also offers the files of a release; without it the download page describes the version and says that it is not released yet. Test it with `tests/browser/site.py` before it goes online.
 
-**The first push** goes to a private repository that the owner has made, and only after a clear yes: step by step in `.github/SETUP.md`. `python3 packaging/verify.py FOLDER` looks at finished files without changing them: sums, whole archives, the extension, nothing that looks like a key.
+`python3 packaging/verify.py FOLDER` looks at finished files without changing them: sums, whole archives, the extension, nothing that looks like a key.
 
 **The exact build.** Set `SOFTREED_BUILD` to the commit while building; `reed doctor` shows it. The version itself never carries it.
 
-**Tags.** `internal/...` are the builds before the first public version. They were called `v0.2.0` and `v1.0.0-rc.1` to `rc.9` until 30 December 2026 and point to the same commits. Do not push them to a public repository, or they look like versions.
+**Tags.** `internal/...` are the builds before the first public version. They were called `v0.2.0` and `v1.0.0-rc.1` to `rc.9` until 30 December 2026 and point to the same commits. They are not pushed to GitHub, or they would look like versions.
 
 **A real Windows:** `packaging/windows/verify/make.py NEW OLDER OUT.zip` puts the check together from released files: one file to start, one report.
 

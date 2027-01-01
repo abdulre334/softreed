@@ -1,0 +1,21 @@
+
+M1. An old answer overtakes a new one
+  held   the order stays disputed, and the code stays closed 
+
+M2. Growth of the database by a visitor who is refused
+  held   400 refused logins write no more than the limit allows 
+
+M3. Which addresses have an account?
+  held   the time of a wrong login does not tell 
+
+M4. Behind a proxy all visitors have one address
+  held   150 slow visitors do not shut out the others 
+
+M5. What is inside a build
+  held   a server does not become a page with its whole text inside 
+  held   no secret of .env in the program file 
+
+M6. A flood of forged messages
+  held   300 large ones are refused, and pages stay fast 
+
+7 cases, 0 worked

@@ -1,0 +1,38 @@
+[
+ {
+  "surface": "M1. An old answer overtakes a new one",
+  "attack": "the order stays disputed, and the code stays closed",
+  "held": false,
+  "seen": "(True, 'paid')"
+ },
+ {
+  "surface": "M2. Growth of the database by a visitor who is refused",
+  "attack": "400 refused logins write no more than the limit allows",
+  "held": false,
+  "seen": "480 rows"
+ },
+ {
+  "surface": "M3. Which addresses have an account?",
+  "attack": "the time of a wrong login does not tell",
+  "held": true,
+  "seen": "{'known': '20.3 ms', 'unknown': '20.3 ms'}"
+ },
+ {
+  "surface": "M4. Behind a proxy all visitors have one address",
+  "attack": "150 slow visitors do not shut out the others",
+  "held": false,
+  "seen": "[429, 429, 429, 429, 429]"
+ },
+ {
+  "surface": "M5. What is inside a build",
+  "attack": "no secret of .env",
+  "held": false,
+  "seen": "(0, '', ['/tmp/pay-oj7da1n6/dist/index.html'])"
+ },
+ {
+  "surface": "M6. A flood of forged messages",
+  "attack": "300 large ones are refused, and pages stay fast",
+  "held": true,
+  "seen": "0.2 s, {401}"
+ }
+]

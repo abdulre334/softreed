@@ -1,0 +1,860 @@
+[
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "pages without a session",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "cookie session=",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "cookie session=0000000000000000000000",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "cookie session=' OR 1=1 --",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "cookie session=aaaaaaaaaaaaaaaaaaaaaa",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "cookie session=7f477beac1a43d38a0baa3",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "cookie Session=fe699227986b8dffc21520",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "cookie session=FE699227986B8DFFC21520",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "cookie session=0000000000000000000000",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "odd spellings of /admin",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "other methods",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "headers that rename the address",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "1. Authentication bypass",
+  "attack": "a wrong password, an empty one, a list",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "2. Authorization bypass",
+  "attack": "a customer opens the administration",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "2. Authorization bypass",
+  "attack": "a customer asks Stripe as administrator",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "2. Authorization bypass",
+  "attack": "becoming administrator by extra fields",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "3. IDOR",
+  "attack": "the order of somebody else",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "3. IDOR",
+  "attack": "and paying it again",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "3. IDOR",
+  "attack": "counting through numbers",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "3. IDOR",
+  "attack": "the answer does not tell whether it exists",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "3. IDOR",
+  "attack": "numbers are long and random",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "4. SQL injection",
+  "attack": "in the product",
+  "held": true,
+  "seen": "[422, 422, 422, 422, 422, 422]"
+ },
+ {
+  "surface": "4. SQL injection",
+  "attack": "in the number",
+  "held": true,
+  "seen": "[422, 422, 422, 422, 422, 422]"
+ },
+ {
+  "surface": "4. SQL injection",
+  "attack": "in the form number",
+  "held": true,
+  "seen": "[422, 422, 422, 422, 422, 422]"
+ },
+ {
+  "surface": "4. SQL injection",
+  "attack": "in the address",
+  "held": true,
+  "seen": "[404, 404, 404, 404, 404, 404, 404, 404, 404, 404]"
+ },
+ {
+  "surface": "4. SQL injection",
+  "attack": "in the login",
+  "held": true,
+  "seen": "[401, 401, 401, 401, 401, 401, 401, 401, 401, 401]"
+ },
+ {
+  "surface": "4. SQL injection",
+  "attack": "nothing was added or lost",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "5. XSS",
+  "attack": "reflected in the form",
+  "held": true,
+  "seen": "[422, 422, 422, 422, 422, 422, 422]"
+ },
+ {
+  "surface": "5. XSS",
+  "attack": "reflected from the address",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "5. XSS",
+  "attack": "stored in the database",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "5. XSS",
+  "attack": "and on the way to Stripe and back",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "5. XSS",
+  "attack": "a script as payment address, planted in the database",
+  "held": false,
+  "seen": "['href=\"javascript:alert(1)\"']"
+ },
+ {
+  "surface": "5. XSS",
+  "attack": "the browser is told to run no script",
+  "held": true,
+  "seen": "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' http://127.0.0.1:39713; frame-ancestors 'none'; base-uri 'none'"
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "a form from None",
+  "held": true,
+  "seen": "403"
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "a form from null",
+  "held": true,
+  "seen": "403"
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "a form from http://evil.example",
+  "held": true,
+  "seen": "403"
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "a form from http://localhost:56771.evil.example",
+  "held": true,
+  "seen": "403"
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "a form from http://127.0.0.1:56771",
+  "held": true,
+  "seen": "403"
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "a form from https://localhost:56771",
+  "held": true,
+  "seen": "403"
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "a form from http://localhost:56771/",
+  "held": true,
+  "seen": "403"
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "a form from HTTP://LOCALHOST:56771",
+  "held": true,
+  "seen": "403"
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "our origin, but the browser says cross-site",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "without the proof, or with that of another",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "login and logout from elsewhere",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "changes by GET",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "6. CSRF",
+  "attack": "nothing was ordered",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "7. SSRF",
+  "attack": "addresses in a signed message",
+  "held": true,
+  "seen": "[]"
+ },
+ {
+  "surface": "7. SSRF",
+  "attack": "an address planted in the database",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "7. SSRF",
+  "attack": "a redirect of the payment service is not followed with the key",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "7. SSRF",
+  "attack": "the program itself may only talk to Stripe",
+  "held": true,
+  "seen": "panic: this program is not allowed to connect to \"169.254.169.254\"\n  to allow it, run with --allow-net or --allow-net=169.254.169.254\n  at src/out.reed:2:19 in main\n"
+ },
+ {
+  "surface": "8. Payment amount manipulation",
+  "attack": "own amounts in the form",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "8. Payment amount manipulation",
+  "attack": "odd numbers",
+  "held": true,
+  "seen": "{'0': 422, '-1': 422, '1.5': 422, '1e3': 422, '99999999999999999999': 422, '9223372036854775807': 422, '': 422, ' ': 422, '1;2': 422, '0x1': 422, '１': 422, '1\\x00': 422, 'NaN': 422, '+1': 303, ' 1': 422, '01': 303, '1_0': 422}"
+ },
+ {
+  "surface": "8. Payment amount manipulation",
+  "attack": "+1 and 01 mean one, and cost what one costs",
+  "held": true,
+  "seen": "{'0': 422, '-1': 422, '1.5': 422, '1e3': 422, '99999999999999999999': 422, '9223372036854775807': 422, '': 422, ' ': 422, '1;2': 422, '0x1': 422, '１': 422, '1\\x00': 422, 'NaN': 422, '+1': 303, ' 1': 422, '01': 303, '1_0': 422}"
+ },
+ {
+  "surface": "8. Payment amount manipulation",
+  "attack": "the same field twice",
+  "held": true,
+  "seen": "422"
+ },
+ {
+  "surface": "8. Payment amount manipulation",
+  "attack": "Stripe says something else than our order: cheaper",
+  "held": true,
+  "seen": "review"
+ },
+ {
+  "surface": "8. Payment amount manipulation",
+  "attack": "Stripe says something else than our order: rupiah",
+  "held": true,
+  "seen": "review"
+ },
+ {
+  "surface": "8. Payment amount manipulation",
+  "attack": "Stripe says something else than our order: other",
+  "held": true,
+  "seen": "review"
+ },
+ {
+  "surface": "8. Payment amount manipulation",
+  "attack": "Stripe says something else than our order: live",
+  "held": true,
+  "seen": "open"
+ },
+ {
+  "surface": "9. Fake payment confirmation",
+  "attack": "opening the page behind the payment without paying",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "9. Fake payment confirmation",
+  "attack": "sending a status",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "no signature",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "empty",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "another secret",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "empty secret",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "only v0",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "no time",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "two times",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "half of it",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "one letter wrong",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "capital letters",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "no value",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "time that is no number",
+  "held": true,
+  "seen": "401"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "very long",
+  "held": true,
+  "seen": "431"
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "another body with a true signature",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "a space more",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "other methods",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "a true message about real money",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "10. Webhook forgery",
+  "attack": "a true signature, but Stripe says not paid",
+  "held": true,
+  "seen": "(200, 'open')"
+ },
+ {
+  "surface": "11. Replay",
+  "attack": "-301 seconds off",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "11. Replay",
+  "attack": "-86400 seconds off",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "11. Replay",
+  "attack": "310 seconds off",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "11. Replay",
+  "attack": "1000000 seconds off",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "11. Replay",
+  "attack": "paid again after it was refunded",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "12. Duplicate processing",
+  "attack": "80 messages for one payment at once: one delivery",
+  "held": true,
+  "seen": "({200}, {'delivered without payment': 0, 'paid without delivery': 0, 'delivered twice': 0, 'wrong amount': 0, 'one session, two orders': 0, 'history does not end at the state': 0})"
+ },
+ {
+  "surface": "12. Duplicate processing",
+  "attack": "the button 30 times at once: one order, one payment page",
+  "held": true,
+  "seen": "[303, 303, 303, 303, 303, 303, 303, 303, 429, 303, 429, 303, 303, 303, 303, 303, 303, 303, 303, 429, 429, 303, 303, 303, 429, 429, 429, 429, 429, 429]"
+ },
+ {
+  "surface": "13. Race conditions",
+  "attack": "more open orders than allowed",
+  "held": true,
+  "seen": "(5, [303, 303, 303, 303, 303, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409])"
+ },
+ {
+  "surface": "13. Race conditions",
+  "attack": "one address, 15 accounts at once",
+  "held": true,
+  "seen": "[409, 303, 409, 409, 409, 409, 409, 409, 409, 429, 429, 429, 429, 429, 429]"
+ },
+ {
+  "surface": "13. Race conditions",
+  "attack": "40 wrong passwords at once: at most 8 are looked at",
+  "held": true,
+  "seen": "[401, 401, 401, 401, 401, 401, 429, 401, 429, 401, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429, 429]"
+ },
+ {
+  "surface": "13. Race conditions",
+  "attack": "paid 12 times at once",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "13. Race conditions",
+  "attack": "everything still fits together",
+  "held": true,
+  "seen": "{'delivered without payment': 0, 'paid without delivery': 0, 'delivered twice': 0, 'wrong amount': 0, 'one session, two orders': 0, 'history does not end at the state': 0}"
+ },
+ {
+  "surface": "14. Session fixation",
+  "attack": "a planted session is replaced at login",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "15. Session hijacking",
+  "attack": "a session after logout",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "15. Session hijacking",
+  "attack": "the one before a second login",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "15. Session hijacking",
+  "attack": "after half an hour of rest",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "15. Session hijacking",
+  "attack": "in no address and no page",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "15. Session hijacking",
+  "attack": "after twelve hours in any case",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "16. Cookies",
+  "attack": "flags behind HTTPS",
+  "held": true,
+  "seen": "__Host-session=...; Path=/; Max-Age=43200; HttpOnly; SameSite=Lax; Secure"
+ },
+ {
+  "surface": "16. Cookies",
+  "attack": "HTTPS is demanded for later",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "16. Cookies",
+  "attack": "a cookie without __Host- does not count",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "19. Rate limits",
+  "attack": "invented addresses before the true one",
+  "held": true,
+  "seen": "[401, 401, 401, 401, 401, 401, 401, 401, 429, 429, 429, 429]"
+ },
+ {
+  "surface": "19. Rate limits",
+  "attack": "many accounts from one address",
+  "held": true,
+  "seen": "[401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 429, 429, 429, 429, 429]"
+ },
+ {
+  "surface": "19. Rate limits",
+  "attack": "one account from a hundred addresses",
+  "held": true,
+  "seen": "[429, 429, 429, 429, 429]"
+ },
+ {
+  "surface": "19. Rate limits",
+  "attack": "one attacker does not lock the owner out",
+  "held": true,
+  "seen": "303"
+ },
+ {
+  "surface": "19. Rate limits",
+  "attack": "without a proxy the invented address does not count",
+  "held": true,
+  "seen": "[401, 401, 401, 401, 401, 401, 401, 401, 429, 429, 429, 429]"
+ },
+ {
+  "surface": "19. Rate limits",
+  "attack": "other spellings of one address",
+  "held": true,
+  "seen": "[401, 401, 401, 401, 401, 401, 401, 401, 429, 429, 429, 429, 429, 429, 429]"
+ },
+ {
+  "surface": "19. Rate limits",
+  "attack": "many new accounts",
+  "held": true,
+  "seen": "[303, 303, 303, 303, 303, 303, 303, 303, 303, 303, 429, 429]"
+ },
+ {
+  "surface": "17. Secrets",
+  "attack": "files of the server",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "17. Secrets",
+  "attack": "keys in pages",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "17. Secrets",
+  "attack": "keys, passwords, sessions, signatures or addresses of customers in the log",
+  "held": true,
+  "seen": "[]"
+ },
+ {
+  "surface": "17. Secrets",
+  "attack": "keys, passwords or sessions in the database",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "17. Secrets",
+  "attack": "the server does not tell what it is",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "18. API abuse",
+  "attack": "one open page makes us ask Stripe all the time (40 seconds, at most 5 questions)",
+  "held": false,
+  "seen": "11 questions"
+ },
+ {
+  "surface": "20. Database access and leak",
+  "attack": "other users of the computer can read the database",
+  "held": false,
+  "seen": "{'shop.db-shm': '0o644', 'shop.db': '0o644', 'shop.db-wal': '0o644'}"
+ },
+ {
+  "surface": "20. Database access and leak",
+  "attack": "the program may not read other files",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "21. Resource exhaustion",
+  "attack": "a body of 1 GB is refused before it comes",
+  "held": true,
+  "seen": "HTTP/1.1 413 Content Too Large\r\ncontent-type: text/plain; ch"
+ },
+ {
+  "surface": "21. Resource exhaustion",
+  "attack": "a huge header",
+  "held": true,
+  "seen": "HTTP/1.1 431 Request Header Fields Too L"
+ },
+ {
+  "surface": "21. Resource exhaustion",
+  "attack": "60 connections that never finish",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "21. Resource exhaustion",
+  "attack": "400 logins at once: pages stay below a second, memory below 500 MB",
+  "held": false,
+  "seen": "slowest page 0.33 s, peak 783 MB, 104 pages, answers {401: 40, 429: 360}"
+ },
+ {
+  "surface": "21. Resource exhaustion",
+  "attack": "50 orders wait for a slow Stripe: others still get pages",
+  "held": false,
+  "seen": "6.47 s"
+ },
+ {
+  "surface": "22. Malicious input",
+  "attack": "broken forms",
+  "held": true,
+  "seen": "[401, 401, 401, 401, 401, 401, 401]"
+ },
+ {
+  "surface": "22. Malicious input",
+  "attack": "signed nonsense",
+  "held": true,
+  "seen": "[400, 400, 400, 400, 400, 400, 400, 400, 200, 200, 200, 400, 400]"
+ },
+ {
+  "surface": "22. Malicious input",
+  "attack": "signed, but no text",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "22. Malicious input",
+  "attack": "two lengths for one body",
+  "held": true,
+  "seen": "HTTP/1.1 411 Length Required\r\ncontent-ty"
+ },
+ {
+  "surface": "22. Malicious input",
+  "attack": "two different Content-Length",
+  "held": true,
+  "seen": "HTTP/1.1 400 Bad Request\r\ncontent-type: "
+ },
+ {
+  "surface": "22. Malicious input",
+  "attack": "a line break into the headers",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "22. Malicious input",
+  "attack": "the server lives",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "24. Configuration",
+  "attack": "it does not start with a live key, and does not show it",
+  "held": true,
+  "seen": "(1, 'error: STRIPE_SECRET_KEY is a LIVE key. This program only works with test keys. Nothing was sent. If the key was in a file or a chat, change it at Stripe\\n')"
+ },
+ {
+  "surface": "24. Configuration",
+  "attack": "it does not start with a live restricted key, and does not show it",
+  "held": true,
+  "seen": "(1, 'error: STRIPE_SECRET_KEY is a LIVE key. This program only works with test keys. Nothing was sent. If the key was in a file or a chat, change it at Stripe\\n')"
+ },
+ {
+  "surface": "24. Configuration",
+  "attack": "it does not start with no key, and does not show it",
+  "held": true,
+  "seen": "(1, 'error: STRIPE_SECRET_KEY is missing; see .env.example\\n')"
+ },
+ {
+  "surface": "24. Configuration",
+  "attack": "it does not start with no webhook secret, and does not show it",
+  "held": true,
+  "seen": "(1, 'error: STRIPE_WEBHOOK_SECRET must begin with whsec_\\n')"
+ },
+ {
+  "surface": "24. Configuration",
+  "attack": "it does not start with an address without HTTPS, and does not show it",
+  "held": true,
+  "seen": "(1, 'error: STRIPE_WEBHOOK_SECRET must begin with whsec_\\n')"
+ },
+ {
+  "surface": "24. Configuration",
+  "attack": "it does not start with a pretended Stripe on another computer, and does not show it",
+  "held": true,
+  "seen": "(1, 'error: STRIPE_WEBHOOK_SECRET must begin with whsec_\\n')"
+ },
+ {
+  "surface": "24. Configuration",
+  "attack": "it does not start with a true key with the pretended Stripe, and does not show it",
+  "held": true,
+  "seen": "(1, 'error: STRIPE_WEBHOOK_SECRET must begin with whsec_\\n')"
+ },
+ {
+  "surface": "24. Configuration",
+  "attack": "the headers for browsers",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "24. Configuration",
+  "attack": "only this computer can reach the port",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "25. Error handling",
+  "attack": "the database is locked: Stripe is told to come again",
+  "held": true,
+  "seen": "500"
+ },
+ {
+  "surface": "25. Error handling",
+  "attack": "and the visitor hears no details",
+  "held": true,
+  "seen": "harged by this step. Please try again in a minute.</p><p><a href=\"/\">Back to the services</a></p></section></main><footer><div class=\"in\"><p>Test shop: no real money moves here. Card data is entered at Stripe and never reaches this server.</p><p>Written in SoftReed.</p></div></footer></body></html>\n"
+ },
+ {
+  "surface": "25. Error handling",
+  "attack": "afterwards all is well",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "25. Error handling",
+  "attack": "a missing table: no details",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "26. Concurrent transactions and sudden death",
+  "attack": "killed three times in the middle of payments: every payment is found again",
+  "held": true,
+  "seen": "([], 32)"
+ },
+ {
+  "surface": "26. Concurrent transactions and sudden death",
+  "attack": "everything fits together",
+  "held": true,
+  "seen": "{'delivered without payment': 0, 'paid without delivery': 0, 'delivered twice': 0, 'wrong amount': 0, 'one session, two orders': 0, 'history does not end at the state': 0}"
+ },
+ {
+  "surface": "26. Concurrent transactions and sudden death",
+  "attack": "the file is sound",
+  "held": true,
+  "seen": ""
+ },
+ {
+  "surface": "26. Concurrent transactions and sudden death",
+  "attack": "no request ended in a panic",
+  "held": true,
+  "seen": "[]"
+ }
+]

@@ -1,0 +1,167 @@
+// A pretended Stripe, for tests and for trying the shop without an account. It follows the public
+// documents for the few calls that the shop makes; it is NOT the real one, and says nothing about it.
+//   reed run --allow-serve --allow-read=data --allow-write=data --allow-net=localhost fake/stripe.reed [port] [address of the shop]
+import std.bytes
+import std.crypto
+import std.env
+import std.fs
+import std.http
+import std.json
+import std.server
+import std.sqlite
+import std.time
+
+const key = "sk_test_pretended"
+const hook_secret = "whsec_pretended_0123456789" // lint: ok
+
+struct Fake {
+    db: sqlite.Db
+    me: Str
+    shop: Str
+}
+
+fn open(file: Str) -> Result[sqlite.Db] {
+    for end in ["", "-wal", "-shm"] { if fs.exists(file + end) { fs.remove_file(file + end)? } }
+    let db = sqlite.open(file)?
+    db.script(r"
+        CREATE TABLE sessions (id TEXT PRIMARY KEY, reference TEXT, amount INTEGER, currency TEXT, name TEXT, back TEXT, expires INTEGER, status TEXT, payment TEXT, intent TEXT, intent_status TEXT, refunded INTEGER DEFAULT 0, disputed INTEGER DEFAULT 0, live INTEGER DEFAULT 0);
+        CREATE TABLE once (key TEXT PRIMARY KEY, body TEXT, status INTEGER, answer TEXT);
+        CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE calls (at INTEGER, what TEXT);
+    ")?
+    ok(db)
+}
+fn setting(f: Fake, name: Str) -> Str { match f.db.first("SELECT value FROM settings WHERE name = ?", [sqlite.text(name)]) { ok(some(r)) => r.text("value") ?? "", _ => "" } }
+
+fn refuse(status: Int, code: Str) -> server.Response {
+    server.reply(json.Json.Object(["error": json.of(["type": "invalid_request_error", "code": code, "message": "pretended: {code}"])])).with_status(status).with_header("request-id", "req_{crypto.random_token().slice(0, 14)}")
+}
+
+fn session_json(f: Fake, r: sqlite.Row, wide: Bool) -> json.Json {
+    let t = fn(n: Str) { json.of(r.text(n)) }
+    let id = r.text("id") ?? ""
+    let intent = if wide and r.text("intent").is_some() {
+        json.Json.Object(["id": t("intent"), "status": t("intent_status"), "latest_charge": json.Json.Object(["amount_refunded": json.of(r.int("refunded")), "disputed": json.of(r.int("disputed") == some(1))])])
+    } else { t("intent") }
+    json.Json.Object([
+        "id": json.of(id), "object": json.of("checkout.session"), "livemode": json.of(r.int("live") == some(1)), "mode": json.of("payment"), "status": t("status"), "payment_status": t("payment"),
+        "amount_total": json.of(r.int("amount")), "currency": t("currency"), "client_reference_id": t("reference"), "payment_intent": intent,
+        "url": if r.text("status") == some("open") { json.of("{f.me}/c/pay/{id}") } else { json.Json.Null }
+    ])
+}
+fn find(f: Fake, id: Str) -> Result[sqlite.Row?] {
+    _ = f.db.execute("UPDATE sessions SET status = 'expired' WHERE status = 'open' AND expires < ?", [sqlite.int(time.now_ms() / 1000)])?
+    f.db.first("SELECT * FROM sessions WHERE id = ?", [sqlite.text(id)])
+}
+
+const known = [
+    "mode", "client_reference_id", "line_items[0][quantity]", "line_items[0][price_data][currency]", "line_items[0][price_data][unit_amount]", "line_items[0][price_data][product_data][name]",
+    "allowed_payment_method_types[0]", "adaptive_pricing[enabled]", "customer_email", "expires_at", "success_url", "cancel_url", "payment_intent_data[metadata][order]",
+]
+
+fn create(f: Fake, r: server.Request) -> Result[server.Response] {
+    let once = r.headers.get("idempotency-key") ?? ""
+    let form = r.form()
+    for name, _ in form { if not known.contains(name) { return ok(refuse(400, "parameter_unknown")) } }
+    let n = fn(name: Str) { (form.get(name) ?? "").to_int() ?? -1 }
+    let now = time.now_ms() / 1000
+    if form.get("mode") != some("payment") or n("line_items[0][quantity]") < 1 or n("line_items[0][price_data][unit_amount]") < 50 { return ok(refuse(400, "parameter_invalid")) }
+    if n("expires_at") < now + 1800 or n("expires_at") > now + 86400 { return ok(refuse(400, "expires_at_invalid")) }
+    f.db.transaction(fn() {
+        if let some(old) = f.db.first("SELECT * FROM once WHERE key = ?", [sqlite.text(once)])? {
+            if old.text("body") != some(r.body) { return ok(refuse(400, "idempotency_key_in_use")) }
+            return ok(server.data("application/json", bytes.from_text(old.text("answer") ?? "")).with_status(old.int("status") ?? 0))
+        }
+        let id = "cs_test_{crypto.random_token().slice(0, 40)}"
+        _ = f.db.execute("INSERT INTO sessions (id, reference, amount, currency, name, back, expires, status, payment) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', 'unpaid')", [
+            sqlite.text(id), sqlite.text(form["client_reference_id"]), sqlite.int(n("line_items[0][quantity]") * n("line_items[0][price_data][unit_amount]")), sqlite.text(form["line_items[0][price_data][currency]"]),
+            sqlite.text(form["line_items[0][price_data][product_data][name]"]), sqlite.text(form["success_url"]), sqlite.int(n("expires_at"))
+        ])?
+        let answer = session_json(f, find(f, id)?.expect("just made"), false).encode()
+        if once != "" { _ = f.db.execute("INSERT INTO once VALUES (?, ?, 200, ?)", [sqlite.text(once), sqlite.text(r.body), sqlite.text(answer)])? }
+        ok(server.data("application/json", bytes.from_text(answer)))
+    })
+}
+
+fn tell(f: Fake, kind: Str, id: Str, thing: json.Json) {
+    if setting(f, "silent") == "1" { return }
+    let body = json.Json.Object(["id": json.of("evt_{crypto.random_token().slice(0, 24)}"), "object": json.of("event"), "type": json.of(kind), "livemode": json.of(false), "data": json.Json.Object(["object": thing])]).encode()
+    let at = time.now_ms() / 1000
+    var r = http.request("POST", "{f.shop}/webhook/stripe")
+    let sign = crypto.hmac_sha256(bytes.from_text(hook_secret), bytes.from_text("{at}.{body}")).hex()
+    r.headers = ["content-type": "application/json", "stripe-signature": "t={at},v1={sign},v0={"0".repeat(64)}"]
+    r.body = body
+    r.timeout_ms = 5000
+    match r.send() { ok(a) => eprint("{kind} {id.slice(0, 16)}: {a.status}"), err(e) => eprint("{kind}: {e.message}") }
+}
+
+fn page(f: Fake, id: Str) -> Result[server.Response] {
+    let r = match find(f, id)? { some(r) => r, none => return ok(refuse(404, "resource_missing")) }
+    let b = fn(what: Str, t: Str) { "<button name=do value={what}>{t}</button> " }
+    let cents = r.int("amount") ?? 0
+    ok(server.html("<!doctype html><title>Pretended Stripe</title><body style='font:18px system-ui;max-width:30em;margin:3em auto'><h1>Pretended Stripe</h1><p>{server.escape(r.text("name") ?? "")}: ${(cents.to_float() / 100.0).fixed(2)} ({r.text("status") ?? ""})</p><form method=post>{b("pay", "Pay")}{b("bank", "Pay by bank, takes days")}{b("leave", "Go back")}</form>")) // lint: ok
+}
+fn press(f: Fake, id: Str, what: Str) -> Result[server.Response] {
+    let r = match find(f, id)? { some(r) => r, none => return ok(refuse(404, "resource_missing")) }
+    let back = r.text("back") ?? "/"
+    if what == "leave" { return ok(server.redirect(back)) }
+    let payment = if what == "pay" { "paid" } else { "unpaid" }
+    let done = f.db.execute("UPDATE sessions SET status = 'complete', payment = ?, intent = ?, intent_status = ? WHERE id = ? AND status = 'open'", [
+        sqlite.text(payment), sqlite.text("pi_{crypto.random_token().slice(0, 24)}"), sqlite.text(if what == "pay" { "succeeded" } else { "processing" }), sqlite.text(id)
+    ])?
+    if done.rows == 1 { tell(f, "checkout.session.completed", id, session_json(f, find(f, id)?.expect("there"), false)) }
+    ok(server.redirect(back))
+}
+/// What happens later at the real one: by hand, for the tests.
+fn later(f: Fake, id: Str, what: Str) -> Result[server.Response] {
+    let sql = match what {
+        "arrived" => "payment = 'paid', intent_status = 'succeeded'", "bounced" => "intent_status = 'requires_payment_method'", "expire" => "status = 'expired'", "refund" => "refunded = amount", "part" => "refunded = 100",
+        "dispute" => "disputed = 1", "won" => "disputed = 0", "cheaper" => "amount = 1", "live" => "live = 1", "rupiah" => "currency = 'idr'", "other" => "reference = 'somebody'", _ => return ok(refuse(400, "what"))
+    }
+    _ = f.db.execute("UPDATE sessions SET {sql} WHERE id = ?", [sqlite.text(id)])? // lint: ok
+    let row = find(f, id)?.expect("there")
+    let intent = json.Json.Object(["id": json.of("ch_1"), "payment_intent": json.of(row.text("intent"))])
+    let kind = match what { "arrived" => "checkout.session.async_payment_succeeded", "bounced" => "checkout.session.async_payment_failed", "expire" => "checkout.session.expired", "refund" | "part" => "charge.refunded", "dispute" => "charge.dispute.created", "won" => "charge.dispute.closed", _ => "" }
+    if kind != "" { tell(f, kind, id, if kind.starts_with("charge") { intent } else { session_json(f, row, false) }) }
+    ok(server.empty(204))
+}
+
+fn api(f: Fake, r: server.Request, work: fn() -> Result[server.Response]) -> server.Response {
+    _ = f.db.execute("INSERT INTO calls VALUES (?, ?)", [sqlite.int(time.now_ms()), sqlite.text("{r.method} {r.path}")])
+    let wait = setting(f, "slow").to_int() ?? 0
+    if wait > 0 { time.sleep(wait) }
+    match setting(f, "broken") {
+        "" => ()
+        "elsewhere" => return server.redirect("{f.shop}/stolen").with_status(307)
+        "nonsense" => return server.html("<h1>Sorry</h1>")
+        code => return refuse(code.to_int() ?? 500, "pretended")
+    }
+    if r.bearer() != some(key) { return refuse(401, "api_key_invalid") }
+    let a = result(work())
+    // Made now, but slow on its way.
+    time.sleep(setting(f, "after").to_int() ?? 0)
+    a
+}
+fn result(r: Result[server.Response]) -> server.Response { match r { ok(a) => a, err(e) => server.problem(500, e.message) } }
+
+fn main() -> Result[()] {
+    let port = (env.args().first() ?? "").to_int() ?? 8090
+    let shop = env.args().get(1) ?? "http://localhost:8080"
+    fs.create_dir("data")?
+    let f = Fake { db: open("data/fake-{port}.db")?, me: "http://127.0.0.1:{port}", shop: shop }
+    print("Pretended Stripe at {f.me}")
+    server.serve(port, [
+        server.post("/v1/checkout/sessions", fn(r) { api(f, r, fn() { create(f, r) }) }),
+        server.get("/v1/checkout/sessions/:id", fn(r) { api(f, r, fn() { ok(match find(f, r.params["id"])? { some(x) => server.reply(session_json(f, x, true)), none => refuse(404, "resource_missing") }) }) }),
+        server.get("/c/pay/:id", fn(r) { result(page(f, r.params["id"])) }),
+        server.post("/c/pay/:id", fn(r) { result(press(f, r.params["id"], r.form().get("do") ?? "")) }),
+        server.post("/test/later/:id/:what", fn(r) { result(later(f, r.params["id"], r.params["what"])) }),
+        server.post("/test/set/:name", fn(r) { result(set(f, r.params["name"], r.body)) }),
+        server.get("/test/calls", fn(_) { result(calls(f)) })
+    ])
+}
+fn set(f: Fake, name: Str, value: Str) -> Result[server.Response] {
+    _ = f.db.execute("INSERT INTO settings VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", [sqlite.text(name), sqlite.text(value)])?
+    ok(server.empty(204))
+}
+fn calls(f: Fake) -> Result[server.Response] { ok(server.reply(json.of(f.db.query("SELECT what FROM calls ORDER BY at", [])?.map(fn(r) { r.text("what") ?? "" })))) }

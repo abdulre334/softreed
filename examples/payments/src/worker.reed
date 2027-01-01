@@ -1,0 +1,45 @@
+// Works beside the server: messages from Stripe, and orders of which we have not heard.
+import config
+import shop
+import std.log
+import std.sqlite
+import std.time
+import store
+
+/// Until the server ends.
+pub fn run(db: sqlite.Db, c: config.Config) -> Result[()] {
+    var round = 0
+    while true {
+        if let err(e) = once(db, c, round) { log.error("worker: {e.message}") }
+        round += 1
+        time.sleep(500)
+    }
+}
+
+/// One round. The database is not locked while we wait for Stripe.
+pub fn once(db: sqlite.Db, c: config.Config, round: Int) -> Result[()] {
+    for e in store.waiting(db)? { message(db, c, e)? }
+    for o in store.unsure(db, 60000, 10)? { _ = shop.refresh(db, c, o.id, "asked Stripe")? }
+    for o in store.unmade(db)? {
+        store.asked(db, o.id)?
+        _ = shop.pay(db, c, store.email(db, o.user)?, o)?
+    }
+    if round % 120 == 0 {
+        // Without a session the customer never saw a payment page.
+        for o in store.abandoned(db, 1800000)? { store.give_up(db, o.id, "Stripe did not answer in time")? }
+        store.sweep(db)?
+    }
+    ok()
+}
+
+fn message(db: sqlite.Db, c: config.Config, e: store.Event) -> Result[()] {
+    let o = match store.about(db, e.about)? {
+        some(o) => o
+        none => {
+            // It may be faster than our own note, or about something else in the same account.
+            if e.tries < 4 { return store.again(db, e) }
+            return store.done(db, e.id, "ignored")
+        }
+    }
+    if shop.refresh(db, c, o.id, e.kind)? { store.done(db, e.id, "done") } else { store.again(db, e) }
+}

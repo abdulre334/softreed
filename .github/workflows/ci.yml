@@ -1,4 +1,4 @@
-# Tests every change. This file has not run yet: the repository was never on GitHub.
+# Tests every change.
 # It publishes nothing and needs no secrets. The actions are pinned to commits; the names
 # behind them are for people.
 name: CI
@@ -47,6 +47,9 @@ jobs:
           python3 tests/attack/compare.py target/release/reed 0 3000
           python3 tests/attack/mutate.py target/release/reed 0 2000
           python3 tests/attack/library.py target/release/reed 10
+        if: runner.os == 'Linux'
+      # The shop with payments, against a pretended Stripe on the same computer.
+      - run: PATH="$PWD/target/release:$PATH" REED="$PWD/target/release/reed" python3 examples/payments/tests/shop.py
         if: runner.os == 'Linux'
       # The kit for testing AI assistants grades our own answers: all of them must pass.
       - run: |

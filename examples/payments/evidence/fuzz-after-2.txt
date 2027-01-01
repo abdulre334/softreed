@@ -1,0 +1,15 @@
+{'200': 834, '303': 843, '400': 7887, '401': 308, '403': 309, '404': 201, '405': 10, '411': 5, '422': 83, '429': 269, '431': 8, 'closed': 1243}
+ok    12000 damaged requests: no answer 500, no panic, still alive 
+{'damaged 400': 364, 'damaged 401': 528, 'damaged 431': 1, 'true 200': 1118, 'true 400': 3989}
+ok    6000 random messages: refused or taken, nothing breaks 
+ok    none with a damaged signature got in 
+ok    and the paid order is as it was 
+ok    60 random walks end as Stripe says 
+ok    everything fits together 
+ok    no panic at all 
+
+0 failed
+
+real	2m58.558s
+user	0m6.784s
+sys	0m3.004s

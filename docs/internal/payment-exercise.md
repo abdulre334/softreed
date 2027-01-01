@@ -1,6 +1,6 @@
 # The payment exercise, 30 December 2026
 
-To find weaknesses that small examples do not show, a shop with accounts, orders and Stripe Checkout was written in SoftReed and then attacked: 143 attacks on 25 surfaces, 7 cases by hand, 16 probes of the runtime and the library, 18,000 damaged requests, 9,000 random messages and 100 random walks. The shop is a project of its own, `softreed-pay`, with the full report and all evidence. It ran only against a pretended Stripe.
+To find weaknesses that small examples do not show, a shop with accounts, orders and Stripe Checkout was written in SoftReed and then attacked: 143 attacks on 25 surfaces, 7 cases by hand, 16 probes of the runtime and the library, 18,000 damaged requests, 9,000 random messages and 100 random walks. The shop is in [`examples/payments`](../../examples/payments), with the [full report](../../examples/payments/REPORT.md) and all evidence. It ran only against a pretended Stripe.
 
 ## What was wrong in SoftReed 0.1.0
 

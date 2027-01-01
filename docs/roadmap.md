@@ -33,7 +33,7 @@ States: **works** (implemented and tested), **partial**, **planned**, **research
 1. The installer and `self-check.cmd` pass on a real Windows computer, with Chrome. **Done on 30 December 2026.** Two faults in the look of the installer were found and corrected.
 2. The tests run on GitHub, on Windows and on Linux.
 3. There is a public place for the sources, the files and reports about security.
-4. The owner has looked at the name. Nobody has searched trademark registers for "SoftReed".
+4. A search for the name. **Done on 1 January 2027**: nobody has "SoftReed" in the register of the United States. Other countries were not searched, and no lawyer was asked.
 
 ## Before 1.0
 

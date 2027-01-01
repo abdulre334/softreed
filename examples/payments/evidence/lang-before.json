@@ -1,0 +1,82 @@
+[
+ {
+  "probe": "every committed payment is on the disk (100 commits, writes forced to disk)",
+  "held": false,
+  "seen": "8 forced writes; PRAGMA some(Row { names: [\"synchronous\"], cells: [Cell.Int(1)] })"
+ },
+ {
+  "probe": "a commit that fails leaves nothing open, and later writes are kept",
+  "held": false,
+  "seen": "first: false\nnext: err(Error { message: \"database: cannot start a transaction within a transaction\" })\na write that says it worked: true\nin the file afterwards: []"
+ },
+ {
+  "probe": "text from outside cannot change the terminal or the log",
+  "held": false,
+  "seen": "'2026-12-30T16:03:30Z warn  name \\x1b[2K\\x1b[1A\\x1b[32m2026-01-01 info all fine\\x85\\u2028new line\\u202etxt\\x00\\n'"
+ },
+ {
+  "probe": "a certificate that nobody trusts is refused",
+  "held": true,
+  "seen": "err cannot reach https://localhost: io: invalid peer certificate: UnknownIssuer\n"
+ },
+ {
+  "probe": "a redirect from https to http is not followed",
+  "held": false,
+  "seen": "('got 200 4\\n', [('tls', '/down', {'content-length': '15', 'user-agent': 'SoftReed/0.1.0', 'accept': '*/*', 'host': 'localhost:44445', 'authorization': 'Bearer sk_test_secret', 'cookie': 'a=secretcookie', 'x-api-key': 'custom-secret'}, b'card=secretbody'), ('plain', '/stolen', {'content-length': '15', 'user-agent': 'SoftReed/0.1.0', 'accept': '*/*', 'host': '127.0.0.1:40053', 'x-api-key': 'custom-secret'}, b'card=secretbody')])"
+ },
+ {
+  "probe": "secrets do not travel to another address by a redirect",
+  "held": false,
+  "seen": "('got 200 4\\n', [({'content-length': '15', 'user-agent': 'SoftReed/0.1.0', 'accept': '*/*', 'host': 'localhost:38939', 'x-api-key': 'custom-secret'}, b'card=secretbody')])"
+ },
+ {
+  "probe": "an endless answer is cut",
+  "held": true,
+  "seen": "err the answer of http://127.0.0.1 is larger than 64 MB\n 0.1s"
+ },
+ {
+  "probe": "an answer in drops ends at the time limit",
+  "held": true,
+  "seen": "err the answer of http://127.0.0.1 broke off: timeout: global\n 3.0s"
+ },
+ {
+  "probe": "an answer that is cut off is an error",
+  "held": true,
+  "seen": "err the answer of http://127.0.0.1 broke off: Peer disconnected\n"
+ },
+ {
+  "probe": "a line break in a header value",
+  "held": true,
+  "seen": "('err cannot send this request: failed to parse header value\\n', '', 0)"
+ },
+ {
+  "probe": "a line break in a header name",
+  "held": true,
+  "seen": "('err cannot send this request: invalid HTTP header name\\n', '', 0)"
+ },
+ {
+  "probe": "a line break in a method",
+  "held": true,
+  "seen": "('err \"GET / HTTP/1.1\\r\\nX-EVIL: 1\\r\\n\\r\\n\" is not a request method\\n', '', 0)"
+ },
+ {
+  "probe": "a line break in an address",
+  "held": true,
+  "seen": "err \"http://127.0.0.1:40053/x HTTP/1.1\r\nx-evil: 1\r\n\" is not a web address\n"
+ },
+ {
+  "probe": "the permission looks at the true host",
+  "held": true,
+  "seen": "panic: this program is not allowed to connect to \"127.0.0.1\"\n  to allow it, run with --allow-net or --allow-net=127.0.0.1\n  at t.reed:6:7 in the scrip"
+ },
+ {
+  "probe": "a new database is only for its owner",
+  "held": false,
+  "seen": "0o644"
+ },
+ {
+  "probe": "64 passwords at once do not take a gigabyte",
+  "held": false,
+  "seen": "1225 MB, 1.1 s, 2 cores"
+ }
+]

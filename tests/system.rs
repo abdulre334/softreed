@@ -996,5 +996,9 @@ fn a_server_does_not_become_a_page() {
     let o = Command::new(REED).args(["build", "s.reed"]).current_dir(&dir).output().unwrap();
     assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("--exe"));
     assert!(!dir.join("s.html").exists());
+    // A page may speak about servers.
+    std::fs::write(dir.join("p.reed"), "import web\nfn main() { web.show(web.text(\"import std.server, then server.serve\")) }\n").unwrap();
+    let o = Command::new(REED).args(["build", "p.reed"]).current_dir(&dir).output().unwrap();
+    assert!(!String::from_utf8_lossy(&o.stderr).contains("--exe"), "{}", String::from_utf8_lossy(&o.stderr));
     std::fs::remove_dir_all(dir).ok();
 }

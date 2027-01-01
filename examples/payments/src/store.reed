@@ -1,0 +1,481 @@
+// Everything that must survive: accounts, orders, their history, messages from Stripe.
+// Rules that matter for money are in the database itself, so that a mistake in the program
+// cannot break them: amounts are positive, one delivery for each order, history cannot be changed.
+import std.crypto
+import std.log
+import std.sqlite
+import std.time
+import stripe
+
+const steps: List[Str] = [r"
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
+        admin INTEGER NOT NULL DEFAULT 0 CHECK (admin IN (0, 1)), made INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE sessions (
+        token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        used INTEGER NOT NULL, ends INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE hits (key TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+    CREATE INDEX hits_of ON hits (key, at);
+    CREATE TABLE products (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, about TEXT NOT NULL, price INTEGER NOT NULL CHECK (price > 0),
+        currency TEXT NOT NULL CHECK (currency = 'usd'), most INTEGER NOT NULL CHECK (most > 0), place INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE orders (
+        id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, user INTEGER NOT NULL REFERENCES users(id),
+        once TEXT NOT NULL, product TEXT NOT NULL REFERENCES products(id), name TEXT NOT NULL,
+        unit INTEGER NOT NULL CHECK (unit > 0), quantity INTEGER NOT NULL CHECK (quantity > 0),
+        amount INTEGER NOT NULL CHECK (amount = unit * quantity), currency TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('new', 'open', 'processing', 'paid', 'failed', 'expired', 'refunded', 'disputed', 'review')),
+        refunded INTEGER NOT NULL DEFAULT 0 CHECK (refunded BETWEEN 0 AND amount),
+        session TEXT UNIQUE, intent TEXT UNIQUE, url TEXT, expires INTEGER NOT NULL,
+        made INTEGER NOT NULL, asked INTEGER NOT NULL DEFAULT 0,
+        version INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (user, once)
+    ) STRICT;
+    CREATE INDEX orders_of ON orders (user, id);
+    CREATE INDEX orders_by ON orders (status, asked);
+    CREATE TABLE history (
+        id INTEGER PRIMARY KEY, of INTEGER NOT NULL REFERENCES orders(id), was TEXT NOT NULL, now TEXT NOT NULL, why TEXT NOT NULL, at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX history_of ON history (of, id);
+    CREATE TABLE deliveries (
+        of INTEGER PRIMARY KEY REFERENCES orders(id), code TEXT NOT NULL UNIQUE, valid INTEGER NOT NULL DEFAULT 1 CHECK (valid IN (0, 1)), at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE events (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, about TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('waiting', 'done', 'ignored', 'dead')), tries INTEGER NOT NULL DEFAULT 0,
+        next INTEGER NOT NULL, at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX events_by ON events (state, next);
+    CREATE TRIGGER history_stays BEFORE UPDATE ON history BEGIN SELECT RAISE(ABORT, 'history cannot be changed'); END;
+    CREATE TRIGGER history_remains BEFORE DELETE ON history BEGIN SELECT RAISE(ABORT, 'history cannot be deleted'); END;
+    CREATE TRIGGER orders_keep BEFORE UPDATE OF code, user, product, unit, quantity, amount, currency ON orders
+        BEGIN SELECT RAISE(ABORT, 'what was ordered cannot be changed'); END;
+    CREATE TRIGGER orders_remain BEFORE DELETE ON orders BEGIN SELECT RAISE(ABORT, 'orders cannot be deleted'); END;
+    CREATE TRIGGER only_paid BEFORE INSERT ON deliveries WHEN (SELECT status FROM orders WHERE id = NEW.of) <> 'paid'
+        BEGIN SELECT RAISE(ABORT, 'only a paid order is delivered'); END;
+    INSERT INTO products VALUES
+        ('check', 'Website check', 'We read your site like a new visitor and send back ten things to correct, the most important first.', 4900, 'usd', 5, 1),
+        ('hour', 'One hour of help', 'A call about anything on your site. You choose the day with the code from your receipt.', 6500, 'usd', 8, 2),
+        ('page', 'Landing page', 'One page, written, designed and built. Two rounds of changes, ready in ten days.', 39000, 'usd', 3, 3),
+        ('care', 'Care plan, three months', 'Updates, copies and small changes for one site. It ends by itself; nothing is renewed.', 24000, 'usd', 2, 4);
+"]
+
+pub fn prepare(db: sqlite.Db) -> Result[()] {
+    let ran = db.migrate(steps)?
+    if ran > 0 { log.info("database: {ran} step(s)") }
+    ok()
+}
+
+fn one(db: sqlite.Db, sql: Str, values: List[sqlite.Cell]) -> Result[Int] { ok(db.first(sql, values)?.map(fn(r) { r.int("n") ?? 0 }) ?? 0) }
+
+// ---- limits ----
+
+/// Counts this try and says whether it is still allowed. Counting comes first: whoever sends
+/// a hundred requests at once does not find a hundred times that there was none yet.
+pub fn allowed(db: sqlite.Db, key: Str, most: Int, window_ms: Int) -> Result[Bool] {
+    let now = time.now_ms()
+    db.transaction(fn() {
+        _ = db.execute("DELETE FROM hits WHERE key = ? AND at < ?", [sqlite.text(key), sqlite.int(now - window_ms)])?
+        let n = one(db, "SELECT count(*) AS n FROM hits WHERE key = ?", [sqlite.text(key)])?
+        if n >= most { return ok(false) }
+        _ = db.execute("INSERT INTO hits VALUES (?, ?)", [sqlite.text(key), sqlite.int(now)])?
+        ok(true)
+    })
+}
+pub fn forget(db: sqlite.Db, key: Str) -> Result[()] {
+    _ = db.execute("DELETE FROM hits WHERE key = ?", [sqlite.text(key)])?
+    ok()
+}
+
+// ---- products ----
+
+pub struct Product {
+    pub id: Str
+    pub name: Str
+    pub about: Str
+    pub price: Int
+    pub currency: Str
+    pub most: Int
+}
+fn product(r: sqlite.Row) -> Product {
+    Product { id: text(r, "id"), name: text(r, "name"), about: text(r, "about"), price: int(r, "price"), currency: text(r, "currency"), most: int(r, "most") }
+}
+fn text(r: sqlite.Row, name: Str) -> Str { r.text(name) ?? "" }
+fn int(r: sqlite.Row, name: Str) -> Int { r.int(name) ?? 0 }
+pub fn products(db: sqlite.Db) -> Result[List[Product]] { ok(db.query("SELECT * FROM products ORDER BY place", [])?.map(product)) }
+
+// ---- orders ----
+
+pub struct Order {
+    pub id: Int
+    pub code: Str
+    pub user: Int
+    pub product: Str
+    pub name: Str
+    pub unit: Int
+    pub quantity: Int
+    pub amount: Int
+    pub currency: Str
+    pub status: Str
+    pub refunded: Int
+    pub session: Str
+    pub url: Str
+    pub expires: Int
+    pub made: Int
+    /// Grows with every answer of Stripe that was taken over.
+    version: Int
+}
+fn order(r: sqlite.Row) -> Order {
+    Order {
+        id: int(r, "id"), code: text(r, "code"), user: int(r, "user"), product: text(r, "product"), name: text(r, "name"), unit: int(r, "unit"),
+        quantity: int(r, "quantity"), amount: int(r, "amount"), currency: text(r, "currency"), status: text(r, "status"), refunded: int(r, "refunded"),
+        session: text(r, "session"), url: text(r, "url"), expires: int(r, "expires"), made: int(r, "made"), version: int(r, "version")
+    }
+}
+
+/// What came of a wish to buy.
+pub enum Placed {
+    Fresh(Order)
+    /// The same form was sent before.
+    Again(Order)
+    TooMany
+    NoSuchThing
+}
+
+const open_at_once = 5
+
+/// Writes the order down before anybody else hears of it. Price and name come from our own table.
+/// `once` belongs to the form: sending it twice gives the same order.
+pub fn place(db: sqlite.Db, user: Int, product_id: Str, quantity: Int, once: Str) -> Result[Placed] {
+    db.transaction(fn() {
+        if let some(r) = db.first("SELECT * FROM orders WHERE user = ? AND once = ?", [sqlite.int(user), sqlite.text(once)])? { return ok(Placed.Again(order(r))) }
+        let p = match db.first("SELECT * FROM products WHERE id = ?", [sqlite.text(product_id)])? { some(r) => product(r), none => return ok(Placed.NoSuchThing) }
+        if quantity < 1 or quantity > p.most { return ok(Placed.NoSuchThing) }
+        let waiting = one(db, "SELECT count(*) AS n FROM orders WHERE user = ? AND status IN ('new', 'open', 'processing')", [sqlite.int(user)])?
+        if waiting >= open_at_once { return ok(Placed.TooMany) }
+        let now = time.now_ms()
+        let made = db.execute("INSERT INTO orders (code, user, once, product, name, unit, quantity, amount, currency, status, expires, made) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)", [
+            sqlite.text(crypto.random_token().slice(0, 32)), sqlite.int(user), sqlite.text(once), sqlite.text(p.id), sqlite.text(p.name), sqlite.int(p.price),
+            sqlite.int(quantity), sqlite.int(p.price * quantity), sqlite.text(p.currency), sqlite.int(now / 1000 + 3600), sqlite.int(now)
+        ])?
+        note(db, made.id, "", "new", "ordered")?
+        ok(Placed.Fresh(by_id(db, made.id)?))
+    })
+}
+
+pub fn by_id(db: sqlite.Db, id: Int) -> Result[Order] { ok(order(db.first("SELECT * FROM orders WHERE id = ?", [sqlite.int(id)])?.or_fail("no such order")?)) }
+/// The owner is part of the question. `none` for the orders of others, as for orders that do not exist.
+pub fn mine(db: sqlite.Db, user: Int, code: Str) -> Result[Order?] { ok(db.first("SELECT * FROM orders WHERE code = ? AND user = ?", [sqlite.text(code), sqlite.int(user)])?.map(order)) }
+pub fn all_mine(db: sqlite.Db, user: Int) -> Result[List[Order]] { ok(db.query("SELECT * FROM orders WHERE user = ? ORDER BY id DESC LIMIT 200", [sqlite.int(user)])?.map(order)) }
+/// Only for the administration.
+pub fn latest(db: sqlite.Db) -> Result[List[Order]] { ok(db.query("SELECT * FROM orders ORDER BY (status = 'review') DESC, id DESC LIMIT 200", [])?.map(order)) }
+pub fn any_order(db: sqlite.Db, code: Str) -> Result[Order?] { ok(db.first("SELECT * FROM orders WHERE code = ?", [sqlite.text(code)])?.map(order)) }
+
+/// The order that a message of Stripe speaks about: by its session or its payment.
+pub fn about(db: sqlite.Db, id: Str) -> Result[Order?] { ok(db.first("SELECT * FROM orders WHERE session = ?1 OR intent = ?1", [sqlite.text(id)])?.map(order)) }
+
+pub struct Line {
+    pub was: Str
+    pub now: Str
+    pub why: Str
+    pub at: Int
+}
+pub fn history(db: sqlite.Db, id: Int) -> Result[List[Line]] {
+    ok(db.query("SELECT was, now, why, at FROM history WHERE of = ? ORDER BY id", [sqlite.int(id)])?.map(fn(r) { Line { was: text(r, "was"), now: text(r, "now"), why: text(r, "why"), at: int(r, "at") } }))
+}
+fn note(db: sqlite.Db, id: Int, was: Str, now: Str, why: Str) -> Result[()] {
+    _ = db.execute("INSERT INTO history (of, was, now, why, at) VALUES (?, ?, ?, ?, ?)", [sqlite.int(id), sqlite.text(was), sqlite.text(now), sqlite.text(why), sqlite.int(time.now_ms())])?
+    ok()
+}
+
+/// The code that the customer gets for a paid order.
+pub fn delivery(db: sqlite.Db, id: Int) -> Result[Str?] {
+    ok(match db.first("SELECT code FROM deliveries WHERE of = ? AND valid = 1", [sqlite.int(id)])? { some(r) => r.text("code"), none => none })
+}
+
+/// Which status may follow which. Answers can overtake each other, so an old one must not
+/// undo a newer: nothing leads from `paid` back to `open`.
+const next = [
+    "new": ["open", "processing", "paid", "failed", "expired", "review"],
+    "open": ["processing", "paid", "failed", "expired", "refunded", "disputed", "review"],
+    "processing": ["paid", "failed", "refunded", "disputed", "review"],
+    "failed": ["processing", "paid", "refunded", "disputed", "review"],
+    "expired": ["processing", "paid", "refunded", "disputed", "review"],
+    "paid": ["refunded", "disputed", "review"],
+    "disputed": ["paid", "refunded", "review"],
+    "refunded": ["disputed"],
+    // A person looks at it.
+    "review": [],
+]
+
+/// What Stripe's answer means for this order. The amount, the currency and the reference must
+/// be ours; otherwise somebody has to look, and nothing is delivered.
+pub fn meaning(o: Order, s: stripe.Session) -> Str {
+    if s.reference != o.code or s.amount != o.amount or s.currency != o.currency or s.mode != "payment" { return "review" }
+    if o.session != "" and s.id != o.session { return "review" }
+    if s.payment == "paid" {
+        if s.disputed { return "disputed" }
+        if s.refunded >= o.amount { return "refunded" }
+        return "paid"
+    }
+    // "no_payment_required" cannot happen for our prices, so it is not a payment.
+    if s.payment != "unpaid" { return "review" }
+    match s.status {
+        "open" => "open"
+        "expired" => "expired"
+        "complete" => if ["requires_payment_method", "canceled"].contains(s.intent_status) { "failed" } else { "processing" }
+        _ => "review"
+    }
+}
+
+/// Takes over what Stripe says. Safe to call twice, in any order, and at the same time.
+pub fn settle(db: sqlite.Db, seen: Order, s: stripe.Session, why: Str) -> Result[Str?] {
+    let id = seen.id
+    db.transaction(fn() {
+        let o = by_id(db, id)?
+        if o.version != seen.version { return ok(none) }
+        let now = meaning(o, s)
+        let refund = s.refunded.clamp(o.refunded, o.amount)
+        // The first answer brings the numbers of session and payment.
+        _ = db.execute("UPDATE orders SET asked = ?, session = coalesce(session, ?), url = coalesce(url, ?), intent = coalesce(intent, ?), refunded = ?, version = version + 1 WHERE id = ?", [
+            sqlite.int(time.now_ms()), sqlite.text(s.id), maybe(s.url), maybe(s.intent), sqlite.int(if now == "review" { o.refunded } else { refund }), sqlite.int(id)
+        ])?
+        if refund > o.refunded and now != "review" and now != "refunded" { note(db, id, o.status, o.status, "{refund - o.refunded} refunded")? }
+        if now == o.status or not next[o.status].contains(now) { return ok(some(o.status)) }
+        move(db, o, now, why)?
+        ok(some(now))
+    })
+}
+fn maybe(t: Str) -> sqlite.Cell { if t == "" { sqlite.Cell.Null } else { sqlite.text(t) } }
+
+/// Inside a transaction.
+fn move(db: sqlite.Db, o: Order, now: Str, why: Str) -> Result[()] {
+    _ = db.execute("UPDATE orders SET status = ? WHERE id = ?", [sqlite.text(now), sqlite.int(o.id)])?
+    note(db, o.id, o.status, now, why)?
+    if now == "paid" {
+        // The number of the order is the key: a second delivery is impossible.
+        _ = db.execute("INSERT INTO deliveries (of, code, at) VALUES (?, ?, ?) ON CONFLICT (of) DO UPDATE SET valid = 1", [sqlite.int(o.id), sqlite.text(new_code()), sqlite.int(time.now_ms())])?
+    } else {
+        _ = db.execute("UPDATE deliveries SET valid = 0 WHERE of = ?", [sqlite.int(o.id)])?
+    }
+    if now == "review" { log.error("order {o.id} needs a person: what Stripe says does not fit") } else { log.info("order {o.id}: {o.status} -> {now} ({why})") }
+    ok()
+}
+fn new_code() -> Str {
+    let t = crypto.random_token().upper()
+    "NL-{t.slice(0, 5)}-{t.slice(5, 10)}-{t.slice(10, 15)}-{t.slice(15, 20)}"
+}
+
+/// Stripe does not want this order.
+pub fn give_up(db: sqlite.Db, id: Int, why: Str) -> Result[()] {
+    db.transaction(fn() {
+        let o = by_id(db, id)?
+        if o.status == "new" { move(db, o, "failed", why)? }
+        ok()
+    })
+}
+
+/// Orders whose state may have changed without a message reaching us, at most `count`.
+pub fn unsure(db: sqlite.Db, older_ms: Int, count: Int) -> Result[List[Order]] {
+    ok(db.query("SELECT * FROM orders WHERE status IN ('open', 'processing') AND asked < ? ORDER BY asked LIMIT ?", [sqlite.int(time.now_ms() - older_ms), sqlite.int(count)])?.map(order))
+}
+pub fn asked(db: sqlite.Db, id: Int) -> Result[()] {
+    _ = db.execute("UPDATE orders SET asked = ? WHERE id = ?", [sqlite.int(time.now_ms()), sqlite.int(id)])?
+    ok()
+}
+/// Somebody waits for this order: ask Stripe with the next round. A page that stays open must not
+/// make us ask all the time, so only a few times; after that once a minute, as for every order.
+pub fn hurry(db: sqlite.Db, id: Int) -> Result[()] {
+    let now = time.now_ms()
+    if not db.first("SELECT 1 FROM orders WHERE id = ? AND asked < ?", [sqlite.int(id), sqlite.int(now - 5000)])?.is_some() or not allowed(db, "hurry {id}", 4, 600000)? { return ok() }
+    _ = db.execute("UPDATE orders SET asked = 0 WHERE id = ? AND asked BETWEEN 1 AND ?", [sqlite.int(id), sqlite.int(now - 5000)])?
+    ok()
+}
+/// Orders for which Stripe has not made a payment page yet.
+pub fn unmade(db: sqlite.Db) -> Result[List[Order]] {
+    let before = sqlite.int(time.now_ms() - 12000)
+    ok(db.query("SELECT * FROM orders WHERE status = 'new' AND made < ?1 AND asked < ?1 ORDER BY asked LIMIT 3", [before])?.map(order))
+}
+pub fn email(db: sqlite.Db, user: Int) -> Result[Str] { ok(db.first("SELECT email FROM users WHERE id = ?", [sqlite.int(user)])?.map(fn(r) { text(r, "email") }) ?? "") }
+/// Orders that never got a session: the customer was never sent to a payment page.
+pub fn abandoned(db: sqlite.Db, older_ms: Int) -> Result[List[Order]] {
+    ok(db.query("SELECT * FROM orders WHERE status = 'new' AND made < ? LIMIT 50", [sqlite.int(time.now_ms() - older_ms)])?.map(order))
+}
+
+// ---- messages ----
+
+pub struct Event {
+    pub id: Str
+    pub kind: Str
+    pub about: Str
+    pub tries: Int
+}
+/// Keeps a message until it is worked on. `false`: we have it already.
+pub fn keep(db: sqlite.Db, id: Str, kind: Str, about: Str) -> Result[Bool] {
+    let now = time.now_ms()
+    ok(db.execute("INSERT INTO events (id, kind, about, state, next, at) VALUES (?, ?, ?, 'waiting', ?, ?) ON CONFLICT (id) DO NOTHING", [
+        sqlite.text(id), sqlite.text(kind), sqlite.text(about), sqlite.int(now), sqlite.int(now)
+    ])?.rows == 1)
+}
+pub fn waiting(db: sqlite.Db) -> Result[List[Event]] {
+    ok(db.query("SELECT * FROM events WHERE state = 'waiting' AND next <= ? ORDER BY next LIMIT 20", [sqlite.int(time.now_ms())])?.map(fn(r) {
+        Event { id: text(r, "id"), kind: text(r, "kind"), about: text(r, "about"), tries: int(r, "tries") }
+    }))
+}
+pub fn done(db: sqlite.Db, id: Str, state: Str) -> Result[()] {
+    _ = db.execute("UPDATE events SET state = ? WHERE id = ?", [sqlite.text(state), sqlite.text(id)])?
+    ok()
+}
+const most_tries = 12
+/// Later once more: after 2, 4, 8 seconds and so on, at most an hour apart.
+pub fn again(db: sqlite.Db, e: Event) -> Result[()] {
+    let tries = e.tries + 1
+    if tries >= most_tries { log.error("message {e.id} could not be worked on after {tries} tries") }
+    let wait = (2.pow(tries.min(11)) * 1000).min(3600000)
+    _ = db.execute("UPDATE events SET tries = ?, next = ?, state = ? WHERE id = ?", [
+        sqlite.int(tries), sqlite.int(time.now_ms() + wait), sqlite.text(if tries >= most_tries { "dead" } else { "waiting" }), sqlite.text(e.id)
+    ])?
+    ok()
+}
+pub fn dead(db: sqlite.Db) -> Result[Int] { one(db, "SELECT count(*) AS n FROM events WHERE state = 'dead'", []) }
+
+/// What is too old to be of use.
+pub fn sweep(db: sqlite.Db) -> Result[()] {
+    let now = time.now_ms()
+    _ = db.execute("DELETE FROM hits WHERE at < ?", [sqlite.int(now - 86400000)])?
+    _ = db.execute("DELETE FROM sessions WHERE ends < ?", [sqlite.int(now)])?
+    // Stripe repeats a message for days, not for months.
+    _ = db.execute("DELETE FROM events WHERE state IN ('done', 'ignored') AND at < ?", [sqlite.int(now - 90 * 86400000)])?
+    ok()
+}
+
+// ---- tests ----
+
+fn fresh() -> Result[sqlite.Db] {
+    let db = sqlite.open(":memory:")?
+    prepare(db)?
+    _ = db.execute("INSERT INTO users (email, password, made) VALUES ('a@x.org', 'x', 0), ('b@x.org', 'x', 0)", [])?
+    ok(db)
+}
+fn answer(o: Order, status: Str, payment: Str) -> stripe.Session {
+    stripe.Session {
+        id: "cs_test_{o.id}", url: "u", live: false, mode: "payment", status: status, payment: payment, amount: o.amount, currency: "usd",
+        reference: o.code, intent: "pi_{o.id}", intent_status: "", refunded: 0, disputed: false
+    }
+}
+fn bought(db: sqlite.Db) -> Result[Order] { match place(db, 1, "check", 2, crypto.random_token())? { Placed.Fresh(o) => ok(o), _ => fail("not placed") } }
+
+test "the price comes from us, and a form counts once" {
+    let db = fresh()?
+    let o = match place(db, 1, "check", 2, "form-1")? { Placed.Fresh(o) => o, _ => panic("fresh") }
+    assert_eq(o.amount, 9800)
+    match place(db, 1, "page", 1, "form-1")? { Placed.Again(p) => assert_eq(p.id, o.id), _ => panic("again") }
+    // Another person with the same number has an order of their own.
+    match place(db, 2, "check", 1, "form-1")? { Placed.Fresh(p) => assert(p.id != o.id), _ => panic("fresh") }
+    for q in [0, -1, 6, 9223372036854775807] { assert_eq(place(db, 1, "check", q, "q{q}")?, Placed.NoSuchThing) }
+    assert_eq(place(db, 1, "check' OR 1=1 --", 1, "z")?, Placed.NoSuchThing)
+}
+test "one delivery, however often and in whatever order the answers come" {
+    let db = fresh()?
+    let o = bought(db)?
+    assert_eq(settle(db, by_id(db, o.id)?, answer(o, "open", "unpaid"), "a")?, some("open"))
+    assert(delivery(db, o.id)?.is_none())
+    assert_eq(settle(db, by_id(db, o.id)?, answer(o, "complete", "paid"), "b")?, some("paid"))
+    let code = delivery(db, o.id)?
+    assert(code.is_some())
+    assert_eq(settle(db, by_id(db, o.id)?, answer(o, "complete", "paid"), "c")?, some("paid"))
+    // An old answer arrives late.
+    assert_eq(settle(db, by_id(db, o.id)?, answer(o, "open", "unpaid"), "d")?, some("paid"))
+    assert_eq(settle(db, by_id(db, o.id)?, answer(o, "expired", "unpaid"), "e")?, some("paid"))
+    assert_eq(delivery(db, o.id)?, code)
+    assert_eq(history(db, o.id)?.len(), 3)
+}
+test "an answer that does not fit delivers nothing" {
+    let db = fresh()?
+    let right = fn(o: Order) { answer(o, "complete", "paid") }
+    let wrong: List[fn(stripe.Session) -> stripe.Session] = [
+        fn(s) {
+            var x = s
+            x.amount = 1
+            x
+        }, fn(s) {
+            var x = s
+            x.currency = "idr"
+            x
+        }, fn(s) {
+            var x = s
+            x.reference = "other"
+            x
+        },
+        fn(s) {
+            var x = s
+            x.mode = "setup"
+            x
+        }, fn(s) {
+            var x = s
+            x.payment = "no_payment_required"
+            x
+        }, fn(s) {
+            var x = s
+            x.payment = "later"
+            x
+        }
+    ]
+    for change in wrong {
+        let o = bought(db)?
+        assert_eq(settle(db, by_id(db, o.id)?, change(right(o)), "x")?, some("review"))
+        assert(delivery(db, o.id)?.is_none())
+        // Not even a good answer changes that afterwards.
+        assert_eq(settle(db, by_id(db, o.id)?, right(o), "x")?, some("review"))
+        assert(delivery(db, o.id)?.is_none())
+    }
+}
+test "money that went back takes the delivery with it" {
+    let db = fresh()?
+    let o = bought(db)?
+    var s = answer(o, "complete", "paid")
+    _ = settle(db, by_id(db, o.id)?, s, "paid")?
+    s.refunded = 100
+    assert_eq(settle(db, by_id(db, o.id)?, s, "part")?, some("paid"))
+    assert(delivery(db, o.id)?.is_some())
+    s.disputed = true
+    assert_eq(settle(db, by_id(db, o.id)?, s, "dispute")?, some("disputed"))
+    assert(delivery(db, o.id)?.is_none())
+    s.disputed = false
+    assert_eq(settle(db, by_id(db, o.id)?, s, "won")?, some("paid"))
+    assert(delivery(db, o.id)?.is_some())
+    s.refunded = o.amount
+    assert_eq(settle(db, by_id(db, o.id)?, s, "all")?, some("refunded"))
+    assert(delivery(db, o.id)?.is_none())
+    assert_eq(settle(db, by_id(db, o.id)?, answer(o, "complete", "paid"), "late")?, some("refunded"))
+}
+test "the database refuses what must never happen" {
+    let db = fresh()?
+    let o = bought(db)?
+    for sql in ["UPDATE orders SET amount = 1", "UPDATE orders SET unit = 1, amount = 2", "UPDATE orders SET user = 2", "DELETE FROM orders", "UPDATE history SET why = 'x'", "DELETE FROM history",
+        "INSERT INTO deliveries (of, code, at) VALUES (1, 'free', 0)", "UPDATE orders SET status = 'free'", "UPDATE orders SET refunded = 999999"] { assert(not db.execute(sql, []).is_ok()) }
+    assert_eq(any_order(db, o.code)?, some(o))
+}
+test "the owner is part of the question" {
+    let db = fresh()?
+    let o = bought(db)?
+    assert(mine(db, 1, o.code)?.is_some())
+    assert(mine(db, 2, o.code)?.is_none())
+    assert_eq(all_mine(db, 2)?.len(), 0)
+}
+test "limits count first" {
+    let db = fresh()?
+    assert_eq([1, 2, 3, 4].map(fn(_) { allowed(db, "k", 3, 60000).to_option() }), [some(true), some(true), some(true), some(false)])
+    assert(allowed(db, "other", 3, 60000)?)
+}
+test "a message is kept once" {
+    let db = fresh()?
+    assert(keep(db, "evt_1", "k", "cs_test_1")?)
+    assert(not keep(db, "evt_1", "k", "cs_test_1")?)
+    assert_eq(waiting(db)?.len(), 1)
+    again(db, waiting(db)?[0])?
+    assert_eq(waiting(db)?.len(), 0)
+}

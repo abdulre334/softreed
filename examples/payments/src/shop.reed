@@ -1,0 +1,287 @@
+// The addresses of the shop, and the guard before them.
+import accounts
+import config
+import html
+import pages
+import std.crypto
+import std.json
+import std.log
+import std.server
+import std.sqlite
+import std.task
+import std.time
+import store
+import stripe
+
+const minute = 60000
+
+pub struct Shop {
+    pub db: sqlite.Db
+    pub config: config.Config
+    /// How many requests wait for Stripe now.
+    pub busy: task.Shared[Int]
+}
+/// When Stripe is slow, the others must still get their pages; there are 64 workers for all.
+const most_waiting = 12
+pub fn api(c: config.Config) -> stripe.Api { stripe.api(c.key, c.api, c.pages) }
+
+/// Every request comes through here: the guard, the routes, the rules for the browser.
+pub fn answer(s: Shop, r: server.Request) -> server.Response {
+    let given = if r.method == "GET" or r.method == "HEAD" or r.path == "/webhook/stripe" or from_us(s, r) { server.dispatch(routes(s), r) } else {
+        log.warn("a form from another site was refused at {r.path}")
+        say(s, none, 403, "This did not come from our page", "Open the page again and try once more.")
+    }
+    // No script at all is allowed, so one that slipped in would not run. The form may lead to Stripe.
+    let rule = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' {s.config.pages}; frame-ancestors 'none'; base-uri 'none'"
+    let safe = given.with_header("content-security-policy", rule).with_header("x-frame-options", "DENY").with_header("referrer-policy", "same-origin")
+        .with_header("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=()").with_header("cross-origin-opener-policy", "same-origin").with_header("cross-origin-resource-policy", "same-origin")
+    if s.config.secure { safe.with_header("strict-transport-security", "max-age=31536000") } else { safe }
+}
+
+/// Browsers say where a form comes from, and a page cannot change that.
+fn from_us(s: Shop, r: server.Request) -> Bool { r.headers.get("origin") == some(s.config.base) and (r.headers.get("sec-fetch-site") ?? "same-origin") == "same-origin" }
+
+fn routes(s: Shop) -> List[server.Route] {
+    [
+        server.get("/", fn(r) { guard(s, r, fn(u) { home(s, u) }) }),
+        server.get("/register", fn(r) { guard(s, r, fn(u) { door(s, u, true, "", "", 200) }) }),
+        server.post("/register", fn(r) { guard(s, r, fn(_) { register(s, r) }) }),
+        server.get("/login", fn(r) { guard(s, r, fn(u) { door(s, u, false, "", "", 200) }) }),
+        server.post("/login", fn(r) { guard(s, r, fn(_) { login(s, r) }) }),
+        server.post("/logout", fn(r) { member(s, r, fn(_) { accounts.end(s.db, r, s.config.secure, server.redirect("/")) }) }),
+        server.post("/buy", fn(r) { member(s, r, fn(u) { buy(s, r, u) }) }),
+        server.get("/orders", fn(r) { member(s, r, fn(u) { ok(show(some(u), 200, "Your orders", false, pages.orders(store.all_mine(s.db, u.id)?))) }) }),
+        server.get("/order/:code", fn(r) { member(s, r, fn(u) { order(s, r, u) }) }),
+        server.post("/order/:code/again", fn(r) { member(s, r, fn(u) { again(s, r, u) }) }),
+        server.get("/admin", fn(r) { chief(s, r, fn(u) { ok(show(some(u), 200, "All orders", false, pages.admin(store.latest(s.db)?, store.dead(s.db)?))) }) }),
+        server.get("/admin/order/:code", fn(r) { chief(s, r, fn(u) { admin_order(s, r, u) }) }),
+        server.post("/admin/order/:code/ask", fn(r) { chief(s, r, fn(u) { admin_ask(s, r, u) }) }),
+        server.post("/webhook/stripe", fn(r) { hook(s, r) }),
+        server.get("/style.css", fn(_) { server.file("public", "style.css").with_header("cache-control", "public, max-age=3600") }),
+        server.get("/icon.svg", fn(_) { server.file("public", "icon.svg").with_header("cache-control", "public, max-age=3600") })
+    ]
+}
+
+// ---- who may ----
+
+/// Our own trouble goes into the log, and the visitor hears only that there was some.
+fn guard(s: Shop, r: server.Request, work: fn(accounts.User?) -> Result[server.Response]) -> server.Response {
+    let u = match accounts.who(s.db, r, s.config.secure) { ok(u) => u, err(e) => return trouble(s, e) }
+    match work(u) { ok(a) => a.with_header("cache-control", "no-store"), err(e) => trouble(s, e) }
+}
+fn trouble(s: Shop, e: Error) -> server.Response {
+    log.error(e.message)
+    say(s, none, 500, "Something went wrong on our side", "Nothing was charged by this step. Please try again in a minute.")
+}
+/// Only with a session, and for a change only with the proof that stands in the forms of this session.
+fn member(s: Shop, r: server.Request, work: fn(accounts.User) -> Result[server.Response]) -> server.Response {
+    guard(s, r, fn(u) {
+        match u {
+            none => ok(server.redirect("/login"))
+            some(u) if r.method == "POST" and not crypto.same(r.form().get("proof") ?? "", u.proof) => {
+                log.warn("user {u.id}: a form without proof at {r.path}")
+                ok(say(s, some(u), 403, "This form is too old", "Open the page again and try once more."))
+            }
+            some(u) => work(u)
+        }
+    })
+}
+/// For others these pages do not exist.
+fn chief(s: Shop, r: server.Request, work: fn(accounts.User) -> Result[server.Response]) -> server.Response {
+    member(s, r, fn(u) { if u.admin { work(u) } else { ok(lost(s, u)) } })
+}
+
+fn show(u: accounts.User?, status: Int, title: Str, refresh: Bool, inside: List[html.Html]) -> server.Response { server.html(pages.page(title, u, refresh, inside)).with_status(status) }
+fn say(_: Shop, u: accounts.User?, status: Int, title: Str, words: Str) -> server.Response { show(u, status, title, false, pages.message(title, words)) }
+fn lost(s: Shop, u: accounts.User) -> server.Response { say(s, some(u), 404, "There is no such page", "The address may have a mistake.") }
+
+/// Behind a proxy the last address in the list is the one that the proxy itself has seen. All
+/// before it can be invented by the visitor.
+fn address(s: Shop, r: server.Request) -> Str {
+    if s.config.proxied { (r.headers.get("x-forwarded-for") ?? r.address).split(",").last().map(fn(a) { a.trim() }) ?? r.address } else { r.address }
+}
+
+// ---- pages ----
+
+fn home(s: Shop, u: accounts.User?) -> Result[server.Response] { ok(show(u, 200, "Services", false, pages.services(store.products(s.db)?, u, crypto.random_token))) }
+
+fn door(_: Shop, u: accounts.User?, new: Bool, email: Str, problem: Str, status: Int) -> Result[server.Response] {
+    if u.is_some() { return ok(server.redirect("/")) }
+    ok(show(none, status, if new { "Create account" } else { "Log in" }, false, pages.door(new, email, problem)))
+}
+
+fn register(s: Shop, r: server.Request) -> Result[server.Response] {
+    let f = r.form()
+    let email = (f.get("email") ?? "").trim().lower()
+    let password = f.get("password") ?? ""
+    if let some(problem) = accounts.problem(email, password) { return door(s, none, true, email, problem, 422) }
+    if not store.allowed(s.db, "register {address(s, r)}", 10, 60 * minute)? { return door(s, none, true, email, "Too many new accounts from your network. Please wait an hour.", 429) }
+    match accounts.register(s.db, email, password)? {
+        some(id) => {
+            log.info("user {id}: new")
+            accounts.begin(s.db, id, r, s.config.secure, server.redirect("/"))
+        }
+        none => door(s, none, true, email, "There is an account with this address already. Log in instead.", 409)
+    }
+}
+
+fn login(s: Shop, r: server.Request) -> Result[server.Response] {
+    let f = r.form()
+    let email = (f.get("email") ?? "").trim().lower()
+    if email.len() > 200 { return door(s, none, false, "", "Wrong address or password.", 401) }
+    // Three limits: one attacker against many accounts, one against one, many against one. The first
+    // comes first: whoever is refused there leaves nothing more in the database.
+    // A limit for the account alone would let an attacker lock the owner out.
+    let here = address(s, r)
+    let near = "login {here} {crypto.sha256(email)}"
+    let far = "login {crypto.sha256(email)}"
+    if not store.allowed(s.db, "login {here}", 40, 10 * minute)? or not store.allowed(s.db, near, 8, 10 * minute)? or not store.allowed(s.db, far, 100, 60 * minute)? {
+        return door(s, none, false, email, "Too many tries. Please wait ten minutes.", 429)
+    }
+    match accounts.check(s.db, email, f.get("password") ?? "")? {
+        some(id) => {
+            store.forget(s.db, near)?
+            log.info("user {id}: logged in")
+            accounts.begin(s.db, id, r, s.config.secure, server.redirect("/"))
+        }
+        none => {
+            log.warn("a login failed, from {here}")
+            door(s, none, false, email, "Wrong address or password.", 401)
+        }
+    }
+}
+
+// ---- buying ----
+
+/// Only what to buy and how many comes from the browser. Everything about money comes from us.
+fn buy(s: Shop, r: server.Request, u: accounts.User) -> Result[server.Response] {
+    let f = r.form()
+    let once = f.get("once") ?? ""
+    if once.len() != 64 or not once.chars().all(fn(c) { "0123456789abcdef".contains(c) }) { return ok(say(s, some(u), 422, "This form is not complete", "Open the services again and try once more.")) }
+    if not store.allowed(s.db, "buy {u.id}", 20, 60 * minute)? { return ok(say(s, some(u), 429, "Too many orders", "Please wait an hour, or write to us.")) }
+    match store.place(s.db, u.id, f.get("product") ?? "", (f.get("quantity") ?? "").to_int() ?? 0, once)? {
+        store.Placed.Fresh(o) => pay_soon(s, u, o)
+        // The same button twice, or the page loaded again.
+        store.Placed.Again(o) => ok(server.redirect("/order/{o.code}"))
+        store.Placed.TooMany => ok(say(s, some(u), 409, "Some orders are still open", "Pay for them first, or wait until they expire after an hour."))
+        store.Placed.NoSuchThing => ok(say(s, some(u), 422, "We do not have that", "Choose a service and a number from the list."))
+    }
+}
+
+/// Sends the customer to the payment page, or to the order if too many wait: the worker asks later.
+fn pay_soon(s: Shop, u: accounts.User, o: store.Order) -> Result[server.Response] {
+    var to = none
+    if s.busy.update(fn(n) { n + 1 }) <= most_waiting { to = pay(s.db, s.config, u.email, o)? }
+    _ = s.busy.update(fn(n) { n - 1 })
+    ok(server.redirect(to ?? "/order/{o.code}"))
+}
+
+/// Asks Stripe for the payment page. No transaction is open while we wait.
+pub fn pay(db: sqlite.Db, c: config.Config, email: Str, o: store.Order) -> Result[Str?] {
+    let wish = stripe.Wish { order: o.code, name: o.name, unit: o.unit, quantity: o.quantity, currency: o.currency, email: email, back: "{c.base}/order/{o.code}", expires: o.expires }
+    match stripe.create(api(c), wish) {
+        ok(session) => ok(if store.settle(db, o, session, "payment page made")? == some("open") { some(session.url) } else { none })
+        err(t) => {
+            log.warn("order {o.id}: Stripe: {stripe.reason(t)}")
+            // Later: the order waits, and the next try cannot make a second payment.
+            if let stripe.Trouble.Never(why) = t { store.give_up(db, o.id, "Stripe: {why}")? }
+            ok(none)
+        }
+    }
+}
+
+/// What does Stripe say now? If another answer was taken over while we waited, ours may be the
+/// older one, and nobody can tell; so we ask again. `false`: not known, try later.
+pub fn refresh(db: sqlite.Db, c: config.Config, id: Int, why: Str) -> Result[Bool] {
+    for _ in 0..3 {
+        let o = store.by_id(db, id)?
+        store.asked(db, id)?
+        match stripe.look(api(c), o.session) {
+            ok(session) => if store.settle(db, o, session, why)?.is_some() { return ok(true) }
+            err(t) => {
+                log.warn("order {id}: Stripe: {stripe.reason(t)}")
+                return ok(false)
+            }
+        }
+    }
+    ok(false)
+}
+
+fn order(s: Shop, r: server.Request, u: accounts.User) -> Result[server.Response] {
+    match store.mine(s.db, u.id, r.params["code"])? {
+        some(found) => {
+            var o = found
+            // Whatever stands in the database: a customer is only sent to Stripe.
+            if not o.url.starts_with("{s.config.pages}/") { o.url = "" }
+            let live = ["new", "open", "processing"].contains(o.status)
+            // Whoever comes back from Stripe should not wait for the next message: the worker asks soon.
+            if o.status == "open" { store.hurry(s.db, o.id)? }
+            let code = if o.status == "paid" { store.delivery(s.db, o.id)? } else { none }
+            ok(show(some(u), 200, o.name, live, pages.order(o, code, store.history(s.db, o.id)?, some(u), time.now_ms() / 1000)))
+        }
+        none => ok(lost(s, u))
+    }
+}
+fn again(s: Shop, r: server.Request, u: accounts.User) -> Result[server.Response] {
+    match store.mine(s.db, u.id, r.params["code"])? {
+        some(o) if o.status == "new" => {
+            if not store.allowed(s.db, "again {u.id}", 20, 10 * minute)? { return ok(say(s, some(u), 429, "Too many tries", "Please wait ten minutes.")) }
+            pay_soon(s, u, o)
+        }
+        some(o) => ok(server.redirect("/order/{o.code}"))
+        none => ok(lost(s, u))
+    }
+}
+
+fn admin_order(s: Shop, r: server.Request, u: accounts.User) -> Result[server.Response] {
+    match store.any_order(s.db, r.params["code"])? { some(o) => ok(show(some(u), 200, "Order {o.id}", false, pages.admin_order(o, store.history(s.db, o.id)?, some(u)))), none => ok(lost(s, u)) }
+}
+fn admin_ask(s: Shop, r: server.Request, u: accounts.User) -> Result[server.Response] {
+    match store.any_order(s.db, r.params["code"])? {
+        some(o) => {
+            log.info("user {u.id}: asks Stripe about order {o.id}")
+            if o.session != "" { _ = refresh(s.db, s.config, o.id, "asked by the administration")? }
+            ok(server.redirect("/admin/order/{o.code}"))
+        }
+        none => ok(lost(s, u))
+    }
+}
+
+// ---- messages from Stripe ----
+
+const kinds = [
+    "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed", "checkout.session.expired",
+    "charge.refunded", "charge.dispute.created", "charge.dispute.closed",
+]
+
+/// Checks and keeps the message, and says so at once. The worker does the rest: it asks Stripe
+/// what is true. A message alone never makes an order paid.
+fn hook(s: Shop, r: server.Request) -> server.Response {
+    if not stripe.is_signed(r.bytes(), r.headers.get("stripe-signature") ?? "", s.config.hooks, time.now_ms() / 1000) {
+        log.warn("a message without a valid signature, from {address(s, r)}")
+        return server.problem(401, "not signed")
+    }
+    let j = match json.parse(r.body) { ok(j) => j, err(_) => return server.problem(400, "not JSON") }
+    let id = j.at("id").text() ?? ""
+    let kind = j.at("type").text() ?? ""
+    if not id.starts_with("evt_") or id.len() > 255 { return server.problem(400, "not an event") }
+    // Real money has no place here.
+    if j.at("livemode").bool() != some(false) {
+        log.error("a message of live mode was refused")
+        return server.problem(400, "not test mode")
+    }
+    if not kinds.contains(kind) { return server.empty(200) }
+    let thing = j.at("data").at("object")
+    let about = if kind.starts_with("checkout.") { thing.at("id") } else { thing.at("payment_intent") }
+    match store.keep(s.db, id, kind, (about.text() ?? "").chars().take(255).fold("", fn(a: Str, c) { a + c })) {
+        ok(new) => {
+            log.info("message {kind}{if new { "" } else { ", again" }}")
+            server.empty(200)
+        }
+        err(e) => {
+            // Stripe sends it again.
+            log.error(e.message)
+            server.problem(500, "try again")
+        }
+    }
+}

@@ -1,0 +1,196 @@
+// Talks with Stripe, and checks what claims to come from there.
+//   https://docs.stripe.com/api/checkout/sessions
+//   https://docs.stripe.com/webhooks#verify-manually
+import std.bytes
+import std.crypto
+import std.http
+import std.json
+
+pub struct Api {
+    key: Str
+    base: Str
+    pages: Str
+}
+pub fn api(key: Str, base: Str, pages: Str) -> Api { Api { key: key, base: base, pages: pages } }
+
+/// The answers of Stripe have the form of this version, also when Stripe changes later.
+const version = "2026-12-16.endive"
+
+/// Why something did not work. The texts are for the log: no keys, no data of customers.
+pub enum Trouble {
+    /// Stripe could not be reached, was busy, or is still working on the same request.
+    Later(Str)
+    /// Asking the same again gives the same.
+    Never(Str)
+}
+pub fn reason(t: Trouble) -> Str { match t { Trouble.Later(s) => s, Trouble.Never(s) => s } }
+
+/// What we need to know about a Checkout Session.
+pub struct Session {
+    pub id: Str
+    pub url: Str
+    pub live: Bool
+    pub mode: Str
+    pub status: Str
+    pub payment: Str
+    pub amount: Int
+    pub currency: Str
+    /// Our own order, as we told Stripe when the session was made.
+    pub reference: Str
+    pub intent: Str
+    pub intent_status: Str
+    pub refunded: Int
+    pub disputed: Bool
+}
+
+pub struct Wish {
+    pub order: Str
+    pub name: Str
+    pub unit: Int
+    pub quantity: Int
+    pub currency: Str
+    pub email: Str
+    pub back: Str
+    /// Seconds since 1970. It must be the same each time the same order is sent.
+    pub expires: Int
+}
+
+pub fn encode(fields: List[List[Str]]) -> Str { "&".join(fields.map(fn(f) { "{http.encode(f[0])}={http.encode(f[1])}" })) }
+
+fn ask(a: Api, method: Str, path: Str, body: Str, once: Str) -> Result[json.Json, Trouble] {
+    var r = http.request(method, a.base + path)
+    r.headers = ["authorization": "Bearer {a.key}", "stripe-version": version]
+    if method == "POST" {
+        r.headers["content-type"] = "application/x-www-form-urlencoded"
+        r.headers["idempotency-key"] = once
+    }
+    r.body = body
+    r.timeout_ms = 10000
+    // The key must not travel to another address.
+    r.redirects = 0
+    let got = match r.send() { ok(x) => x, err(_) => return err(Trouble.Later("no answer")) }
+    let id = clean(got.headers.get("request-id") ?? "")
+    let said = got.json()
+    if got.is_ok() {
+        return match said { ok(j) => ok(j), err(_) => err(Trouble.Later("an answer that is not JSON, request {id}")) }
+    }
+    let error = match said { ok(j) => j.at("error"), err(_) => json.Json.Null }
+    // Only the kind of the error: its message can repeat what was sent.
+    let what = "status {got.status} {clean(error.at("type").text() ?? "")} {clean(error.at("code").text() ?? "")} request {id}"
+    if got.status == 409 or got.status == 429 or got.status >= 500 { err(Trouble.Later(what)) } else { err(Trouble.Never(what)) }
+}
+
+/// Short names only, for the log.
+fn clean(t: Str) -> Str { "".join(t.chars().filter(fn(c) { "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".contains(c) }).take(60)) }
+
+pub fn wish_fields(w: Wish) -> List[List[Str]] {
+    [
+        ["mode", "payment"],
+        ["client_reference_id", w.order],
+        ["line_items[0][quantity]", "{w.quantity}"],
+        ["line_items[0][price_data][currency]", w.currency],
+        ["line_items[0][price_data][unit_amount]", "{w.unit}"],
+        ["line_items[0][price_data][product_data][name]", w.name],
+        ["allowed_payment_method_types[0]", "card"],
+        ["adaptive_pricing[enabled]", "false"],
+        ["customer_email", w.email],
+        ["expires_at", "{w.expires}"],
+        ["success_url", w.back],
+        ["cancel_url", w.back],
+        ["payment_intent_data[metadata][order]", w.order]
+    ]
+}
+
+/// Makes the page where the customer pays. The same order always gives the same session, however
+/// often this is called (within the 24 hours that Stripe remembers).
+pub fn create(a: Api, w: Wish) -> Result[Session, Trouble] {
+    let s = session(ask(a, "POST", "/v1/checkout/sessions", encode(wish_fields(w)), "order-{w.order}")?)?
+    // The customer is sent there, so it must be a page of Stripe.
+    if not s.url.starts_with(a.pages + "/") { return err(Trouble.Never("the payment page is at an unexpected address")) }
+    ok(s)
+}
+
+/// The present state, asked from Stripe itself.
+pub fn look(a: Api, id: Str) -> Result[Session, Trouble] {
+    if not is_session_id(id) { return err(Trouble.Never("not the number of a test session")) }
+    session(ask(a, "GET", "/v1/checkout/sessions/{id}?expand[]=payment_intent.latest_charge", "", "")?)
+}
+
+pub fn is_session_id(id: Str) -> Bool { id.starts_with("cs_test_") and id.len() < 256 and id.chars().all(fn(c) { clean(c) == c }) }
+
+fn session(j: json.Json) -> Result[Session, Trouble] {
+    let intent = j.at("payment_intent")
+    let charge = intent.at("latest_charge")
+    let s = Session {
+        id: j.at("id").text() ?? "", url: j.at("url").text() ?? "",
+        // Without a clear "no" it counts as live.
+        live: j.at("livemode").bool() ?? true,
+        mode: j.at("mode").text() ?? "", status: j.at("status").text() ?? "", payment: j.at("payment_status").text() ?? "",
+        amount: j.at("amount_total").int() ?? -1, currency: j.at("currency").text() ?? "", reference: j.at("client_reference_id").text() ?? "",
+        intent: intent.at("id").text() ?? intent.text() ?? "", intent_status: intent.at("status").text() ?? "",
+        refunded: charge.at("amount_refunded").int() ?? 0, disputed: charge.at("disputed").bool() ?? false
+    }
+    if s.live { return err(Trouble.Never("this is not test mode")) }
+    if not is_session_id(s.id) { return err(Trouble.Never("an answer without a test session")) }
+    ok(s)
+}
+
+// ---- webhooks ----
+
+/// How far the time of a message may be from ours, in seconds. The libraries of Stripe use the same.
+pub const tolerance = 300
+
+/// Is this from Stripe, unchanged, and new? `now` in seconds. Look at the content only afterwards.
+pub fn is_signed(body: bytes.Bytes, header: Str, secrets: List[Str], now: Int) -> Bool {
+    if header.len() > 4000 { return false }
+    var at = ""
+    var signs: List[Str] = []
+    for part in header.split(",") {
+        let cut = part.find("=") ?? continue
+        let name = part.slice(0, cut).trim()
+        let value = part.slice(cut + 1, part.len()).trim()
+        if name == "t" {
+            // Two times would leave open which one was signed.
+            if at != "" { return false }
+            at = value
+        }
+        // Only v1: anything else, like the v0 of test mode, proves nothing.
+        if name == "v1" { signs.push(value) }
+    }
+    if at == "" or at.len() > 12 or not at.chars().all(fn(c) { "0123456789".contains(c) }) { return false }
+    let message = bytes.from_text("{at}.").concat(body)
+    var good = false
+    for secret in secrets {
+        let want = crypto.hmac_sha256(bytes.from_text(secret), message).hex()
+        for s in signs.take(10) { if crypto.same(want, s) { good = true } }
+    }
+    good and (now - (at.to_int() ?? 0)).abs() <= tolerance
+}
+
+/// For tests, and for the pretended Stripe.
+pub fn sign(body: Str, secret: Str, at: Int) -> Str { "t={at},v1={crypto.hmac_sha256(bytes.from_text(secret), bytes.from_text("{at}.{body}")).hex()}" }
+
+test "only what Stripe signed, unchanged and new" {
+    let body = "\{\"id\":\"evt_1\"\}"
+    let b = bytes.from_text(body)
+    let good = sign(body, "whsec_a", 1000000)
+    let v1 = good.split("v1=")[1]
+    assert(is_signed(b, good, ["whsec_a"], 1000000))
+    assert(is_signed(b, good, ["whsec_new", "whsec_a"], 1000300))
+    assert(is_signed(b, "t=1000000, v0=abc ,secret=whsec_x,v1=00,v1={v1},payload=1", ["whsec_a"], 1000000))
+    assert(not is_signed(b, good, ["whsec_a"], 1000301))
+    assert(not is_signed(b, good, ["whsec_a"], 999699))
+    assert(not is_signed(bytes.from_text(body + " "), good, ["whsec_a"], 1000000))
+    for bad in ["", "t=1000000", "v1={v1}", "t=1000000,v0={v1}", "t=1000000,v1=", "t=1000001,v1={v1}", "t=1000000,t=1000000,v1={v1}", "t=+1000000,v1={v1}", "t=1000000,v1={v1.upper()}", ",=,", "t=,v1={v1}"] {
+        assert(not is_signed(b, bad, ["whsec_a"], 1000000))
+    }
+    assert(not is_signed(b, good, [], 1000000))
+}
+test "a session must be of test mode, with a plain number" {
+    assert(is_session_id("cs_test_a1B2"))
+    for bad in ["cs_live_a", "cs_test_../../x", "cs_test_a?b", "", "cs_test_a b"] { assert(not is_session_id(bad)) }
+    let j = json.parse("\{\"id\":\"cs_test_1\",\"livemode\":true\}")?
+    assert(not session(j).is_ok())
+    assert(not session(json.parse("\{\"id\":\"cs_test_1\"\}")?).is_ok())
+}
+test "fields" { assert_eq(encode([["a[0][b]", "x&y=1 ü"]]), "a%5B0%5D%5Bb%5D=x%26y%3D1%20%C3%BC") }

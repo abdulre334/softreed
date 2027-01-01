@@ -13,6 +13,9 @@ pub struct File {
     pub sum: Str
 }
 
+/// Where the files of a release lie.
+const releases = "https://github.com/abdulre334/softreed/releases"
+
 const kinds = [
     "-windows-x86_64-setup.exe": "Windows, installer",
     "-windows-x86_64-portable.zip": "Windows, portable: changes nothing on the computer",
@@ -83,8 +86,8 @@ pub fn body(site: layout.Site, all: List[File]) -> Str {
     } else {
         "\n".join([
             "<p class='lead'>SoftReed {v}: a statically typed programming language with all its tools in one program.</p>",
-            "<ul class='rows'>{"".join(all.map(fn(f) { "<li><a href='/files/{f.name}' download><strong>{f.kind}</strong><span>{f.name}</span><em>{f.size}</em></a><code class='hash'>{f.sum}</code></li>" }))}</ul>",
-            "<p class='after'>The long number is the SHA-256 of a file. Compare it before you start the file: <a href='/docs/install#is-it-the-right-file'>how</a>. All of them are in <a href='/files/SHA256SUMS.txt'>SHA256SUMS.txt</a>.</p>",
+            "<ul class='rows'>{"".join(all.map(fn(f) { "<li><a href='{releases}/download/v{v}/{f.name}'><strong>{f.kind}</strong><span>{f.name}</span><em>{f.size}</em></a><code class='hash'>{f.sum}</code></li>" }))}</ul>",
+            "<p class='after'>The long number is the SHA-256 of a file. Compare it before you start the file: <a href='/docs/install#is-it-the-right-file'>how</a>. All of them are in <a href='{releases}/download/v{v}/SHA256SUMS.txt'>SHA256SUMS.txt</a>. The files lie in <a href='{releases}/tag/v{v}'>the release on GitHub</a>.</p>",
         ])
     }
     let will = if all.is_empty() { "will contain" } else { "contains" }
