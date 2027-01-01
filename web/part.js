@@ -31,9 +31,11 @@
     if (place.dataset.start !== "use") begin();
     for (const kind of ["focusin", "pointerenter"]) place.addEventListener(kind, begin);
     if (!pop) continue;
-    pop.addEventListener("beforetoggle", (e) => { if (e.newState === "open") begin(); });
-    // Ready to type, each time it opens.
-    pop.addEventListener("toggle", (e) => { const f = e.newState === "open" && place.querySelector("input"); if (f) { f.focus(); f.select(); } });
+    let before = "";
+    pop.addEventListener("beforetoggle", (e) => { if (e.newState === "open") { before = place.querySelector("input")?.value; begin(); } });
+    // Ready to type, each time it opens. This comes a moment later, and what was typed by then must
+    // not be selected, or the next letter would replace it.
+    pop.addEventListener("toggle", (e) => { const f = e.newState === "open" && place.querySelector("input"); if (f && f.value === before) { f.focus(); f.select(); } });
     // A link may lead to another part of the same page.
     pop.addEventListener("click", (e) => { if (e.target.closest("a[href]")) pop.hidePopover(); });
     for (const b of document.querySelectorAll("[popovertarget]")) {

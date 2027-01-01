@@ -176,6 +176,8 @@ with sync_playwright() as p:
     e = fresh(); r = e.goto(base + "/no/such/page"); check("a wrong address: status 404, a page with its style in every folder, and a way on", r.status == 404 and "no page" in e.inner_text("h1") and e.evaluate("document.fonts.size") > 3 and e.locator("main a").count() == 3)
     # ---- search, inside every page ----
     q = fresh(); q.goto(base + "/docs/types"); before = len(q.asked)
+    # On a slow computer letters arrive before the page hears that the search is open.
+    w = fresh(); w.goto(base + "/docs/types"); w.keyboard.press("/"); w.evaluate("""() => { const f = document.querySelector('#find input'); f.value = 'tra'; f.setSelectionRange(3, 3); f.dispatchEvent(new Event('input', {bubbles: true})); document.querySelector('#find').dispatchEvent(new ToggleEvent('toggle', {oldState: 'closed', newState: 'open'})); }"""); w.keyboard.type("its"); w.wait_for_selector("#find .hit"); check("letters that were faster than the page stay", w.input_value("#find input") == "traits", w.input_value("#find input"))
     check("the search costs a page nothing until somebody uses it", not [u for u in q.asked if ".wasm" in u or "search-" in u])
     q.keyboard.press("/"); t = time.time(); q.keyboard.type("transaction"); q.wait_for_selector("#find .hit"); took = time.time() - t
     check(f"/ opens it, nothing typed is lost, the first answer after {took * 1000:.0f} ms", took < 3 and q.input_value("#find input") == "transaction" and q.url == base + "/docs/types", q.input_value("#find input"))
