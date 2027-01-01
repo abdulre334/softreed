@@ -92,7 +92,7 @@ jobs:
         run: python packaging/windows/test_setup.py release/*-setup.exe ../older/target/release/reed.exe
       - shell: bash
         run: |
-          mkdir portable && cd portable && unzip -q ../release/*-portable.zip && cd */
+          mkdir portable && python -m zipfile -e release/*-portable.zip portable && cd portable/*/
           cmd //c self-check.cmd < /dev/null; cat self-check.txt; grep -q "10 of 10" self-check.txt
   install-linux:
     needs: package
