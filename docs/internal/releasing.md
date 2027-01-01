@@ -6,7 +6,7 @@ For the people who maintain SoftReed. **Nothing here publishes anything.** Publi
 2. [Changelog](../../CHANGELOG.md), [release notes](../release-notes.md) with what programs must change, [limitations](../known-limitations.md), [test report](test-report.md). **Only on the day of the release:** `grep -rln "not released yet" docs *.md` names every document that must stop saying so, and `site/src/download.reed` changes by itself. The website refuses to offer files while one of them still says it.
 3. `web/reed.wasm`, `docs/library.md` and `THIRD-PARTY.txt` as in [contributing](../../CONTRIBUTING.md). Tests again.
 4. Commit, then `git tag v0.1.0`.
-5. On GitHub: *Actions*, *Release files*, *Run workflow*. It builds every program on its own system, makes the packages, installs them on fresh systems without a network, and keeps them as artifacts. By hand:
+5. On GitHub: *Actions*, *Release files*, *Run workflow*. It builds every program on its own system, makes the packages, installs them on fresh systems without a network, and keeps them as artifacts. When it and *CI* are green, push the tag and run *Draft of a release* with the number of the run: GitHub puts the tested files into a draft, with the notes from `.github/release-notes`. A person publishes it. By hand:
 
 ```text
 python packaging/make.py OUT windows-x86_64=reed.exe linux-x86_64=reed linux-aarch64=reed

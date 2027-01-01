@@ -1,0 +1,38 @@
+# Puts the files of a green run of "Release files" into a DRAFT of a release. They go there as they
+# were tested, and nobody's computer is in between. A person looks at the draft and publishes it.
+# Actions > Draft of a release > Run workflow. The tag must exist and point to the tested commit.
+name: Draft of a release
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: "Number of the run of Release files", required: true }
+      tag: { description: "Tag, such as v0.1.0", required: true }
+permissions:
+  contents: read
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.run }}
+      TAG: ${{ inputs.tag }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      # Both workflows must be green for exactly this commit.
+      - run: |
+          commit=$(git rev-parse "refs/tags/$TAG^{commit}")
+          test "$(gh run view "$RUN" -R "$REPO" --json workflowName,conclusion,headSha --jq '[.workflowName,.conclusion,.headSha]|join(" ")')" = "Release files success $commit"
+          gh run list -R "$REPO" -w ci.yml -c "$commit" --json conclusion --jq '.[].conclusion' | grep -qx success
+          git merge-base --is-ancestor "$commit" origin/main
+      - run: gh run download "$RUN" -R "$REPO" -n release -D release
+      - run: python3 packaging/verify.py release
+      - run: |
+          gh release create "$TAG" release/* -R "$REPO" --verify-tag --draft --title "SoftReed ${TAG#v}" --notes-file ".github/release-notes/$TAG.md"
+          # For the download page of the website.
+          cd release && wc -c * && cat SHA256SUMS.txt
