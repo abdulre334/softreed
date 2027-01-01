@@ -20,7 +20,7 @@ for service, own, other in (("netlify", {"_headers", "_redirects"}, {"vercel.jso
         print(f"{file.name}: {len(have)} files, {file.stat().st_size // 1024} KB")
         need = {"index.html", "404.html", "site.css", "search.html", "playground.html", "download.html", "docs.html", "learn.html", "docs/types.html", "robots.txt", "sitemap.xml", "fonts/text.woff2", "parts/search.js"} | own
         ok(need <= have, "the start page and all it needs lie at the top, not in a folder", need - have); ok(not other & have, f"without {' and '.join(sorted(other))}, for the other service")
-        odd = [n for n in have if n.startswith(".") or "/." in n or re.search(r"\.(map|env|log|db|ts|reed|py|pem|key|zip|exe)$|^(node_modules|package)", n)]; ok(not odd, "no source maps, settings, databases or files of the workshop", odd)
+        odd = [n for n in have - {".well-known/security.txt"} if n.startswith(".") or "/." in n or re.search(r"\.(map|env|log|db|ts|reed|py|pem|key|zip|exe)$|^(node_modules|package)", n)]; ok(not odd, "no source maps, settings, databases or files of the workshop", odd)
         # An address has no ending: `/docs/types` is the file `docs/types.html`.
         there = lambda l: l == "/" or l[1:] in have or l[1:] + ".html" in have
         lost = [(p, l) for p in have if p.endswith(".html") and not p.startswith("apps/") for l in re.findall(r"\s(?:href|src|action)='([^'#?]+)", (d / p).read_text("utf-8")) if not re.match(r"https?:|mailto:|data:", l) and not (l.startswith("/") and there(l))]

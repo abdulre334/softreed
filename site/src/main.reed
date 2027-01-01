@@ -293,7 +293,12 @@ fn main() -> Result[()] {
         // For assistants, which read Markdown better than pages.
         if to == "docs/ai-context" { save("AI_CONTEXT.md", text)? }
     }
-    if o.release != "" and not unreleased.is_empty() { return fail("these documents still say that nothing is released: {", ".join(unreleased)}") }
+    // What was released stands in a file of its own, so that the site can be made without the files.
+    let note = "content/release.txt"
+    if o.release != "" { fs.write_text(note, download.note(version, download.files(o.release, version)?))? }
+    let files = if fs.exists(note) { download.noted(fs.read_text(note)?, version) } else { [] }
+    let released = not files.is_empty()
+    if released and not unreleased.is_empty() { return fail("these documents still say that nothing is released: {", ".join(unreleased)}") }
 
     // ---- the search ----
     var words = [
@@ -321,7 +326,7 @@ fn main() -> Result[()] {
 
     // ---- pages ----
     let mark = crypto.sha256(css + fs.read_text("out/parts/search.js")?).slice(0, 10)
-    let site = layout.Site { version: version, released: o.release != "", base: o.base, mark: mark, preview: o.preview }
+    let site = layout.Site { version: version, released: released, base: o.base, mark: mark, preview: o.preview }
     let all = layout.groups().flat_map(fn(g) { g.entries }).concat(layout.places())
     let entry = fn(file: Str) { all.find(fn(e) { e.file == file }).or_fail("no title for {file}") }
     var pages: Map[Str, Str] = [:]
@@ -353,8 +358,6 @@ fn main() -> Result[()] {
     if not shown.missing.contains("?? fallback") or not shown.habit.contains("0..n + 1") or not shown.closed.contains("--allow-read") { return fail("the compiler says something else than the start page needs") }
     if shown.speed.len() != 4 { return fail("the table in docs/benchmarks.md looks different") }
     pages["index"] = layout.page(site, entry("index")?, "home", [], home.body(shown))
-    var files: List[download.File] = []
-    if o.release != "" { files = download.files(o.release, version)? }
     pages["download"] = layout.page(site, entry("download")?, "plain", [], download.body(site, files))
     let frame = "<main id='main'><h1 class='sr'>SoftReed Playground</h1><iframe src='/apps/playground' title='Playground: write and run SoftReed'></iframe></main>"
     pages["playground"] = layout.page(site, entry("playground")?, "playing", [], frame)
@@ -371,17 +374,19 @@ fn main() -> Result[()] {
     for file, html in pages { save("{file}.html", html)? }
     let wrong = faults(pages).concat(broken(pages, fn(f) { fs.exists("out/{f}") or f.starts_with("apps/") and fs.exists("out/{f}.html") }))
     if not wrong.is_empty() { return fail("{wrong.len()} mistakes:\n{"\n".join(wrong.take(30))}") }
-    hosting(o, pages, version)?
+    hosting(o, pages, version, released)?
     print("made {pages.len() + 4} pages in {(time.now_ms() - begin) / 1000} s; every link leads somewhere, every page has its own title and description")
     ok()
 }
 
 /// What search engines and the two hosting services read.
-fn hosting(o: Options, pages: Map[Str, Str], version: Str) -> Result[()] {
+fn hosting(o: Options, pages: Map[Str, Str], version: Str, released: Bool) -> Result[()] {
     let shown = pages.keys().filter(fn(f) { f != "404" and f != "search" })
     save("sitemap.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n{"\n".join(shown.map(fn(f) { "<url><loc>{o.base}{layout.url(f)}</loc></url>" }))}\n</urlset>\n")?
+    // https://www.rfc-editor.org/rfc/rfc9116. Renew the date with every release.
+    if released { save(".well-known/security.txt", "Contact: {download.address}/security/advisories/new\nExpires: 2027-12-31T00:00:00Z\nPreferred-Languages: en\nCanonical: {o.base}/.well-known/security.txt\nPolicy: {o.base}/security\n")? }
     save("robots.txt", "User-agent: *\nAllow: /\nSitemap: {o.base}/sitemap.xml\n")?
-    save("llms.txt", "# SoftReed\n\n> A small, statically typed programming language for the terminal, the browser and the server. Command `reed`, files `.reed`. Version {version}{if o.release == "" { ", being prepared, not released yet" } else { "" }}.\n\n- [For AI assistants]({o.base}/AI_CONTEXT.md): rules, common mistakes and tested examples in one file\n- [Specification]({o.base}/docs/spec)\n- [Standard library]({o.base}/docs/library)\n- [Syntax at a glance]({o.base}/docs/syntax)\n- [Messages explained]({o.base}/docs/errors)\n")?
+    save("llms.txt", "# SoftReed\n\n> A small, statically typed programming language for the terminal, the browser and the server. Command `reed`, files `.reed`. Version {version}{if not released { ", being prepared, not released yet" } else { "" }}.\n\n- [For AI assistants]({o.base}/AI_CONTEXT.md): rules, common mistakes and tested examples in one file\n- [Specification]({o.base}/docs/spec)\n- [Standard library]({o.base}/docs/library)\n- [Syntax at a glance]({o.base}/docs/syntax)\n- [Messages explained]({o.base}/docs/errors)\n")?
     var headers = [
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "SAMEORIGIN",

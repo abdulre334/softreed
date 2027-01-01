@@ -14,6 +14,7 @@ pub struct File {
 }
 
 /// Where the files of a release lie.
+pub const address = "https://github.com/abdulre334/softreed"
 const releases = "https://github.com/abdulre334/softreed/releases"
 
 const kinds = [
@@ -42,6 +43,24 @@ pub fn files(folder: Str, version: Str) -> Result[List[File]] {
     }
     if out.is_empty() { return fail("{folder} has no files of version {version}") }
     ok(out)
+}
+
+/// The same as lines of text, and back. Of another version nothing is offered.
+pub fn note(version: Str, all: List[File]) -> Str { "{version}\n{"".join(all.map(fn(f) { "{f.kind}\t{f.name}\t{f.size}\t{f.sum}\n" }))}" }
+pub fn noted(text: Str, version: Str) -> List[File] {
+    if text.lines().first() != some(version) { return [] }
+    var out: List[File] = []
+    for line in text.lines() {
+        let p = line.split("\t")
+        if p.len() == 4 { out.push(File { kind: p[0], name: p[1], size: p[2], sum: p[3] }) }
+    }
+    out
+}
+test "what was released" {
+    let f = File { kind: "Linux", name: "softreed-0.1.0.deb", size: "4.5 MB", sum: "ab" }
+    assert_eq(noted(note("0.1.0", [f, f]), "0.1.0").len(), 2)
+    assert_eq(noted(note("0.1.0", [f]), "0.1.0")[0].sum, "ab")
+    assert(noted(note("0.1.0", [f]), "0.2.0").is_empty())
 }
 
 fn step(text: Str, code: Str) -> Str { "<li><p>{text}</p>{if code == "" { "" } else { highlight.block(code, "text") }}</li>" }
