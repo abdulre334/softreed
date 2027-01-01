@@ -171,7 +171,7 @@ fn foot(site: Site) -> Str {
         "<footer class='foot'><div class='wide'>",
         "<div class='about'><img src='/brand/logo-dark.svg' width='176' height='43' alt='SoftReed' loading='lazy'>",
         "<p>A small, statically typed programming language with all its tools in one program. Free under MIT or Apache-2.0.</p>",
-        "<p>{state} <a href='/docs/features'>What works today</a></p></div>",
+        "<p>{state} <a href='/docs/features'>What works today</a></p><p><a href='https://github.com/abdulre334/softreed'>Source on GitHub</a>, <a href='https://github.com/abdulre334/softreed/issues'>report a mistake</a></p></div>",
         "<nav class='columns' aria-label='All pages'>{columns()}</nav>",
         "<p class='small-print'>This site is made by <a href='/docs/decisions#37-the-website-is-written-in-softreed'>a SoftReed program</a>, and so is its search. No cookies, nothing from other servers, nobody is counted.</p>",
         "</div></footer>",
