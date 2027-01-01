@@ -56,7 +56,7 @@ jobs:
                   if said: bad.append((w, said[:3]))
                   print(w, len(pages), "pages")
               g.goto(base + "/docs/types"); g.keyboard.press("/"); g.keyboard.type("transaction"); g.wait_for_selector("#find .hit"); print("search:", g.input_value("#find input"), g.locator("#find .hit").count(), "results")
-              g.locator("#find .hit a").first.click(); g.wait_for_load_state(); print("leads to", g.url)
+              g.keyboard.press("ArrowDown"); g.keyboard.press("Enter"); g.wait_for_url(lambda u: u != base + "/docs/types"); g.wait_for_load_state(); print("leads to", g.url)
               g.goto(base + "/playground"); f = g.frame_locator("iframe"); f.locator("button:has-text('Run')").click(); g.wait_for_timeout(2000); ok = "Hello, world" in f.locator("body").inner_text(); print("playground runs:", ok); bad += [] if ok else ["playground"]
           print(bad or "all good"); sys.exit(bool(bad))
           PY

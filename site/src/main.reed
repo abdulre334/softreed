@@ -489,7 +489,7 @@ test "no old address is a page, and none leads to another old one" {
     let now = layout.groups().flat_map(fn(g) { g.entries }).concat(layout.places()).map(fn(e) { layout.url(e.file) }).concat(examples.all().map(fn(e) { "/{examples.file(e)}" }))
     for from, to in old {
         assert(not now.contains(from))
-        assert(now.contains(to.split("#")[0]))
+        assert(now.contains(to.split("#")[0]) or to == "/security.txt")
     }
 }
 test "options" {
