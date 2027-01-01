@@ -32,7 +32,31 @@ jobs:
         if: always()
         run: |
           code() { curl -s -o /dev/null -w "%{http_code} %{redirect_url}" "$1"; }; is() { r=$(code "$1"); echo "$1: $r"; case "$r" in $2) ;; *) echo "FAIL, wanted $2"; bad=1;; esac; }; bad=0
-          is "http://softreed.netlify.app/" "301 https://*"; is "$SITE/" "200 "; is "$SITE/docs/types" "200 "; is "$SITE/docs/types.html" "301 $SITE/docs/types"; is "$SITE/no/such/page" "404 "; is "$SITE/.env" "404 "; is "$SITE/.well-known/security.txt" "200 "
+          is "http://softreed.netlify.app/" "301 https://*"; is "$SITE/" "200 "; is "$SITE/docs/types" "200 "; is "$SITE/docs/types.html" "301 $SITE/docs/types"; is "$SITE/no/such/page" "404 "; is "$SITE/.env" "404 "; is "$SITE/.well-known/security.txt" "301 $SITE/security.txt"; is "$SITE/security.txt" "200 "
           curl -sI "$SITE/" | tee head.txt
           for h in strict-transport-security content-security-policy x-content-type-options x-frame-options referrer-policy permissions-policy; do grep -qi "^$h:" head.txt || { echo "FAIL no $h"; bad=1; }; done
           exit $bad
+      - name: Every page on a phone, a tablet and a desktop; search; playground
+        if: always()
+        run: |
+          pip install --break-system-packages -q playwright==1.63.0
+          python3 - <<'PY'
+          import os, re, sys
+          from playwright.sync_api import sync_playwright
+          base = os.environ["SITE"]; bad = []
+          with sync_playwright() as p:
+              b = p.chromium.launch(channel="chrome")
+              for w in (360, 768, 1280):
+                  g = b.new_page(viewport={"width": w, "height": 800}); said = []; g.on("pageerror", lambda e: said.append(str(e))); g.on("console", lambda m: m.type == "error" and said.append(m.text))
+                  g.goto(base + "/sitemap.xml"); pages = re.findall(r"<loc>([^<]+)<", g.request.get(base + "/sitemap.xml").text())
+                  said.clear()
+                  for u in pages:
+                      r = g.goto(u)
+                      if r.status != 200 or g.evaluate("document.documentElement.scrollWidth") > w: bad.append((w, u, r.status))
+                  if said: bad.append((w, said[:3]))
+                  print(w, len(pages), "pages")
+              g.goto(base + "/docs/types"); g.keyboard.press("/"); g.keyboard.type("transaction"); g.wait_for_selector("#find .hit"); print("search:", g.input_value("#find input"), g.locator("#find .hit").count(), "results")
+              g.locator("#find .hit a").first.click(); g.wait_for_load_state(); print("leads to", g.url)
+              g.goto(base + "/playground"); f = g.frame_locator("iframe"); f.locator("button:has-text('Run')").click(); g.wait_for_timeout(2000); ok = "Hello, world" in f.locator("body").inner_text(); print("playground runs:", ok); bad += [] if ok else ["playground"]
+          print(bad or "all good"); sys.exit(bool(bad))
+          PY

@@ -195,7 +195,7 @@ fn faults(pages: Map[Str, Str]) -> List[Str] {
 fn moved(decided: List[List[Str]]) -> Map[Str, Str] {
     let made = "/docs/decisions#37-the-website-is-written-in-softreed"
     var out = [
-        "/README": "/docs/about", "/CHANGELOG": "/docs/release-notes", "/CONTRIBUTING": "/contributing", "/SECURITY": "/security", "/try": "/playground",
+        "/README": "/docs/about", "/CHANGELOG": "/docs/release-notes", "/CONTRIBUTING": "/contributing", "/SECURITY": "/security", "/.well-known/security.txt": "/security.txt", "/try": "/playground",
         "/docs/index": "/docs", "/examples/index": "/examples", "/docs/test-report": "/docs/quality", "/docs/audit": "/docs/quality",
         "/docs/security-assessment": "/security", "/docs/security-review/README": "/security", "/docs/security-review/dependencies": "/security",
         "/docs/release-checklist": "/docs/roadmap", "/docs/releasing": "/contributing", "/docs/design-report": "/docs/decisions", "/docs/adr": "/docs/decisions",
@@ -383,8 +383,9 @@ fn main() -> Result[()] {
 fn hosting(o: Options, pages: Map[Str, Str], version: Str, released: Bool) -> Result[()] {
     let shown = pages.keys().filter(fn(f) { f != "404" and f != "search" })
     save("sitemap.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n{"\n".join(shown.map(fn(f) { "<url><loc>{o.base}{layout.url(f)}</loc></url>" }))}\n</urlset>\n")?
-    // https://www.rfc-editor.org/rfc/rfc9116. Renew the date with every release.
-    if released { save(".well-known/security.txt", "Contact: {download.address}/security/advisories/new\nExpires: 2027-12-31T00:00:00Z\nPreferred-Languages: en\nCanonical: {o.base}/.well-known/security.txt\nPolicy: {o.base}/security\n")? }
+    // https://www.rfc-editor.org/rfc/rfc9116. Renew the date with every release. Netlify leaves out
+    // folders with a dot when a zip is dropped there, so the address of the standard leads to it.
+    if released { save("security.txt", "Contact: {download.address}/security/advisories/new\nExpires: 2027-12-31T00:00:00Z\nPreferred-Languages: en\nCanonical: {o.base}/security.txt\nPolicy: {o.base}/security\n")? }
     save("robots.txt", "User-agent: *\nAllow: /\nSitemap: {o.base}/sitemap.xml\n")?
     save("llms.txt", "# SoftReed\n\n> A small, statically typed programming language for the terminal, the browser and the server. Command `reed`, files `.reed`. Version {version}{if not released { ", being prepared, not released yet" } else { "" }}.\n\n- [For AI assistants]({o.base}/AI_CONTEXT.md): rules, common mistakes and tested examples in one file\n- [Specification]({o.base}/docs/spec)\n- [Standard library]({o.base}/docs/library)\n- [Syntax at a glance]({o.base}/docs/syntax)\n- [Messages explained]({o.base}/docs/errors)\n")?
     var headers = [
@@ -412,7 +413,7 @@ fn hosting(o: Options, pages: Map[Str, Str], version: Str, released: Bool) -> Re
     let own = pages.keys().filter(fn(f) { f != "404" and f != "index" }).concat(apps)
     var lines = own.map(fn(f) { "/{f}.html  /{f}  301!" })
     for from, to in old {
-        if from != "/docs/adr" { lines.push("{from}.html  {to}  301") }
+        if from != "/docs/adr" and not from.ends_with(".txt") { lines.push("{from}.html  {to}  301") }
         lines.push("{from}  {to}  301")
     }
     // These two are pages and folders at the same time. The rule is only used if the server
