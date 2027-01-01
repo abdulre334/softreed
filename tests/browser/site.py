@@ -101,7 +101,7 @@ check("nothing is loaded from elsewhere", not [p for p, t in texts.items() if re
 check("one h1, a title and a description each", all(t.count("<h1") == 1 and "<title>" in t and "name='description' content='" in t and "content=''" not in t for t in texts.values()), [p for p, t in texts.items() if t.count("<h1") != 1 or "content=''" in t])
 check("no key or private address", not [p for p in out.rglob("*") if p.is_file() and p.suffix in (".html", ".txt", ".md", ".json") and p.name not in ("THIRD-PARTY.txt", "LICENSE.txt") and re.search(rb"(?<![A-Za-z0-9+/])(gsk_\w{20}|AKIA[0-9A-Z]{16}|ghp_\w{30}|sk-\w{30})|[\w.]+@gmail\.com|BEGIN [A-Z ]*PRIVATE", p.read_bytes())])
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=chrome)
+    b = p.chromium.launch(executable_path=chrome) if chrome else p.chromium.launch(channel="chrome")
     def fresh(w=1280, h=850, scheme="light", **k):
         c = b.new_context(viewport={"width": w, "height": h}, color_scheme=scheme, ignore_https_errors=True, bypass_csp=k.pop("free", False), **k)
         g = c.new_page(); g.set_default_timeout(15000); g.wrong, g.asked = [], []

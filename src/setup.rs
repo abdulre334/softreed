@@ -14,8 +14,8 @@ use std::process::{Command, Stdio};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `packaging/make.py` looks for this text, also in programs that cannot run on its computer.
-/// Short texts are turned into numbers by the compiler, so it is not left to chance.
-#[used]
+/// Short texts are turned into numbers by the compiler, and the linker of Microsoft leaves out what
+/// nothing uses; so `upgrade` uses it.
 static MARK: &[u8] = concat!("This program is SoftReed ", env!("CARGO_PKG_VERSION"), ", made for its packages.").as_bytes();
 const EXE: &str = if cfg!(windows) { "reed.exe" } else { "reed" };
 /// The list in every package: channel, version, platform, SHA-256 and file name in each line.
@@ -294,6 +294,7 @@ fn foreign(exe: &Path) -> Option<String> {
 }
 
 pub fn upgrade(args: &[String]) -> i32 {
+    std::hint::black_box(MARK);
     match do_upgrade(args) {
         Ok(()) => 0,
         Err((true, e)) => super::usage(&e),
